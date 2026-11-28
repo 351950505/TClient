@@ -55,6 +55,7 @@ void CHud::ResetHudContainers()
 	m_MapProgressHudLabel.Reset(TextRender());
 	m_MapProgressHudText.Reset(TextRender());
 	m_MapProgressHudFontScale = -1;
+	m_MapProgressHudReadoutScale = -1.0f;
 	m_MapProgressHudTenths = -2;
 	for(auto &ScoreInfo : m_aScoreInfo)
 	{
@@ -2320,13 +2321,14 @@ void CHud::RenderMovementInformation(float &RightHudTop)
 
 	const float StartX = m_Width - BoxWidth;
 	const float StartY = RightHudTop - BoxHeight;
+	const float ProgressScale = TClientHudMapProgress::ProgressFontScale(g_Config.m_TcMapProgressFontSize);
 	RightHudTop = StartY - (ShowMovementInformation ? 4.0f : 0.0f) -
-		TClientHudMapProgress::StandaloneHudStackOffset(ShowMapProgressHud);
+		TClientHudMapProgress::StandaloneHudStackOffset(ShowMapProgressHud, ProgressScale);
 
 	if(ShowMovementInformation)
 		Graphics()->DrawRect(StartX, StartY, BoxWidth, BoxHeight, ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_L, 5.0f);
 	if(ShowMapProgressHud)
-		RenderMapProgressHud(StartY);
+		RenderMapProgressHud(StartY, ProgressScale);
 	if(!ShowMovementInformation)
 		return;
 
@@ -2585,45 +2587,43 @@ bool CHud::GetMapProgressIslandValue(int Dummy, float &Progress) const
 	return m_aMapProgressState[Dummy].TryGetForClient(GameClient()->m_TClient.MapProgressClientId(Dummy), Progress);
 }
 
-void CHud::CacheMapProgressHudText(int Tenths)
+void CHud::CacheMapProgressHudText(int Tenths, float ProgressScale)
 {
 	const char *pCaption = TCLocalize("Finish", "Map progress");
-	if(m_MapProgressHudFontScale != g_Config.m_TcFontSize || m_MapProgressHudCaption != pCaption)
+	if(m_MapProgressHudFontScale != g_Config.m_TcFontSize || m_MapProgressHudReadoutScale != ProgressScale || m_MapProgressHudCaption != pCaption)
 	{
 		m_MapProgressHudFontScale = g_Config.m_TcFontSize;
+		m_MapProgressHudReadoutScale = ProgressScale;
 		m_MapProgressHudCaption = pCaption;
 		m_MapProgressHudText.Reset(TextRender());
 		m_MapProgressHudLabel.Reset(TextRender());
 		m_MapProgressHudTenths = -2;
 		// Reserve the longest readout once in HUD coordinates; a digit change must not resize the label.
-		const float BaseSize = TClientHudMapProgress::MAP_PROGRESS_HUD_FONT_SIZE / std::max(1.0f, g_Config.m_TcFontSize / 100.0f);
+		const float BaseSize = TClientHudMapProgress::MAP_PROGRESS_HUD_FONT_SIZE * ProgressScale / std::max(1.0f, g_Config.m_TcFontSize / 100.0f);
 		const float Width = TextRender()->TextWidth(BaseSize, "· 100.0%") +
 			TextRender()->TextWidth(BaseSize * TClientHudMapProgress::LABEL_SCALE, pCaption);
-		m_MapProgressHudFontSize = BaseSize * TClientHudMapProgress::ReadoutFit(Width);
+		m_MapProgressHudFontSize = BaseSize * TClientHudMapProgress::ReadoutFit(Width, ProgressScale);
 		m_MapProgressHudLabel.Update(TextRender(), pCaption, m_MapProgressHudFontSize * TClientHudMapProgress::LABEL_SCALE);
 	}
 	if(m_MapProgressHudTenths == Tenths)
 		return;
 	m_MapProgressHudTenths = Tenths;
 	char aValue[20];
-	if(Tenths >= 0)
-		str_format(aValue, sizeof(aValue), "· %d.%d%%", Tenths / 10, Tenths % 10);
-	else
-		str_copy(aValue, "· --");
+	TClientHudMapProgress::FormatReadout(aValue, Tenths, "· ");
 	m_MapProgressHudText.Update(TextRender(), aValue, m_MapProgressHudFontSize);
 }
 
-void CHud::RenderMapProgressHud(float MovementInformationTop)
+void CHud::RenderMapProgressHud(float MovementInformationTop, float ProgressScale)
 {
 	const int Dummy = g_Config.m_ClDummy;
 	if(!in_range(Dummy, NUM_DUMMIES - 1))
 		return;
 	float Progress;
-	const int Tenths = m_aMapProgressState[Dummy].TryGetForClient(GameClient()->m_TClient.MapProgressClientId(Dummy), Progress) ? round_to_int(Progress * 1000.0f) : -1;
-	CacheMapProgressHudText(Tenths);
-	const float Top = TClientHudMapProgress::MapProgressHudTop(MovementInformationTop);
+	const int Tenths = m_aMapProgressState[Dummy].TryGetForClient(GameClient()->m_TClient.MapProgressClientId(Dummy), Progress) ? TClientHudMapProgress::ReadoutTenths(Progress) : -1;
+	CacheMapProgressHudText(Tenths, ProgressScale);
+	const float Top = TClientHudMapProgress::MapProgressHudTop(MovementInformationTop, ProgressScale);
 	const float X = TClientHudMapProgress::StandaloneHudValueX(m_Width, m_MapProgressHudText.Width());
-	const float LabelX = X - TClientHudMapProgress::LABEL_GAP - m_MapProgressHudLabel.Width();
+	const float LabelX = X - TClientHudMapProgress::LABEL_GAP * ProgressScale - m_MapProgressHudLabel.Width();
 	const float LabelY = Top + (m_MapProgressHudText.MaxCharacterHeight() - m_MapProgressHudLabel.MaxCharacterHeight());
 	const ColorRGBA ProgressColor = g_Config.m_TcMapProgressFollowAccent ? TClientModernUi::Accent(X, Top) : ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
 	m_MapProgressHudLabel.Render(TextRender(), vec2(LabelX, LabelY), ProgressColor);

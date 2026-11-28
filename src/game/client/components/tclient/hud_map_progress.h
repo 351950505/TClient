@@ -28,6 +28,8 @@
 #define GAME_CLIENT_COMPONENTS_TCLIENT_HUD_MAP_PROGRESS_H
 
 #include <base/detect.h>
+#include <base/math.h>
+#include <base/str.h>
 
 #include <algorithm>
 
@@ -73,26 +75,46 @@ namespace TClientHudMapProgress
 	inline constexpr float ISLAND_MAP_PROGRESS_PADDING = 14.0f;
 	inline constexpr float MINI_DEBUG_TEXT_HEIGHT = 11.0f;
 
-	inline float StandaloneHudStackOffset(bool Visible)
+	inline float ProgressFontScale(int Percent)
 	{
-		// The reference layout lifts the board by 36 px at a HUD height of 300 / 1056.
-		return Visible ? MAP_PROGRESS_HUD_HEIGHT + MAP_PROGRESS_HUD_GAP + 2.5f : 0.0f;
+		return std::clamp(Percent, 50, 200) / 100.0f;
 	}
 
-	inline float ReadoutFit(float TextWidth)
+	inline float StandaloneHudStackOffset(bool Visible, float ProgressScale)
 	{
-		const float Available = MAP_PROGRESS_HUD_MAX_WIDTH - LABEL_GAP;
+		return Visible ? (MAP_PROGRESS_HUD_HEIGHT + MAP_PROGRESS_HUD_GAP + 2.5f) * ProgressScale : 0.0f;
+	}
+
+	inline float ReadoutFit(float TextWidth, float ProgressScale)
+	{
+		const float Available = (MAP_PROGRESS_HUD_MAX_WIDTH - LABEL_GAP) * ProgressScale;
 		return TextWidth > Available ? Available / TextWidth : 1.0f;
 	}
 
-	inline float MapProgressHudTop(float MovementInformationTop)
+	inline float MapProgressHudTop(float MovementInformationTop, float ProgressScale)
 	{
-		return MovementInformationTop - MAP_PROGRESS_HUD_GAP - MAP_PROGRESS_HUD_HEIGHT;
+		return MovementInformationTop - MAP_PROGRESS_HUD_GAP * ProgressScale - MAP_PROGRESS_HUD_HEIGHT * ProgressScale;
 	}
 
 	inline float MiniDebugCoordinateOffsetY(bool HasDDraceOffset, bool HasHealthAmmoOffset)
 	{
 		return 3.0f + (HasDDraceOffset ? 50.0f : HasHealthAmmoOffset ? 27.0f : 0.0f);
+	}
+
+	struct SIslandReadoutSize
+	{
+		float m_TextSize;
+		float m_IconSize;
+		float m_IconGap;
+		float m_Padding;
+	};
+
+	inline SIslandReadoutSize IslandReadoutSize(float TimerSize, float IslandScale, int FontSizePercent)
+	{
+		const float ProgressScale = ProgressFontScale(FontSizePercent);
+		const float CellScale = IslandScale * ProgressScale;
+		return {TimerSize * ISLAND_MAP_PROGRESS_FONT_SCALE * ProgressScale, ISLAND_MAP_PROGRESS_ICON_SIZE * CellScale,
+			ISLAND_MAP_PROGRESS_ICON_GAP * CellScale, ISLAND_MAP_PROGRESS_PADDING * CellScale};
 	}
 
 	struct SIslandValueLayout
@@ -125,6 +147,21 @@ namespace TClientHudMapProgress
 		return Result;
 	}
 
+	inline int ReadoutTenths(float Progress)
+	{
+		// Rounding an unfinished estimate must never advertise a finish.
+		return Progress >= 1.0f ? 1000 : std::clamp(round_to_int(Progress * 1000.0f), 0, 999);
+	}
+
+	template<int N>
+	void FormatReadout(char (&aBuffer)[N], int Tenths, const char *pPrefix = "")
+	{
+		if(Tenths < 0 || Tenths == 1000)
+			str_format(aBuffer, N, "%s%s", pPrefix, Tenths < 0 ? "--" : "100%");
+		else
+			str_format(aBuffer, N, "%s%d.%d%%", pPrefix, Tenths / 10, Tenths % 10);
+	}
+
 	class CProgressState
 	{
 		bool m_Initialized = false;
@@ -149,7 +186,7 @@ namespace TClientHudMapProgress
 				return 0.0f;
 			}
 			const float Target = std::clamp(Progress, 0.0f, 1.0f);
-			if(!IsTracking(ClientId))
+			if(!IsTracking(ClientId) || Target == 1.0f)
 				m_Displayed = Target;
 			else
 				m_Displayed += (Target - m_Displayed) * std::clamp(DeltaSeconds * 8.0f, 0.0f, 1.0f);

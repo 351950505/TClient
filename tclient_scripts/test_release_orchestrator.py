@@ -71,6 +71,112 @@ class SpecValidationTests(unittest.TestCase):
         self.assertEqual(release_orchestrator.sha256_of(watcher), lock["files"]["netease-watcher.exe"]["sha256"])
         self.assertEqual(release_orchestrator.sha256_of(hook), lock["files"]["wndhok.dll"]["sha256"])
 
+    def test_default_build_dir_is_persistent_release_cache(self):
+        self.assertEqual(
+            Path(release_orchestrator.OPTIONAL_SPEC_DEFAULTS["build_dir"]),
+            Path("D:/kehuduan/release-build-cache/tclient-vs2026"),
+        )
+
+    def test_build_cache_reuse_requires_matching_source_toolchain_and_options(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "source"
+            repo.mkdir()
+            (repo / "CMakeLists.txt").write_text(
+                f"set(DDNET_GTEST_VERSION {release_orchestrator.RELEASE_GTEST_REVISION})\n", encoding="utf-8")
+            build = root / "build"
+            build.mkdir()
+            mirror_header = build / "src/generated/tclient_update_mirrors.h"
+            mirror_header.parent.mkdir(parents=True)
+            mirror_header.write_text("// mirror report output\n", encoding="utf-8")
+            cmake = Path("C:/VS2026/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe")
+            self.assertFalse(release_orchestrator.validate_release_build_cache(repo, build, cmake))
+            (repo / "CMakeLists.txt").write_text(
+                "  set(DDNET_GTEST_VERSION " + "0" * 40 + ")\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "GTest revision changed"):
+                release_orchestrator.validate_release_build_cache(repo, build, cmake)
+            (repo / "CMakeLists.txt").write_text(
+                f"  set(DDNET_GTEST_VERSION {release_orchestrator.RELEASE_GTEST_REVISION})\n", encoding="utf-8")
+            cache = {
+                "CMAKE_HOME_DIRECTORY": str(repo.resolve()),
+                "CMAKE_GENERATOR": release_orchestrator.RELEASE_CMAKE_GENERATOR,
+                "CMAKE_GENERATOR_INSTANCE": str(release_orchestrator.RELEASE_CMAKE_INSTANCE),
+                "CMAKE_GENERATOR_PLATFORM": "x64",
+                "CMAKE_GENERATOR_TOOLSET": "",
+                "CMAKE_COMMAND": str(cmake),
+                "CMAKE_DISABLE_FIND_PACKAGE_GTest": "ON",
+                "CMAKE_CONFIGURATION_TYPES": "Debug;Release;RelWithDebInfo",
+                **release_orchestrator.RELEASE_CMAKE_OPTIONS,
+            }
+            (build / "CMakeCache.txt").write_text(
+                "".join(f"{key_name}:INTERNAL={value}\n" for key_name, value in cache.items()), encoding="utf-8")
+            self.assertTrue(release_orchestrator.validate_release_build_cache(repo, build, cmake))
+            with mock.patch.object(release_orchestrator.subprocess, "run",
+                                   return_value=mock.Mock(returncode=0, stdout=(release_orchestrator.RELEASE_GTEST_REVISION + "\n").encode())) as git_rev:
+                self.assertEqual(release_orchestrator.validate_pinned_gtest_source(build / "googletest-src"),
+                                 release_orchestrator.RELEASE_GTEST_REVISION)
+                self.assertEqual(git_rev.call_args.args[0][-2:], ["rev-parse", "HEAD"])
+            with mock.patch.object(release_orchestrator.subprocess, "run",
+                                   return_value=mock.Mock(returncode=0, stdout=("0" * 40 + "\n").encode())):
+                with self.assertRaisesRegex(RuntimeError, "pinned vendored GTest"):
+                    release_orchestrator.validate_pinned_gtest_source(build / "googletest-src")
+
+            for key, mismatch in (("CMAKE_HOME_DIRECTORY", str(root / "other-source")),
+                                  ("CMAKE_GENERATOR", "Ninja"),
+                                  ("CMAKE_GENERATOR_PLATFORM", ""),
+                                  ("CMAKE_GENERATOR_TOOLSET", "v143"),
+                                  ("CMAKE_DISABLE_FIND_PACKAGE_GTest", "OFF"),
+                                  ("CMAKE_GENERATOR_INSTANCE", str(root / "other-vs")),
+                                  ("TCLIENT_RELEASE_MIRRORS", "OFF"),
+                                  ("VULKAN", "OFF"),
+                                  ("SERVER", "OFF"),
+                                  ("TEST_MYSQL", "ON"),
+                                  ("DOWNLOAD_GTEST", "OFF")):
+                with self.subTest(key=key):
+                    cache[key] = mismatch
+                    (build / "CMakeCache.txt").write_text(
+                        "".join(f"{key_name}:INTERNAL={value}\n" for key_name, value in cache.items()), encoding="utf-8")
+                    with self.assertRaisesRegex(RuntimeError, "release CMake cache is incompatible"):
+                        release_orchestrator.validate_release_build_cache(repo, build, cmake)
+                    cache[key] = (str(repo.resolve()) if key == "CMAKE_HOME_DIRECTORY" else
+                                  release_orchestrator.RELEASE_CMAKE_GENERATOR if key == "CMAKE_GENERATOR" else
+                                  str(release_orchestrator.RELEASE_CMAKE_INSTANCE) if key == "CMAKE_GENERATOR_INSTANCE" else
+                                  "x64" if key == "CMAKE_GENERATOR_PLATFORM" else
+                                  "ON" if key == "CMAKE_DISABLE_FIND_PACKAGE_GTest" else
+                                  "" if key == "CMAKE_GENERATOR_TOOLSET" else
+                                  release_orchestrator.RELEASE_CMAKE_OPTIONS[key])
+
+            (repo / "CMakeLists.txt").write_text(
+                "set(DDNET_GTEST_VERSION " + "0" * 40 + ")\n", encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "GTest revision changed"):
+                release_orchestrator.validate_release_build_cache(repo, build, cmake)
+            (repo / "CMakeLists.txt").write_text(
+                f"set(DDNET_GTEST_VERSION {release_orchestrator.RELEASE_GTEST_REVISION})\n", encoding="utf-8")
+
+            (build / "CMakeCache.txt").unlink()
+            mirror_header.unlink()
+            (build / "partial-object.obj").write_bytes(b"partial")
+            with self.assertRaisesRegex(RuntimeError, "no CMakeCache"):
+                release_orchestrator.validate_release_build_cache(repo, build, cmake)
+
+    def test_phase_attempts_preserve_retry_timings(self):
+        state = {}
+        first = release_orchestrator.record_phase_attempt(
+            state, "build", datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc),
+            datetime(2026, 11, 28, 10, 2, tzinfo=timezone.utc), 120.1234, "FAIL", "TimeoutError")
+        second = release_orchestrator.record_phase_attempt(
+            state, "build", datetime(2026, 11, 28, 10, 3, tzinfo=timezone.utc),
+            datetime(2026, 11, 28, 10, 3, 8, tzinfo=timezone.utc), 8.1234, "PASS")
+        self.assertEqual(state["phase_attempts"]["build"], [first, second])
+        self.assertEqual(first["elapsed_seconds"], 120.123)
+        self.assertEqual(second["elapsed_seconds"], 8.123)
+        self.assertEqual(first["error_type"], "TimeoutError")
+        with tempfile.TemporaryDirectory() as tmp:
+            StatePath = Path(tmp) / "state.json"
+            release_orchestrator.save_state(StatePath, state)
+            self.assertEqual(json.loads(StatePath.read_text(encoding="utf-8")), state)
+            self.assertFalse(StatePath.with_name("state.json.tmp").exists())
+
     def test_two_phase_plan_without_publish(self):
         # without --publish the plan must stop after "package"
         publish = False
@@ -89,6 +195,23 @@ class SpecValidationTests(unittest.TestCase):
         self.assertEqual(release_orchestrator.previous_version("1.7.9.0"), "1.7.8.99")
         with self.assertRaises(RuntimeError):
             release_orchestrator.previous_version("1.7.8.x")
+
+
+class ReleaseArchiveValidationTests(unittest.TestCase):
+    def test_each_release_archive_gets_one_complete_validation_pass(self):
+        assets = mock.Mock()
+        update_path = Path("update.zip")
+        update_files = [("update.bin", Path("update.bin"))]
+        full_path = Path("full.zip")
+        full_files = [("1.7.9.7/full.bin", Path("full.bin"))]
+
+        release_orchestrator.verify_release_archives_once(
+            assets, update_path, update_files, full_path, full_files)
+
+        self.assertEqual(assets.verify_zip_contents.call_args_list, [
+            mock.call(update_path, update_files),
+            mock.call(full_path, full_files),
+        ])
 
 
 class AssetNameTests(unittest.TestCase):
@@ -113,6 +236,8 @@ class DryRunTests(unittest.TestCase):
         self.repo = self.root / "repo"
         (self.repo / "src/game").mkdir(parents=True)
         (self.repo / "data/tclient").mkdir(parents=True)
+        (self.repo / "CMakeLists.txt").write_text(
+            f"set(DDNET_GTEST_VERSION {release_orchestrator.RELEASE_GTEST_REVISION})\n", encoding="utf-8")
         (self.repo / "src/game/version.h").write_text('#define TCLIENT_APP_VERSION "1.7.9.5"\n', encoding="utf-8")
         (self.repo / "data/tclient/data_version.txt").write_text("TClient 1.7.9.5\n", encoding="utf-8")
         self.spec = SpecValidationTests().make_spec(
@@ -754,9 +879,15 @@ class PublishTests(unittest.TestCase):
                 release_orchestrator.main()
         sync.assert_called_once()
         saved = json.loads(state_path.read_text(encoding="utf-8"))
-        self.assertEqual(saved["phases"]["publish"], {"release_id": 7, "published": True})
+        self.assertEqual({key: saved["phases"]["publish"][key] for key in ("release_id", "published")},
+                         {"release_id": 7, "published": True})
+        self.assertEqual(saved["phases"]["publish"]["timing"]["status"], "PASS")
         self.assertIn("publish", saved["completed"])
         self.assertNotIn("master_sync", saved["completed"])
+        failed_attempt = saved["phase_attempts"]["master_sync"][-1]
+        self.assertEqual(failed_attempt["status"], "FAIL")
+        self.assertEqual(failed_attempt["error_type"], "RuntimeError")
+        self.assertGreaterEqual(failed_attempt["elapsed_seconds"], 0.0)
         self.assertEqual(self.writes, [])
 
     def use_expired_mirror_evidence(self, root=None):
@@ -818,7 +949,12 @@ class PublishTests(unittest.TestCase):
                 sync.assert_called_once()
                 saved = json.loads(state_path.read_text(encoding="utf-8"))
                 self.assertEqual(saved["completed"], list(release_orchestrator.PHASES))
-                self.assertEqual(saved["phases"]["publish"], {"release_id": 7, "published": True})
+                self.assertEqual({key: saved["phases"]["publish"][key] for key in ("release_id", "published")},
+                                 {"release_id": 7, "published": True})
+                if "timing" in saved["phases"]["publish"]:
+                    self.assertEqual(saved["phases"]["publish"]["timing"]["status"], "PASS")
+                else:
+                    self.assertTrue(publish_saved, "only legacy skipped phases lack timing evidence")
         self.assertEqual(self.writes, [])
         if publish_saved:
             self.assertEqual(self.reads, [])

@@ -60,7 +60,7 @@ TEST(TClientHudMapProgress, StandaloneHudTextUsesOneAlignedRowAndReservesMatchin
 {
 	using namespace TClientHudMapProgress;
 	const float PanelTop = 100.0f;
-	const float ProgressTop = MapProgressHudTop(PanelTop);
+	const float ProgressTop = MapProgressHudTop(PanelTop, ProgressFontScale(100));
 	EXPECT_FLOAT_EQ(MOVEMENT_INFORMATION_BOX_WIDTH, 62.0f);
 	EXPECT_FLOAT_EQ(MOVEMENT_INFORMATION_TEXT_INSET, 2.0f);
 	EXPECT_FLOAT_EQ(MAP_PROGRESS_HUD_MAX_WIDTH, 25.0f);
@@ -69,20 +69,40 @@ TEST(TClientHudMapProgress, StandaloneHudTextUsesOneAlignedRowAndReservesMatchin
 	EXPECT_FLOAT_EQ(StandaloneHudValueX(300.0f, 18.0f) + 18.0f, 298.0f);
 	EXPECT_FLOAT_EQ(PanelTop - ProgressTop, MAP_PROGRESS_HUD_HEIGHT + MAP_PROGRESS_HUD_GAP);
 	EXPECT_FLOAT_EQ(ProgressTop + MAP_PROGRESS_HUD_HEIGHT + MAP_PROGRESS_HUD_GAP, PanelTop);
-	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(true), 10.0f);
-	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(false), 0.0f);
-	EXPECT_LT(PanelTop - StandaloneHudStackOffset(true), ProgressTop);
-	EXPECT_FLOAT_EQ(ReadoutFit(18.0f), 1.0f);
-	EXPECT_FLOAT_EQ(50.0f * ReadoutFit(50.0f) + LABEL_GAP, MAP_PROGRESS_HUD_MAX_WIDTH);
+	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(true, 1.0f), 10.0f);
+	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(false, 1.0f), 0.0f);
+	EXPECT_LT(PanelTop - StandaloneHudStackOffset(true, 1.0f), ProgressTop);
+	EXPECT_FLOAT_EQ(ReadoutFit(18.0f, 1.0f), 1.0f);
+	EXPECT_FLOAT_EQ(50.0f * ReadoutFit(50.0f, 1.0f) + LABEL_GAP, MAP_PROGRESS_HUD_MAX_WIDTH);
+}
+
+TEST(TClientHudMapProgress, SizeSliderScalesTheWholeRowWithoutMovingItsRightEdge)
+{
+	using namespace TClientHudMapProgress;
+	const float Small = ProgressFontScale(50);
+	const float Large = ProgressFontScale(200);
+	EXPECT_FLOAT_EQ(Small, 0.5f);
+	EXPECT_FLOAT_EQ(ProgressFontScale(100), 1.0f);
+	EXPECT_FLOAT_EQ(Large, 2.0f);
+	EXPECT_FLOAT_EQ(MapProgressHudTop(100.0f, Small), 96.25f);
+	EXPECT_FLOAT_EQ(MapProgressHudTop(100.0f, Large), 85.0f);
+	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(true, Small), 5.0f);
+	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(true, Large), 20.0f);
+	EXPECT_FLOAT_EQ(StandaloneHudStackOffset(false, Large), 0.0f);
+	// A long translation must still fit, but the width limit must not cancel the slider.
+	EXPECT_FLOAT_EQ(25.0f * ReadoutFit(25.0f, Small) + LABEL_GAP * Small, 12.5f);
+	EXPECT_FLOAT_EQ(100.0f * ReadoutFit(100.0f, Large) + LABEL_GAP * Large, 50.0f);
+	EXPECT_FLOAT_EQ(StandaloneHudValueX(300.0f, 36.0f) + 36.0f, 298.0f);
 }
 
 TEST(TClientHudMapProgress, IslandFinishMarkAndValueShareAStableCenteredCell)
 {
 	const float MaximumTextWidth = 56.0f;
-	const float IconWidth = TClientHudMapProgress::ISLAND_MAP_PROGRESS_ICON_SIZE;
-	const float IconGap = TClientHudMapProgress::ISLAND_MAP_PROGRESS_ICON_GAP;
-	const float Padding = TClientHudMapProgress::ISLAND_MAP_PROGRESS_PADDING;
-	const float FontSize = 16.0f * TClientHudMapProgress::ISLAND_MAP_PROGRESS_FONT_SCALE;
+	const auto Default = TClientHudMapProgress::IslandReadoutSize(16.0f, 1.0f, 100);
+	const float IconWidth = Default.m_IconSize;
+	const float IconGap = Default.m_IconGap;
+	const float Padding = Default.m_Padding;
+	const float FontSize = Default.m_TextSize;
 	EXPECT_FLOAT_EQ(TClientHudMapProgress::ISLAND_MAP_PROGRESS_FONT_SCALE, 0.875f);
 	EXPECT_FLOAT_EQ(FontSize, 14.0f);
 	EXPECT_FLOAT_EQ(IconWidth, 10.0f);
@@ -102,15 +122,56 @@ TEST(TClientHudMapProgress, IslandFinishMarkAndValueShareAStableCenteredCell)
 	EXPECT_FLOAT_EQ(CellWidth, ContentWidth + 2.0f * Padding);
 }
 
+TEST(TClientHudMapProgress, IslandSizeSliderScalesTheFlagReadoutAndItsOwnSpacing)
+{
+	using namespace TClientHudMapProgress;
+	const auto Small = IslandReadoutSize(16.0f, 1.0f, 50);
+	const auto Large = IslandReadoutSize(16.0f, 1.0f, 200);
+	EXPECT_FLOAT_EQ(Small.m_TextSize, 7.0f);
+	EXPECT_FLOAT_EQ(Small.m_IconSize, 5.0f);
+	EXPECT_FLOAT_EQ(Small.m_IconGap, 1.5f);
+	EXPECT_FLOAT_EQ(Small.m_Padding, 7.0f);
+	EXPECT_FLOAT_EQ(Large.m_TextSize, 28.0f);
+	EXPECT_FLOAT_EQ(Large.m_IconSize, 20.0f);
+	EXPECT_FLOAT_EQ(Large.m_IconGap, 6.0f);
+	EXPECT_FLOAT_EQ(Large.m_Padding, 28.0f);
+	const float ContentWidth = IslandValueContentWidth(112.0f, Large.m_IconSize, Large.m_IconGap);
+	const float CellWidth = IslandValueCellWidth(ContentWidth, Large.m_Padding);
+	const auto Layout = IslandValueLayout(10.0f, 0.0f, CellWidth, 72.0f, ContentWidth, Large.m_TextSize, Large.m_Padding);
+	ASSERT_TRUE(Layout.m_Visible);
+	EXPECT_FLOAT_EQ(CellWidth, 194.0f);
+	EXPECT_FLOAT_EQ(Layout.m_ValueX, 38.0f);
+	EXPECT_FLOAT_EQ(Layout.m_ValueY, 22.0f);
+}
+
 TEST(TClientHudMapProgress, ProgressSmoothsAndResetsWhenTargetChangesOrDisappears)
 {
 	TClientHudMapProgress::CProgressState State;
 	EXPECT_FLOAT_EQ(State.Update(true, 0.25f, 0.016f, 4), 0.25f);
 	EXPECT_FLOAT_EQ(State.Update(true, 0.75f, 0.125f, 4), 0.75f);
 	EXPECT_FLOAT_EQ(State.Update(true, 0.20f, 0.016f, 5), 0.20f);
-	EXPECT_FLOAT_EQ(State.Update(true, 2.0f, 0.0f, 5), 0.20f);
+	EXPECT_FLOAT_EQ(State.Update(true, 0.9f, 0.0f, 5), 0.20f);
+	EXPECT_FLOAT_EQ(State.Update(true, 1.0f, 0.0f, 5), 1.0f);
+	// Only the progress source latches a finish; a new valid estimate can move again.
+	EXPECT_FLOAT_EQ(State.Update(true, 0.5f, 0.125f, 5), 0.5f);
 	EXPECT_FLOAT_EQ(State.Update(false, 0.5f, 1.0f, 5), 0.0f);
 	EXPECT_FALSE(State.IsTracking(5));
+}
+
+TEST(TClientHudMapProgress, OnlyAnExactFinishPrintsOneHundredPercent)
+{
+	using namespace TClientHudMapProgress;
+	char aValue[20];
+	FormatReadout(aValue, -1, "· ");
+	EXPECT_STREQ(aValue, "· --");
+	FormatReadout(aValue, ReadoutTenths(0.42f), "· ");
+	EXPECT_STREQ(aValue, "· 42.0%");
+	FormatReadout(aValue, ReadoutTenths(0.99999f));
+	EXPECT_STREQ(aValue, "99.9%");
+	FormatReadout(aValue, ReadoutTenths(1.0f));
+	EXPECT_STREQ(aValue, "100%");
+	FormatReadout(aValue, ReadoutTenths(1.0f), "· ");
+	EXPECT_STREQ(aValue, "· 100%");
 }
 
 TEST(TClientHudMapProgress, ReadoutFollowsActiveTargetEvenBeforeNextHudUpdate)

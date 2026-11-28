@@ -1,8 +1,16 @@
 # Windows 发布签名与打包
 
-## 当前本地发布：每次打包重新测速（2026-11-11）
+## 当前本地发布：每次打包重新测速
 
 本地正式包统一通过 `release_orchestrator.py run --spec <spec.json>` 生成。阶段顺序为 `preflight → mirror_probe → build → stage → package`；需要上传时再显式使用 `--publish`。下文 CI 与 `.55` 的例子保留作历史签名说明，不能替代本节镜像步骤。
+
+### 发布构建缓存和阶段计时
+
+- 规格默认复用固定目录 `D:/kehuduan/release-build-cache/tclient-vs2026`；发布规格不要再覆写 `build_dir` 为每版本新目录。它只保存 CMake/VS2026 Release 的增量构建缓存，不保存 stage、assets 或整包。
+- 复用前 preflight 校验 CMake source root、VS2026 generator/instance/CMake 路径、Release configuration、Vulkan、`TCLIENT_RELEASE_MIRRORS=ON`、`SERVER=ON`、`TEST_MYSQL=OFF`、`DOWNLOAD_GTEST=ON` 和钉定的 GTest revision。任何一项不匹配都会明确失败；不要手动删改 cache 变量或从另一源码树复制 build 目录。Cache 丢失/不兼容时应核对后换新固定 cache 路径，首次构建需完整下载/生成依赖。
+- 命中兼容缓存只跳过未变目标的 CMake 编译工作；仍重新配置、编译受影响目标、运行完整未过滤 testrunner、验证当前提交和版本、probe 绑定镜像、stage/包签名及六附件 SHA。禁止 `--clean-first`，但不得跳过门禁。
+- `orchestrator-state.json` 会保留每个 phase 的尝试时间、UTC 起止、耗时、结果与失败类型；console 也会输出 `[done] <phase> Ns`。resume 保留之前的尝试而不会把失败时间覆盖掉。
+- ZIP 在创建后通过一趟 `verify_zip_contents` 完成 entry 安全/数量/大小检查、全条目 CRC 解压检查和对照 stage 源文件逐项 SHA；不要再附加第二趟 `testzip()`/整包读写循环。
 
 TClient 正式发布的 Windows EXE 不做 Authenticode 签名，发布规格使用 `signed_expected: false`。更新清单仍用 Ed25519 签名，更新 ZIP、helper 和六项正式附件照常校验大小及 SHA-256。
 

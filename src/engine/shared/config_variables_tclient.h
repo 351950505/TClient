@@ -522,6 +522,7 @@ MACRO_CONFIG_INT(TcDrownBoardResetOnWipe, tc_drown_board_reset_on_wipe, 1, 0, 1,
 MACRO_CONFIG_INT(TcMapProgress, tc_map_progress, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "On Gores, show your finish progress. When spectating, show the selected player instead")
 MACRO_CONFIG_INT(TcMapProgressStyle, tc_map_progress_style, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show progress in the Dynamic Island instead of at the bottom right; fall back to the bottom right if the island is off or unsupported")
 MACRO_CONFIG_INT(TcMapProgressFollowAccent, tc_map_progress_follow_accent, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Use the interface accent color for finish progress in the HUD and Dynamic Island")
+MACRO_CONFIG_INT(TcMapProgressFontSize, tc_map_progress_font_size, 100, 50, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Size of the finish readout in the HUD and Dynamic Island (%)")
 MACRO_CONFIG_COL(TcMapProgressColor, tc_map_progress_color, 6602362, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Legacy map progress color (unused); the HUD and island are white by default and can follow the UI accent")
 // Retain these settings for existing configs; the map progress HUD now has a fixed anchor.
 MACRO_CONFIG_INT(TcMapProgressWidth, tc_map_progress_width, 28, 10, 80, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Legacy map progress fallback width (unused)")

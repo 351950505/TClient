@@ -599,6 +599,8 @@ class CPlayer
 	int m_FirstTimedIndex = -1;
 	bool m_RaceTimeStarted = false;
 	bool m_ViewOnly = false;
+	bool m_Finished = false;
+	std::optional<int> m_RaceClockId;
 
 	void ResetRunState()
 	{
@@ -617,15 +619,41 @@ class CPlayer
 		m_FirstTimedIndex = -1;
 		m_RaceTimeStarted = false;
 		m_ViewOnly = false;
+		m_Finished = false;
 	}
 
 public:
 	void Reset() { *this = CPlayer(); }
 	const SEstimate &Estimate() const { return m_Estimate; }
 	bool Failed() const { return m_Global.Failed() || m_Segment.Failed(); }
+	bool Finished() const { return m_Finished; }
+
+	void Finish()
+	{
+		m_Finished = true;
+		m_Estimate = {true, 1.0f};
+	}
+
+	bool ObserveRaceClock(int RaceClockId)
+	{
+		// RACETIME carries the negated start tick; a stopped clock alone is not a new run.
+		const bool Restarted = m_Finished && m_RaceClockId != RaceClockId;
+		if(Restarted)
+			ResetRunState();
+		m_RaceClockId = RaceClockId;
+		return Restarted;
+	}
 
 	void Observe(const STile &Tile, int Index, bool RaceTimeStarted)
 	{
+		if(m_Finished)
+			return;
+		// Without a server finish message, require a crossing, not a first sighting on finish.
+		if(m_RaceTimeStarted && !m_OnFinish && Tile.m_Finish)
+		{
+			Finish();
+			return;
+		}
 		if(!RaceTimeStarted)
 		{
 			if(m_RaceTimeStarted || m_ViewOnly)
@@ -688,6 +716,8 @@ public:
 	void Update(const CMap &Map, int Index, int TeleCheckpoint, int Budget, bool UseTimeCheckpoints = true)
 	{
 		m_CurrentIndex = Index;
+		if(m_Finished)
+			return;
 		if(!m_RaceTimeStarted && !m_ViewOnly)
 		{
 			m_Estimate = {};

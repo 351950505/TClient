@@ -64,6 +64,7 @@ class CHud : public CComponent
 	CCachedText m_MapProgressHudText;
 	std::string m_MapProgressHudCaption;
 	int m_MapProgressHudFontScale = -1;
+	float m_MapProgressHudReadoutScale = -1.0f;
 	int m_MapProgressHudTenths = -2; // -1 is an unknown estimate.
 	float m_MapProgressHudFontSize = 0.0f;
 	STcFrozenHudFrame<MAX_CLIENTS> m_FrozenHudFrame;
@@ -145,8 +146,8 @@ class CHud : public CComponent
 	IGraphics::CTextureHandle EnsureCapsuleMask(int W, int H, float Rounding, bool Sheen);
 	void RenderDummyActions(float RightHudTop);
 	void RenderMovementInformation(float &RightHudTop);
-	void CacheMapProgressHudText(int Tenths);
-	void RenderMapProgressHud(float MovementInformationTop);
+	void CacheMapProgressHudText(int Tenths, float ProgressScale);
+	void RenderMapProgressHud(float MovementInformationTop, float ProgressScale);
 
 	void UpdateMovementInformationTextContainer(STextContainerIndex &TextContainer, float FontSize, float Value, float &PrevValue);
 	void RenderMovementInformationTextContainer(STextContainerIndex &TextContainer, const ColorRGBA &Color, float X, float Y);

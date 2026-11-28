@@ -32,12 +32,13 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import zipfile
+import time
 from urllib.parse import quote
 
 DEFAULT_REPO = Path("D:/TaterClient-src")
 DEFAULT_WORK_ROOT = Path("D:/kehuduan")
 DEFAULT_PRIVATE_KEY = Path("D:/kehuduan/tclient-update-ed25519-private.pem")
+DEFAULT_RELEASE_BUILD_DIR = DEFAULT_WORK_ROOT / "release-build-cache" / "tclient-vs2026"
 GH_EXE = Path(shutil.which("gh.exe") or shutil.which("gh") or (Path(os.environ.get("ProgramFiles", "C:/Program Files")) / "GitHub CLI" / "gh.exe"))
 HELPER_LOCK = Path(__file__).resolve().parent.parent / "other" / "island_media_monitor" / "helper-lock.json"
 GITHUB_REPO = "351950505/TClient"
@@ -46,7 +47,7 @@ REQUIRED_SPEC_KEYS = ("version", "target_commit", "parent_commit", "changed_file
 OPTIONAL_SPEC_DEFAULTS = {
     "repo": str(DEFAULT_REPO),
     "work_root": str(DEFAULT_WORK_ROOT),
-    "build_dir": str(DEFAULT_REPO / "build-vs2026"),
+    "build_dir": str(DEFAULT_RELEASE_BUILD_DIR),
     "private_key": str(DEFAULT_PRIVATE_KEY),
     "monitor_path": str(DEFAULT_WORK_ROOT / "release-17856" / "island_media_monitor.exe"),
     "watcher_path": str(DEFAULT_WORK_ROOT / "tools" / "netease-watcher" / "netease-watcher.exe"),
@@ -127,6 +128,9 @@ def check_helper_lock(spec):
 
 def phase_preflight(spec, paths, state):
     repo = Path(spec["repo"])
+    cmake = Path("C:/VS2026/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin/cmake.exe")
+    require(cmake.is_file(), "VS2026 cmake not found")
+    validate_release_build_cache(repo, Path(spec["build_dir"]), cmake)
     require(git(repo, "rev-parse", "HEAD") == spec["target_commit"], "HEAD differs from the target commit")
     require(not git(repo, "status", "--porcelain=v1", "--untracked-files=all"), "source worktree is not clean")
     require(
@@ -236,7 +240,116 @@ def phase_mirror_probe(spec, paths, state):
 
 
 def release_cmake_configure_command(cmake, repo, build_dir):
-    return [str(cmake), "-S", str(repo), "-B", str(build_dir), "-DTCLIENT_RELEASE_MIRRORS=ON", "-DVULKAN=ON"]
+    return [
+        str(cmake), "-S", str(repo), "-B", str(build_dir),
+        "-G", RELEASE_CMAKE_GENERATOR, "-A", "x64",
+        "-DCMAKE_GENERATOR_INSTANCE=" + str(RELEASE_CMAKE_INSTANCE),
+        "-DTCLIENT_RELEASE_MIRRORS=ON", "-DVULKAN=ON", "-DSERVER=ON",
+        "-DTEST_MYSQL=OFF", "-DDOWNLOAD_GTEST=ON", "-DCMAKE_DISABLE_FIND_PACKAGE_GTest=ON",
+    ]
+
+
+RELEASE_CMAKE_GENERATOR = "Visual Studio 18 2026"
+RELEASE_CMAKE_INSTANCE = Path("C:/VS2026/BuildTools")
+RELEASE_GTEST_REVISION = "e5443e5c65f23bfd2a9d56a30bb5b1de91a48ff9"
+RELEASE_CMAKE_OPTIONS = {
+    "DOWNLOAD_GTEST": "ON",
+    "SERVER": "ON",
+    "TEST_MYSQL": "OFF",
+    "TCLIENT_RELEASE_MIRRORS": "ON",
+    "VULKAN": "ON",
+}
+
+
+def read_cmake_cache(build_dir):
+    cache_path = Path(build_dir) / "CMakeCache.txt"
+    if not cache_path.is_file():
+        return None
+    cache = {}
+    for line in cache_path.read_text(encoding="utf-8-sig").splitlines():
+        match = re.match(r"([^:#]+):[^=]*=(.*)", line)
+        if match:
+            cache[match.group(1)] = match.group(2)
+    return cache
+
+
+def normalized_path(value):
+    return os.path.normcase(str(Path(value).resolve())).replace("\\", "/").rstrip("/")
+
+
+def validate_release_build_cache(repo, build_dir, cmake):
+    """Validate a reusable release cache without deleting or silently reconfiguring it."""
+    repo = Path(repo)
+    build_dir = Path(build_dir)
+    cmake_lists = repo / "CMakeLists.txt"
+    require(cmake_lists.is_file(), "release source tree lacks CMakeLists.txt")
+    source = cmake_lists.read_text(encoding="utf-8")
+    match = re.search(r"(?m)^\s*set\(DDNET_GTEST_VERSION ([0-9a-f]{40})\)", source)
+    require(match is not None and match.group(1) == RELEASE_GTEST_REVISION,
+            "release GTest revision changed; update cache policy or choose a new build_dir")
+    cache = read_cmake_cache(build_dir)
+    if cache is None:
+        if build_dir.exists():
+            allowed = {"src/generated/tclient_update_mirrors.h"}
+            files = {path.relative_to(build_dir).as_posix() for path in build_dir.rglob("*") if path.is_file()}
+            require(files.issubset(allowed),
+                    "release build directory has files but no CMakeCache; choose a new build_dir instead of reusing a partial cache")
+        return False
+
+    expected = {
+        "CMAKE_HOME_DIRECTORY": normalized_path(repo),
+        "CMAKE_GENERATOR": RELEASE_CMAKE_GENERATOR,
+        "CMAKE_GENERATOR_INSTANCE": normalized_path(RELEASE_CMAKE_INSTANCE),
+        "CMAKE_GENERATOR_PLATFORM": "x64",
+        "CMAKE_GENERATOR_TOOLSET": "",
+        "CMAKE_COMMAND": normalized_path(cmake),
+        "CMAKE_DISABLE_FIND_PACKAGE_GTest": "ON",
+    }
+    mismatches = [f"{key}={cache.get(key)!r} (expected {value!r})" for key, value in expected.items()
+                  if (normalized_path(cache[key]) if key in ("CMAKE_HOME_DIRECTORY", "CMAKE_GENERATOR_INSTANCE", "CMAKE_COMMAND") and cache.get(key) else cache.get(key, "")) != value]
+    configurations = set(cache.get("CMAKE_CONFIGURATION_TYPES", "").split(";"))
+    if "Release" not in configurations:
+        mismatches.append("CMAKE_CONFIGURATION_TYPES must include Release")
+    for key, value in RELEASE_CMAKE_OPTIONS.items():
+        if cache.get(key, "").upper() != value:
+            mismatches.append(f"{key}={cache.get(key)!r} (expected {value!r})")
+    require(not mismatches,
+            "release CMake cache is incompatible; use the same source/toolchain/options or choose a new build_dir: " + "; ".join(mismatches))
+    return True
+
+
+def validate_pinned_gtest_source(source_dir):
+    source_dir = Path(source_dir)
+    result = subprocess.run(["git", "-C", str(source_dir), "rev-parse", "HEAD"],
+                            capture_output=True, timeout=60)
+    require(result.returncode == 0 and result.stdout.decode().strip() == RELEASE_GTEST_REVISION,
+            "testrunner did not use the pinned vendored GTest revision")
+    return RELEASE_GTEST_REVISION
+
+
+def make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error_type=None):
+    attempt = {
+        "started_utc": started_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "finished_utc": finished_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        "elapsed_seconds": round(max(0.0, float(elapsed_seconds)), 3),
+        "status": status,
+    }
+    if error_type:
+        attempt["error_type"] = error_type
+    return attempt
+
+
+def record_phase_attempt(state, phase, started_utc, finished_utc, elapsed_seconds, status, error_type=None):
+    attempt = make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error_type)
+    state.setdefault("phase_attempts", {}).setdefault(phase, []).append(attempt)
+    return attempt
+
+
+def save_state(state_path, state):
+    state_path = Path(state_path)
+    temporary = state_path.with_name(state_path.name + ".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, state_path)
 
 
 def release_cmake_build_command(cmake, build_dir):
@@ -249,9 +362,10 @@ def phase_build(spec, paths, state):
     require(cmake.is_file(), "VS2026 cmake not found")
     verify_mirror_inputs(spec, paths, state, fresh=True)
     build_dir = Path(spec["build_dir"])
+    cache_reused = validate_release_build_cache(spec["repo"], build_dir, cmake)
     subprocess.run(release_cmake_configure_command(cmake, spec["repo"], build_dir), check=True, timeout=600)
-    cache = (build_dir / "CMakeCache.txt").read_text(encoding="utf-8-sig")
-    require(re.search(r"^VULKAN:BOOL=ON$", cache, re.M), "release build did not enable the Vulkan backend")
+    require(validate_release_build_cache(spec["repo"], build_dir, cmake), "configure did not produce a release CMake cache")
+    gtest_revision = validate_pinned_gtest_source(build_dir / "googletest-src")
     subprocess.run(release_cmake_build_command(cmake, build_dir), check=True, timeout=3600)
     repo = Path(spec["repo"])
     libs = repo / "ddnet-libs"
@@ -270,7 +384,14 @@ def phase_build(spec, paths, state):
     require(f'{spec["version"]}\0'.encode() in data, "client does not embed the release version")
     short = git(repo, "rev-parse", "--short", spec["target_commit"])
     require(short.encode() in data, "client does not embed the release commit")
-    return {"client_sha256": sha256_of(client), "client_size": client.stat().st_size, "testrunner": "pass"}
+    return {
+        "client_sha256": sha256_of(client),
+        "client_size": client.stat().st_size,
+        "testrunner": "pass",
+        "build_cache_path": str(build_dir),
+        "build_cache_reused": cache_reused,
+        "gtest_revision": gtest_revision,
+    }
 
 
 def verify_client_phase(state, phase, client_path):
@@ -307,6 +428,12 @@ def phase_stage(spec, paths, state):
     staged_client = stage / "DDNet.exe"
     verify_client_phase(state, "build", staged_client)
     return {"stage_files": sum(1 for path in stage.rglob("*") if path.is_file()), "client_sha256": sha256_of(staged_client)}
+
+
+def verify_release_archives_once(assets, update_path, update_files, full_path, full_archive_files):
+    """Perform one complete safety/content pass for each output archive."""
+    assets.verify_zip_contents(update_path, update_files)
+    assets.verify_zip_contents(full_path, full_archive_files)
 
 
 def phase_package(spec, paths, state):
@@ -373,19 +500,10 @@ def phase_package(spec, paths, state):
     assets.write_manifest_pair(output / "update", (manifest_bytes, signature))
     pair = assets.verify_release_assets(output, metadata)
     require(pair == (manifest_bytes, signature), "manifest pair mismatch")
-    assets.verify_zip_contents(output / assets.ASSET_NAME, update_files)
-    assets.verify_zip_contents(full, full_archive_files)
+    verify_release_archives_once(assets, output / assets.ASSET_NAME, update_files, full, full_archive_files)
     # 签名版 stage 的一方 EXE 字节已被 Authenticode 改写；只在该阶段放行 first-party
     # 差异（build origin 校验已在 package 开头完成）。
     helper.validate_stage(stage, paths["stage_inventory"], allow_first_party_changes=bool(spec.get("signed_expected")))
-    for path, expected in ((output / assets.ASSET_NAME, update_files), (full, full_archive_files)):
-        with zipfile.ZipFile(path) as archive:
-            entries = assets.archive_entries(archive)
-            require(archive.testzip() is None, "ZIP CRC failed: " + str(path))
-            require(set(entries) == {name for name, _ in expected}, "ZIP entry set differs")
-            for name, source in expected:
-                require(archive.read(entries[name]) == source.read_bytes(), "ZIP bytes differ: " + name)
-
     record = {
         "version": version,
         "source_commit": spec["target_commit"],
@@ -682,12 +800,37 @@ def main():
             print(f"[skip] {phase}")
             continue
         print(f"[phase] {phase}", flush=True)
-        result = globals()[f"phase_{phase}"](spec, paths, state)
+        started_utc = datetime.now(timezone.utc)
+        started_tick = time.monotonic()
+        try:
+            result = globals()[f"phase_{phase}"](spec, paths, state)
+        except Exception as error:
+            finished_utc = datetime.now(timezone.utc)
+            attempt = record_phase_attempt(state, phase, started_utc, finished_utc,
+                                           time.monotonic() - started_tick, "FAIL", type(error).__name__)
+            save_state(state_path, state)
+            print(f"[failed] {phase} {attempt['elapsed_seconds']:.3f}s ({attempt['error_type']})", flush=True)
+            raise
+        finished_utc = datetime.now(timezone.utc)
+        attempt = record_phase_attempt(state, phase, started_utc, finished_utc,
+                                       time.monotonic() - started_tick, "PASS")
+        result["timing"] = attempt
         state.setdefault("phases", {})[phase] = result
         state.setdefault("completed", []).append(phase)
-        state_path.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        save_state(state_path, state)
+        print(f"[done] {phase} {attempt['elapsed_seconds']:.3f}s", flush=True)
 
-    print(json.dumps(state.get("phases", {}), ensure_ascii=False, indent=2))
+    timings = {}
+    for phase in PHASES:
+        attempts = state.get("phase_attempts", {}).get(phase, [])
+        if attempts:
+            timings[phase] = {
+                "attempts": len(attempts),
+                "total_elapsed_seconds": round(sum(item.get("elapsed_seconds", 0.0) for item in attempts), 3),
+                "latest_elapsed_seconds": attempts[-1].get("elapsed_seconds"),
+                "latest_status": attempts[-1].get("status"),
+            }
+    print(json.dumps({"phases": state.get("phases", {}), "phase_timings": timings}, ensure_ascii=False, indent=2))
     return 0
 
 

@@ -345,6 +345,15 @@ bool CTClient::SendNonDuplicateMessage(int Team, const char *pLine)
 
 void CTClient::OnMessage(int MsgType, void *pRawMsg)
 {
+	if(MsgType == NETMSGTYPE_SV_RACEFINISH && IsMapProgressEnabled())
+	{
+		const int ClientId = static_cast<const CNetMsg_Sv_RaceFinish *>(pRawMsg)->m_ClientId;
+		for(int Slot = 0; Slot < MapProgressFreeviewSlot(); ++Slot)
+		{
+			if(in_range(ClientId, MAX_CLIENTS - 1) && m_aMapProgressClientIds[Slot] == ClientId && ResolveMapProgressClientId(Slot) == ClientId)
+				m_aMapProgressPlayers[Slot].Finish();
+		}
+	}
 	if(Client()->State() == IClient::STATE_DEMOPLAYBACK)
 		return;
 
@@ -2180,7 +2189,8 @@ TClientMapProgress::SEstimate CTClient::MapProgressEstimate(int Conn) const
 	if(!pCurrentMap || !pCurrentMap->IsLoaded())
 		return {};
 	const char *pMapName = pCurrentMap->BaseName();
-	if(Slot < 0 || m_aMapProgressClientIds[Slot] != ResolveMapProgressClientId(Slot) || !m_MapProgressMap.Ready() ||
+	if(Slot < 0 || m_aMapProgressClientIds[Slot] != ResolveMapProgressClientId(Slot) ||
+		(!m_MapProgressMap.Ready() && !m_aMapProgressPlayers[Slot].Finished()) ||
 		!pLayers || pLayers->Map() != m_pMapProgressMap || !m_pMapProgressMap || !m_pMapProgressMap->IsLoaded() || m_pMapProgressMap->Crc() != m_MapProgressMapCrc ||
 		Collision() != m_pMapProgressCollision || str_comp(m_aMapProgressMapName, pMapName) != 0)
 		return {};
@@ -2535,20 +2545,17 @@ void CTClient::UpdateMapProgress(bool NewSnapshot)
 							HasPosition = true;
 						}
 					}
-					if(!HasPosition)
-					{
-						m_aMapProgressPlayers[Slot].Reset();
-						Target = CMapProgressTarget();
-						continue;
-					}
-					const int Index = PositionToIndex(Position);
+					const bool RaceClockRunning = MapProgressRaceTimeStarted(Slot);
+					const bool Restarted = RaceClockRunning && m_aMapProgressPlayers[Slot].ObserveRaceClock(GameClient()->m_Snap.m_pGameInfoObj->m_WarmupTimer);
+					const int Index = HasPosition ? PositionToIndex(Position) : -1;
 					if(Index < 0 || Index >= MapSize)
 					{
-						m_aMapProgressPlayers[Slot].Reset();
+						if(!m_aMapProgressPlayers[Slot].Finished())
+							m_aMapProgressPlayers[Slot].Reset();
 						Target = CMapProgressTarget();
 						continue;
 					}
-					if(Target.m_Valid)
+					if(Target.m_Valid && !Restarted)
 					{
 						Target.m_PreviousPosition = Target.m_Position;
 						Target.m_HasPreviousPosition = true;
@@ -2561,15 +2568,16 @@ void CTClient::UpdateMapProgress(bool NewSnapshot)
 						if(ObservedTeleCheckpoint >= 0)
 							TeleCheckpoint = ObservedTeleCheckpoint;
 					}
-					const bool RaceTimeStarted = MapProgressRaceTimeStarted(Slot);
+					// The clock may already have stopped at the end of a snapshot that crossed finish.
+					const bool TimedCrossing = Target.m_RaceTimeStarted || RaceClockRunning;
 					Target.m_Valid = true;
 					Target.m_ViewOnly = false;
-					Target.m_RaceTimeStarted = RaceTimeStarted;
+					Target.m_RaceTimeStarted = RaceClockRunning;
 					Target.m_ClientId = ClientId;
 					Target.m_Position = Position;
 					Target.m_Index = Index;
 					Target.m_TeleCheckpoint = TeleCheckpoint;
-					const auto ObserveIndex = [&](int ObserveAt) {
+					const auto ObserveIndex = [&](int ObserveAt, bool RaceTimeStarted) {
 						if(ObserveAt < 0 || ObserveAt >= MapSize)
 							return;
 						auto Tile = ReadTile(ObserveAt);
@@ -2599,10 +2607,10 @@ void CTClient::UpdateMapProgress(bool NewSnapshot)
 						{
 							for(const int CrossedIndex : pCollision->GetMapIndices(Target.m_PreviousPosition, Position, 8))
 								if(CrossedIndex != Index)
-									ObserveIndex(CrossedIndex);
+									ObserveIndex(CrossedIndex, TimedCrossing);
 						}
 					}
-					ObserveIndex(Index);
+					ObserveIndex(Index, RaceClockRunning);
 					Target.m_HasPreviousPosition = false;
 			}
 			return;

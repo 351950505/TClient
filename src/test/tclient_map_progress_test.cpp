@@ -286,7 +286,65 @@ TEST(TClientMapProgress, StartFinishAndBacktrackingClampProgressToTheMap)
 	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 7).m_Progress, 0.7f);
 	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 3).m_Progress, 0.3f);
 	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 10).m_Progress, 1.0f);
+	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 3).m_Progress, 1.0f);
+}
+
+TEST(TClientMapProgress, FinishSurvivesLeavingTheTileAndStoppingTheClockUntilANewRun)
+{
+	auto Map = MakeProgressLine(11);
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	Player.ObserveRaceClock(-100);
+	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 4).m_Progress, 0.4f);
+	// A finish and the next tile can both be observed before the next route update.
+	Player.Observe(Map.Tile(10), 10, true);
+	Player.Observe(Map.Tile(9), 9, true);
+	ASSERT_TRUE(Player.Estimate().m_Valid);
+	EXPECT_FLOAT_EQ(Player.Estimate().m_Progress, 1.0f);
+	Player.Observe(Map.Tile(0), 0, false);
+	Player.Update(Map, 0, 0, 128);
+	Player.ObserveRaceClock(-100);
+	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 2).m_Progress, 1.0f);
+
+	Player.ObserveRaceClock(-250);
 	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 0).m_Progress, 0.0f);
+	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 6).m_Progress, 0.6f);
+}
+
+TEST(TClientMapProgress, FirstSnapshotOnFinishIsNotACrossingButTheLastTimedStepIs)
+{
+	auto Map = MakeProgressLine(11);
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Map, 10);
+	EXPECT_FALSE(Player.Finished());
+	EXPECT_FLOAT_EQ(MoveProgressPlayer(Player, Map, 9).m_Progress, 0.9f);
+	Player.Observe(Map.Tile(10), 10, false);
+	Player.Observe(Map.Tile(9), 9, false);
+	EXPECT_TRUE(Player.Finished());
+	EXPECT_FLOAT_EQ(Player.Estimate().m_Progress, 1.0f);
+}
+
+TEST(TClientMapProgress, FinishSignalNeedsNoRouteAndNeverLatchesAFreeviewOrUntimedTee)
+{
+	auto Map = MakeProgressLine(11);
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	Player.Observe(Map.Tile(10), 10, false);
+	Player.Update(Map, 10, 0, 128);
+	EXPECT_FALSE(Player.Estimate().m_Valid);
+	Player.Finish();
+	Player.Finish();
+	ASSERT_TRUE(Player.Estimate().m_Valid);
+	EXPECT_FLOAT_EQ(Player.Estimate().m_Progress, 1.0f);
+	Player.Reset();
+	EXPECT_FALSE(Player.Estimate().m_Valid);
+	Player.ObserveView(Map.Tile(10), 10);
+	Player.Update(Map, 10, 0, 128);
+	EXPECT_FLOAT_EQ(Player.Estimate().m_Progress, 1.0f);
+	Player.ObserveView(Map.Tile(2), 2);
+	Player.Update(Map, 2, 0, 128);
+	EXPECT_FLOAT_EQ(Player.Estimate().m_Progress, 0.2f);
 }
 
 TEST(TClientMapProgress, RepeatedStartAndFinishMarkersAreCollectedOncePerTile)

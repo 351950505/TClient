@@ -4040,13 +4040,10 @@ public:
 		// panel rather than one long smear of text.
 		const float CoverSize = 44.0f * Scale;
 		const float ClockPad = 19.0f * Scale;          // padding inside the clock cell
-		const float MapProgressPadding = TClientHudMapProgress::ISLAND_MAP_PROGRESS_PADDING * Scale;
-		const float MapProgressTextSize = TimerSize * TClientHudMapProgress::ISLAND_MAP_PROGRESS_FONT_SCALE;
-		const float MapProgressIconSize = TClientHudMapProgress::ISLAND_MAP_PROGRESS_ICON_SIZE * Scale;
-		const float MapProgressIconGap = TClientHudMapProgress::ISLAND_MAP_PROGRESS_ICON_GAP * Scale;
+		const auto MapProgressSize = TClientHudMapProgress::IslandReadoutSize(TimerSize, Scale, g_Config.m_TcMapProgressFontSize);
 		const float MapProgressIconW = ShowMapProgressSlot ? MeasureCached(
-			m_pTextRender, MapProgressIconSize, FontIcon::FLAG_CHECKERED, EFontPreset::ICON_FONT) : 0.0f;
-		const float MapProgressTextW = ShowMapProgressSlot ? MeasureCached(m_pTextRender, MapProgressTextSize, "100.0%") : 0.0f;
+			m_pTextRender, MapProgressSize.m_IconSize, FontIcon::FLAG_CHECKERED, EFontPreset::ICON_FONT) : 0.0f;
+		const float MapProgressTextW = ShowMapProgressSlot ? MeasureCached(m_pTextRender, MapProgressSize.m_TextSize, "100.0%") : 0.0f;
 		if(!ShowMapProgressSlot)
 			ResetMapProgressTextCache();
 		else
@@ -4059,19 +4056,17 @@ public:
 				m_MapProgressFontSize = g_Config.m_TcFontSize;
 			}
 			m_pTextRender->SetFontPreset(EFontPreset::ICON_FONT);
-			m_MapProgressIcon.Update(m_pTextRender, FontIcon::FLAG_CHECKERED, MapProgressIconSize);
+			m_MapProgressIcon.Update(m_pTextRender, FontIcon::FLAG_CHECKERED, MapProgressSize.m_IconSize);
 			m_pTextRender->SetFontPreset(EFontPreset::DEFAULT_FONT);
 			float MapProgressValue;
+			const int Tenths = m_pGameClient->m_Hud.GetMapProgressIslandValue(g_Config.m_ClDummy, MapProgressValue) ? TClientHudMapProgress::ReadoutTenths(MapProgressValue) : -1;
 			char aMapProgress[16];
-			if(m_pGameClient->m_Hud.GetMapProgressIslandValue(g_Config.m_ClDummy, MapProgressValue))
-				str_format(aMapProgress, sizeof(aMapProgress), "%.1f%%", MapProgressValue * 100.0f);
-			else
-				str_copy(aMapProgress, "--");
-			m_MapProgressText.Update(m_pTextRender, aMapProgress, MapProgressTextSize);
-			}
+			TClientHudMapProgress::FormatReadout(aMapProgress, Tenths);
+			m_MapProgressText.Update(m_pTextRender, aMapProgress, MapProgressSize.m_TextSize);
+		}
 		const float MapProgressContentW = ShowMapProgressSlot ? TClientHudMapProgress::IslandValueContentWidth(
-			MapProgressTextW, MapProgressIconW, MapProgressIconGap) : 0.0f;
-		const float MapProgressCellW = ShowMapProgressSlot ? TClientHudMapProgress::IslandValueCellWidth(MapProgressContentW, MapProgressPadding) : 0.0f;
+			MapProgressTextW, MapProgressIconW, MapProgressSize.m_IconGap) : 0.0f;
+		const float MapProgressCellW = ShowMapProgressSlot ? TClientHudMapProgress::IslandValueCellWidth(MapProgressContentW, MapProgressSize.m_Padding) : 0.0f;
 		const float DiscPad = 15.0f * Scale;           // padding either side of the disc
 		// 端帽是半径 = Height/2 的半圆，右边缘要留出整个端帽宽度再放柱子，
 		// 否则柱子的右半截会被圆角裁掉（玩家反馈的"右边没了"）。
@@ -4182,7 +4177,7 @@ public:
 		const float Dim = m_ClockPlaying ? 1.0f : 0.55f;
 		auto DrawMapProgressCell = [&](float CellX, float Alpha) {
 			const auto ValueLayout = TClientHudMapProgress::IslandValueLayout(
-				CellX, PillY, MapProgressCellW, Height, MapProgressContentW, MapProgressTextSize, MapProgressPadding);
+				CellX, PillY, MapProgressCellW, Height, MapProgressContentW, MapProgressSize.m_TextSize, MapProgressSize.m_Padding);
 			if(!ValueLayout.m_Visible)
 				return;
 			const float PixelToHud = 300.0f / RealH;
@@ -4191,9 +4186,9 @@ public:
 				ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
 			ProgressColor.a = Alpha;
 			m_MapProgressIcon.Render(m_pTextRender,
-				vec2(ValueLayout.m_ValueX, ValueLayout.m_ValueY + (MapProgressTextSize - MapProgressIconSize) * 0.5f), ProgressColor);
+				vec2(ValueLayout.m_ValueX, ValueLayout.m_ValueY + (MapProgressSize.m_TextSize - MapProgressSize.m_IconSize) * 0.5f), ProgressColor);
 			m_MapProgressText.Render(m_pTextRender,
-				vec2(ValueLayout.m_ValueX + MapProgressIconW + MapProgressIconGap, ValueLayout.m_ValueY), ProgressColor);
+				vec2(ValueLayout.m_ValueX + MapProgressIconW + MapProgressSize.m_IconGap, ValueLayout.m_ValueY), ProgressColor);
 		};
 
 		// ---- idle: clock cells + decorative equaliser ------------------------

@@ -4470,6 +4470,8 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 		{
 			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcMapProgressStyle, TCLocalize("Use the Dynamic Island instead of the HUD"), &g_Config.m_TcMapProgressStyle, &LeftView, LineSize);
 			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcMapProgressFollowAccent, TCLocalize("Follow the interface accent color"), &g_Config.m_TcMapProgressFollowAccent, &LeftView, LineSize);
+			LeftView.HSplitTop(LineSize, &Button, &LeftView);
+			Ui()->DoScrollbarOption(&g_Config.m_TcMapProgressFontSize, &g_Config.m_TcMapProgressFontSize, &Button, TCLocalize("Font size"), 50, 200, &CUi::ms_LinearScrollbarScale, 0, "%");
 			LeftView.HSplitTop(LineSize, &Label, &LeftView);
 			Ui()->DoLabel(&Label, TCLocalize("On Gores, shows your finish progress or that of the player you are watching. No target or route: --."), EditBoxFontSize, TEXTALIGN_TL);
 		}

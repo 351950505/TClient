@@ -26,6 +26,8 @@ assert.match(config, /MACRO_CONFIG_INT\(TcMapProgressStyle\s*,\s*tc_map_progress
 assert.match(config, /tc_map_progress_style[^\n]*instead of at the bottom right/i);
 assert.match(config, /MACRO_CONFIG_INT\(TcMapProgressFollowAccent,\s*tc_map_progress_follow_accent,\s*0,\s*0,\s*1,\s*CFGFLAG_CLIENT \| CFGFLAG_SAVE,/,
   'Standalone HUD should default to white instead of following the accent');
+assert.match(config, /MACRO_CONFIG_INT\(TcMapProgressFontSize,\s*tc_map_progress_font_size,\s*100,\s*50,\s*200,\s*CFGFLAG_CLIENT \| CFGFLAG_SAVE,/,
+  'Finish readout size must persist and default to the existing layout');
 const hudMapProgress = read('src/game/client/components/tclient/hud_map_progress.h');
 assert(hudMapProgress.includes('ShouldShowStandaloneValue') && hudMapProgress.includes('ShouldReserveIslandValue') && hudMapProgress.includes('DYNAMIC_ISLAND_AVAILABLE'), 'HUD and Island destinations must be exclusive and account for Island availability');
 assert.match(hudMapProgress, /MAP_PROGRESS_HUD_MAX_WIDTH = 25\.0f/);
@@ -35,8 +37,15 @@ assert(hudMapProgress.includes('StandaloneHudValueX'), 'Standalone value must sh
 const mapProgressMenus = read('src/game/client/components/tclient/menus_tclient.cpp');
 assert(mapProgressMenus.includes('DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcMapProgressFollowAccent, TCLocalize("Follow the interface accent color")'),
   'Accent color preference should be an explicit checkbox');
+const meProgressOptions = functionBody(functionBody(mapProgressMenus, 'void CMenus::RenderSettingsMe('), 'if(g_Config.m_TcMapProgress)');
+assert.match(meProgressOptions, /DoScrollbarOption\(&g_Config\.m_TcMapProgressFontSize, &g_Config\.m_TcMapProgressFontSize, &Button, TCLocalize\("Font size"\), 50, 200, &CUi::ms_LinearScrollbarScale, 0, "%"\)/,
+  'The Me progress section must expose a localized, independent percentage slider');
 const mapProgressHudCpp = read('src/game/client/components/hud.cpp');
-const standaloneHud = functionBody(mapProgressHudCpp, 'void CHud::RenderMapProgressHud(float MovementInformationTop)');
+const cachedReadout = functionBody(mapProgressHudCpp, 'void CHud::CacheMapProgressHudText(');
+assert(cachedReadout.includes('m_MapProgressHudReadoutScale != ProgressScale') && cachedReadout.includes('m_MapProgressHudTenths = -2;') && cachedReadout.includes('ReadoutFit(Width, ProgressScale)'), 'Resizing must rebuild an unchanged percentage and fit to its scaled width');
+assert(cachedReadout.includes('MAP_PROGRESS_HUD_FONT_SIZE * ProgressScale') && cachedReadout.includes('FormatReadout(aValue, Tenths, "· ")'));
+const standaloneHud = functionBody(mapProgressHudCpp, 'void CHud::RenderMapProgressHud(');
+assert(standaloneHud.includes('ReadoutTenths(Progress)') && standaloneHud.includes('LABEL_GAP * ProgressScale') && standaloneHud.includes('CacheMapProgressHudText(Tenths, ProgressScale)'));
 assert.match(standaloneHud, /const ColorRGBA ProgressColor = g_Config\.m_TcMapProgressFollowAccent \? TClientModernUi::Accent\(X, Top\) : ColorRGBA\(1\.0f, 1.0f, 1.0f, 1.0f\)/,
   'Standalone label and value should default to white and optionally use the interface accent');
 assert.match(standaloneHud, /m_MapProgressHudLabel\.Render\(TextRender\(\), vec2\(LabelX, LabelY\), ProgressColor\)/);
@@ -100,7 +109,7 @@ assert(textInfo.includes('MiniDebugCoordinateOffsetY'), 'MiniDebug must retain i
 assert.doesNotMatch(textInfo, /TcMapProgress|MapProgressHud/, 'Progress must not render at the MiniDebug anchor');
 assert.doesNotMatch(hud, /RenderMapProgressBelowBoard|RenderMapProgressStandalone/, 'The progress must not jump between board and fallback positions');
 const movement = functionBody(hud, 'void CHud::RenderMovementInformation(');
-assert(movement.includes('RenderMapProgressHud(StartY)') && movement.includes('RightHudTop'), 'The independent readout and stack must share the actual coordinates top, including dummy rows');
+assert(movement.includes('ProgressFontScale(g_Config.m_TcMapProgressFontSize)') && movement.includes('StandaloneHudStackOffset(ShowMapProgressHud, ProgressScale)') && movement.includes('RenderMapProgressHud(StartY, ProgressScale)'), 'The independent readout and stack must scale together at the actual coordinates top, including dummy rows');
 const progressHud = functionBody(hud, 'void CHud::RenderMapProgressHud(');
 assert(movement.includes('IsMapProgressEnabled()'), 'A non-Gores server must not reserve a HUD row');
 assert.doesNotMatch(progressHud, /DrawRect|QuadsBegin|MapProgressEstimate|TextWidth\(/, 'Transparent readout must not draw a panel, solve routes or measure glyphs every frame');
@@ -112,15 +121,17 @@ assert.doesNotMatch(functionBody(hud, 'void CHud::OnRender()'), /UpdateMapProgre
 const islandMusic = read('src/game/client/components/tclient/island_music.cpp');
 assert.match(islandMusic, /const bool ShowMapProgressSlot[\s\S]{0,260}IsMapProgressEnabled\(\)/, 'The island must not reserve progress space outside Gores');
 assert(islandMusic.includes('GetMapProgressIslandValue(g_Config.m_ClDummy, MapProgressValue)'), 'Island reads the HUD-sampled percentage');
-assert.match(islandMusic, /MapProgressIconSize, FontIcon::FLAG_CHECKERED, EFontPreset::ICON_FONT/, 'Measure the finish flag with the same font used to draw it');
+assert.match(islandMusic, /MapProgressSize\.m_IconSize, FontIcon::FLAG_CHECKERED, EFontPreset::ICON_FONT/, 'Measure the finish flag with the same font and scaled size used to draw it');
 assert.match(islandMusic, /m_MapProgressIcon\.Update\([^;]+;\s*m_pTextRender->SetFontPreset\(EFontPreset::DEFAULT_FONT\)/, 'Restore the text font before drawing the percentage or track title');
 assert.match(islandMusic, /MapProgressTextW = ShowMapProgressSlot \? MeasureCached\([^;]*"100\.0%"/, 'Unknown and valid progress must reserve identical numeric widths');
 assert.match(hudMapProgress, /ISLAND_MAP_PROGRESS_FONT_SCALE = 0\.875f/);
 assert.match(hudMapProgress, /ISLAND_MAP_PROGRESS_ICON_SIZE = 10\.0f/);
 assert.match(hudMapProgress, /ISLAND_MAP_PROGRESS_ICON_GAP = 3\.0f/);
 assert.match(hudMapProgress, /ISLAND_MAP_PROGRESS_PADDING = 14\.0f/);
-assert.match(islandMusic, /const float MapProgressTextSize = TimerSize \* TClientHudMapProgress::ISLAND_MAP_PROGRESS_FONT_SCALE/);
-assert.match(islandMusic, /const float MapProgressPadding = TClientHudMapProgress::ISLAND_MAP_PROGRESS_PADDING \* Scale/);
+assert(islandMusic.includes('IslandReadoutSize(TimerSize, Scale, g_Config.m_TcMapProgressFontSize)'), 'Only the finish cell receives the Me size setting, not the shared timer or capsule scale');
+assert.match(islandMusic, /MapProgressTextW = ShowMapProgressSlot \? MeasureCached\(m_pTextRender, MapProgressSize\.m_TextSize, "100\.0%"\)/);
+assert(islandMusic.includes('m_MapProgressText.Update(m_pTextRender, aMapProgress, MapProgressSize.m_TextSize)') && islandMusic.includes('m_MapProgressIcon.Update(m_pTextRender, FontIcon::FLAG_CHECKERED, MapProgressSize.m_IconSize)'), 'Cached text and flag must use the same scaled sizes as measurement');
+assert(islandMusic.includes('FormatReadout(aMapProgress, Tenths)') && islandMusic.includes('ReadoutTenths(MapProgressValue)'), 'Island and standalone must agree on exact completion');
 const islandProgressDraw = functionBody(islandMusic, 'auto DrawMapProgressCell =');
 assert.match(islandProgressDraw, /g_Config\.m_TcMapProgressFollowAccent \?\s*TClientModernUi::Accent\([\s\S]*?:\s*ColorRGBA\(1\.0f, 1\.0f, 1\.0f, 1\.0f\)/,
   'Island finish flag and percentage must default to white with opt-in accent color');

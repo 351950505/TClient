@@ -369,6 +369,26 @@ class MirrorEvidenceTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "header differs"):
                 release_orchestrator.verify_mirror_inputs(spec, paths, {})
 
+    def test_timed_probe_persists_exact_evidence_for_build_and_resume(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "release-17873"
+            spec, paths, _, _, _ = self.fixture(root)
+            spec.update(work_root=tmp, parent_commit="b" * 40, changed_files=[], notes_path="notes")
+            spec_path = Path(tmp) / "spec.json"
+            spec_path.write_text(json.dumps(spec), encoding="utf-8")
+            argv = ["orchestrator", "run", "--spec", str(spec_path)]
+            frozen = release_orchestrator.verify_mirror_inputs(spec, paths, {})
+            with mock.patch.object(release_orchestrator, "LOCAL_PHASES", ("preflight", "mirror_probe")), \
+                 mock.patch.object(release_orchestrator, "phase_preflight", return_value={}), \
+                 mock.patch.object(release_orchestrator, "phase_mirror_probe", return_value=frozen.copy()), \
+                 mock.patch.object(sys, "argv", argv), mock.patch("builtins.print"):
+                self.assertEqual(release_orchestrator.main(), 0)
+                saved = json.loads((root / "orchestrator-state.json").read_text(encoding="utf-8"))
+                self.assertEqual(saved["phase_attempts"]["mirror_probe"][-1]["status"], "PASS")
+                self.assertEqual(release_orchestrator.verify_mirror_inputs(spec, paths, saved, fresh=True), frozen)
+                argv.append("--resume")
+                self.assertEqual(release_orchestrator.main(), 0)
+
     def test_resume_rejects_changed_report(self):
         with tempfile.TemporaryDirectory() as tmp:
             spec, paths, report, report_path, _ = self.fixture(tmp)
@@ -879,9 +899,8 @@ class PublishTests(unittest.TestCase):
                 release_orchestrator.main()
         sync.assert_called_once()
         saved = json.loads(state_path.read_text(encoding="utf-8"))
-        self.assertEqual({key: saved["phases"]["publish"][key] for key in ("release_id", "published")},
-                         {"release_id": 7, "published": True})
-        self.assertEqual(saved["phases"]["publish"]["timing"]["status"], "PASS")
+        self.assertEqual(saved["phases"]["publish"], {"release_id": 7, "published": True})
+        self.assertEqual(saved["phase_attempts"]["publish"][-1]["status"], "PASS")
         self.assertIn("publish", saved["completed"])
         self.assertNotIn("master_sync", saved["completed"])
         failed_attempt = saved["phase_attempts"]["master_sync"][-1]
@@ -949,12 +968,11 @@ class PublishTests(unittest.TestCase):
                 sync.assert_called_once()
                 saved = json.loads(state_path.read_text(encoding="utf-8"))
                 self.assertEqual(saved["completed"], list(release_orchestrator.PHASES))
-                self.assertEqual({key: saved["phases"]["publish"][key] for key in ("release_id", "published")},
-                                 {"release_id": 7, "published": True})
-                if "timing" in saved["phases"]["publish"]:
-                    self.assertEqual(saved["phases"]["publish"]["timing"]["status"], "PASS")
+                self.assertEqual(saved["phases"]["publish"], {"release_id": 7, "published": True})
+                if publish_saved:
+                    self.assertNotIn("publish", saved["phase_attempts"])
                 else:
-                    self.assertTrue(publish_saved, "only legacy skipped phases lack timing evidence")
+                    self.assertEqual(saved["phase_attempts"]["publish"][-1]["status"], "PASS")
         self.assertEqual(self.writes, [])
         if publish_saved:
             self.assertEqual(self.reads, [])

@@ -814,7 +814,6 @@ def main():
         finished_utc = datetime.now(timezone.utc)
         attempt = record_phase_attempt(state, phase, started_utc, finished_utc,
                                        time.monotonic() - started_tick, "PASS")
-        result["timing"] = attempt
         state.setdefault("phases", {})[phase] = result
         state.setdefault("completed", []).append(phase)
         save_state(state_path, state)

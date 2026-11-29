@@ -163,7 +163,8 @@ class SpecValidationTests(unittest.TestCase):
         state = {}
         first = release_orchestrator.record_phase_attempt(
             state, "build", datetime(2026, 11, 28, 10, 0, tzinfo=timezone.utc),
-            datetime(2026, 11, 28, 10, 2, tzinfo=timezone.utc), 120.1234, "FAIL", "TimeoutError")
+            datetime(2026, 11, 28, 10, 2, tzinfo=timezone.utc), 120.1234, "FAIL", "TimeoutError",
+            "request failed: password=example")
         second = release_orchestrator.record_phase_attempt(
             state, "build", datetime(2026, 11, 28, 10, 3, tzinfo=timezone.utc),
             datetime(2026, 11, 28, 10, 3, 8, tzinfo=timezone.utc), 8.1234, "PASS")
@@ -171,6 +172,11 @@ class SpecValidationTests(unittest.TestCase):
         self.assertEqual(first["elapsed_seconds"], 120.123)
         self.assertEqual(second["elapsed_seconds"], 8.123)
         self.assertEqual(first["error_type"], "TimeoutError")
+        self.assertEqual(first["error_message"], "request failed: password=<REDACTED>")
+        self.assertEqual(release_orchestrator.safe_phase_error_message("authorization: bearer ghp_exampleSecret"),
+                         "authorization: bearer <REDACTED>")
+        self.assertEqual(release_orchestrator.safe_phase_error_message("token=github_pat_exampleSecret"),
+                         "token=<REDACTED>")
         with tempfile.TemporaryDirectory() as tmp:
             StatePath = Path(tmp) / "state.json"
             release_orchestrator.save_state(StatePath, state)

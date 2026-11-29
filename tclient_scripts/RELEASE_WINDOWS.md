@@ -12,6 +12,14 @@
 - `orchestrator-state.json` 会保留每个 phase 的尝试时间、UTC 起止、耗时、结果与失败类型；console 也会输出 `[done] <phase> Ns`。resume 保留之前的尝试而不会把失败时间覆盖掉。
 - ZIP 在创建后通过一趟 `verify_zip_contents` 完成 entry 安全/数量/大小检查、全条目 CRC 解压检查和对照 stage 源文件逐项 SHA；不要再附加第二趟 `testzip()`/整包读写循环。
 
+### 7 分钟发布目标（2026-11-29 实测）
+
+- 本轮 v1.7.9.8 最终一次本地门禁耗时 **434.897 秒（7分15秒）**：镜像探测 74.715 秒、构建 348.375 秒、stage 3.246 秒、package 8.212 秒、preflight 0.263 秒；正式 `full` 另耗时 25.032 秒。构建记录 `build_cache_reused=false`，这是固定缓存首次建立，不是热缓存增量构建的代表值。
+- MCP 草稿创建到 Release 公开耗时 **3分17秒**，六个附件已并行上传。按本轮冷缓存数字，单是本地门禁加远端发布约 10分57秒，尚未计 master 清单同步及发布后恢复校验；因此本轮**没有达到 7 分钟**。要达到端到端 7 分钟，热缓存构建需要压到约 1分50秒以内，且网络阶段不能变慢；先测量热缓存真实增量编译，不以假定代替结果。
+- 本轮还有一次 0.002 秒的 build 失败，state 只保存 `RuntimeError` 类型、未保存错误消息；随后换了新的 `work_root`，又重复跑了约 75 秒镜像探测。根因没有可用原始消息，不能事后猜测。今后 phase 失败先在**相同 spec 和 work_root** 上用 `--resume`，复用仍新鲜且绑定同一提交的 mirror 证据；只有证据过期/提交改变才重新测速。不要新建第二个 work_root 来恢复。
+- 正常发布不额外跑 `--dry-run`：正式 `run` 已先做 preflight；dry-run 留给规格尚未确定的调试。先冻结源代码、测试接线和版本，再对最终候选跑一次正式 `full`；若 full 后任何会进入候选提交的文件改变，按正式门禁重新验证，不在验证前后重复做同一份候选报告。
+- 六附件已并行上传；将发布后 full ZIP 下载/恢复校验与 master manifest sync 并行执行，缩短墙钟等待，但分别记录 PASS 后才收尾。保持 `summary.md`/`report.json` 及证据，绝不以 7 分钟目标为由跳过 fresh mirror probe、一次正式 full、testrunner、签名、stage、附件摘要核验或恢复验证。
+
 TClient 正式发布的 Windows EXE 不做 Authenticode 签名，发布规格使用 `signed_expected: false`。更新清单仍用 Ed25519 签名，更新 ZIP、helper 和六项正式附件照常校验大小及 SHA-256。
 
 发布阶段只接受正式六资产：`DDNet.exe`、`TClient-update-win64.zip`、`TClient-v<版本>-full-win64.zip`、`TClient-update-win64.json`、`TClient-update-win64.json.sig` 和 `TClientUpdater.exe`。已公开的同 tag Release 必须为 `draft=false`、`prerelease=false`，且其 ID 与 `GET /releases/latest` 返回的 ID 相同；检查通过后才继续验证 tag 和远端资产。新建 draft 必须在上传后校验六项远端资产，再发布；发布后还要确认 Release 为 stable 且为 `/releases/latest`，否则不报告成功。`--dry-run` 只运行 preflight，不创建工作目录或状态文件，也不获取发布凭据。

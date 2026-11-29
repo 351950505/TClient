@@ -327,7 +327,15 @@ def validate_pinned_gtest_source(source_dir):
     return RELEASE_GTEST_REVISION
 
 
-def make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error_type=None):
+def safe_phase_error_message(error):
+    message = str(error)
+    message = re.sub(r"(?i)(authorization\s*:\s*bearer\s+|bearer\s+)[A-Za-z0-9._~+/=-]+", r"\1<REDACTED>", message)
+    message = re.sub(r"(?i)\b(gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b", "<REDACTED>", message)
+    message = re.sub(r"(?i)\b(token|password|secret|private[_ -]?key)\b(\s*[=:]\s*)[^\s,;]+", r"\1\2<REDACTED>", message)
+    return message[:500]
+
+
+def make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error_type=None, error_message=None):
     attempt = {
         "started_utc": started_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         "finished_utc": finished_utc.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
@@ -336,11 +344,13 @@ def make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error
     }
     if error_type:
         attempt["error_type"] = error_type
+    if error_message:
+        attempt["error_message"] = safe_phase_error_message(error_message)
     return attempt
 
 
-def record_phase_attempt(state, phase, started_utc, finished_utc, elapsed_seconds, status, error_type=None):
-    attempt = make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error_type)
+def record_phase_attempt(state, phase, started_utc, finished_utc, elapsed_seconds, status, error_type=None, error_message=None):
+    attempt = make_phase_attempt(started_utc, finished_utc, elapsed_seconds, status, error_type, error_message)
     state.setdefault("phase_attempts", {}).setdefault(phase, []).append(attempt)
     return attempt
 
@@ -807,7 +817,7 @@ def main():
         except Exception as error:
             finished_utc = datetime.now(timezone.utc)
             attempt = record_phase_attempt(state, phase, started_utc, finished_utc,
-                                           time.monotonic() - started_tick, "FAIL", type(error).__name__)
+                                           time.monotonic() - started_tick, "FAIL", type(error).__name__, str(error))
             save_state(state_path, state)
             print(f"[failed] {phase} {attempt['elapsed_seconds']:.3f}s ({attempt['error_type']})", flush=True)
             raise

@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.8",
+  "version": "1.7.9.9",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17496150,
-  "sha256": "c686f465bb6246d63cab5d8b23795cf5fc29fffc442d7da80579749813259ffc",
-  "notes": "### 终点进度\n\n- 在 **Me → 设置 → 终点进度** 开启「显示预估终点百分比」后，可将字体大小调整为 50%–200%。默认 100% 保持原来的大小；右下角和灵动岛共用此设置，不影响其他文字。\n- 角色过终点或服务器确认完赛后，本局立即显示 **100%**。离开终点、往回走或计时停止都不会回落；开始新一局后重新计算。自由视角经过终点不会锁定，接近终点也不会因四舍五入提前显示 100%。",
+  "size": 17496096,
+  "sha256": "3d65e956acbae59820c381864e18ffb075dcfc45e708e88749345e66097cc1d5",
+  "notes": "TClient v1.7.9.9\n\n维护版本：本次不包含游戏内功能变更，用于验证正式发布流程及版本更新链路。\n\nWindows 客户端使用 Vulkan。Windows EXE 不做 Authenticode 签名；更新清单继续使用 Ed25519 签名，正式发布附件按门禁校验。",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

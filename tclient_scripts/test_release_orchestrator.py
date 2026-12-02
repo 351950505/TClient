@@ -5,7 +5,9 @@ plan selection, state resume, release-body encoding, master-sync invocation and
 the translation gate. Publish runs against mocked GitHub reads and writes;
 build/stage/package require the real toolchain.
 """
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
+from io import StringIO
+from threading import Event
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -218,6 +220,68 @@ class ReleaseArchiveValidationTests(unittest.TestCase):
             mock.call(update_path, update_files),
             mock.call(full_path, full_files),
         ])
+
+    def test_package_validation_failure_leaves_outputs_available_for_retry(self):
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+        with tempfile.TemporaryDirectory() as directory, ExitStack() as stack:
+            root = Path(directory)
+            repo = Path(release_orchestrator.__file__).resolve().parents[1]
+            version = "1.7.9.9"
+            stage = root / "stage"
+            stage.mkdir()
+            client = stage / "DDNet.exe"
+            client.write_bytes(version.encode() + bytes(1) + b"abcdef0")
+            (stage / "TClientUpdater.exe").write_bytes(b"test helper")
+            spec = SpecValidationTests().make_spec(root, repo=str(repo), version=version,
+                                                  private_key="not-a-real-key")
+            Path(spec["notes_path"]).write_text("test release", encoding="utf-8")
+            paths = {"root": root, "stage": stage, "stage_inventory": root / "inventory.json",
+                     "assets": root / "assets", "full_zip": root / release_orchestrator.full_zip_name(version)}
+            assets = release_orchestrator.load_module("test_assets", repo / "tclient_scripts/make_release_assets.py")
+            key = Ed25519PrivateKey.generate()
+            helper = mock.Mock(FIRST_PARTY_FILES=())
+            helper.validate_stage.return_value = {"roots": {"monitor": spec["monitor_path"]},
+                "files": [{"path": name} for name, _ in assets.collect_files(stage, None)]}
+            state = {"phases": {"stage": {"client_sha256": release_orchestrator.sha256_of(client)}}}
+            stack.enter_context(mock.patch.object(release_orchestrator, "load_module", side_effect=[assets, helper] * 2))
+            stack.enter_context(mock.patch.object(release_orchestrator, "git", return_value="abcdef0"))
+            stack.enter_context(mock.patch.object(release_orchestrator, "verify_mirror_inputs", return_value={}))
+            stack.enter_context(mock.patch.object(release_orchestrator, "signatures", return_value=[]))
+            stack.enter_context(mock.patch.object(assets, "load_signing_key", return_value=key))
+            stack.enter_context(mock.patch.object(assets, "embedded_public_key_bytes", return_value=key.public_key().public_bytes_raw()))
+
+            with mock.patch.object(assets, "verify_zip_contents", side_effect=RuntimeError("archive rejected")):
+                with self.assertRaisesRegex(RuntimeError, "archive rejected"):
+                    release_orchestrator.phase_package(spec, paths, state)
+            self.assertFalse(paths["assets"].exists())
+            self.assertFalse(paths["full_zip"].exists())
+            self.assertFalse((root / "local-assets.json").exists())
+
+            result = release_orchestrator.phase_package(spec, paths, state)
+            self.assertEqual({item["name"] for item in result["assets"]}, set(release_orchestrator.release_asset_names(version)))
+            for item in result["assets"]:
+                self.assertEqual(release_orchestrator.sha256_of(Path(item["path"])), item["sha256"])
+            self.assertEqual(json.loads((root / "local-assets.json").read_text(encoding="utf-8"))["assets"], result["assets"])
+
+    def test_package_destination_conflict_keeps_existing_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = {"root": root, "assets": root / "assets", "full_zip": root / "full.zip"}
+
+            def build(spec, package_paths, state, output, full):
+                output.mkdir()
+                full.write_bytes(b"new package")
+                package_paths["full_zip"].write_bytes(b"existing package")
+                return {"assets": []}
+
+            with mock.patch.object(release_orchestrator, "build_package", side_effect=build):
+                with self.assertRaisesRegex(RuntimeError, "asset destination already exists"):
+                    release_orchestrator.phase_package({}, paths, {})
+            self.assertEqual(paths["full_zip"].read_bytes(), b"existing package")
+            self.assertFalse(paths["assets"].exists())
+            self.assertFalse((root / "local-assets.json").exists())
+            self.assertFalse(list(root.glob("package-*")))
 
 
 class AssetNameTests(unittest.TestCase):
@@ -1021,6 +1085,132 @@ class PublishTests(unittest.TestCase):
         self.assertEqual(self.writes, [])
         self.content["TClient-update-win64.zip"] = b"X" * len(self.content["TClient-update-win64.zip"])
         self.rejected_without_writes("digest differs")
+
+
+class FullReleaseWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        self.local_build = self.root / "offline-build"
+        self.local_build.mkdir()
+        (self.local_build / "CMakeCache.txt").write_text(
+            f"CMAKE_HOME_DIRECTORY:INTERNAL={self.repo.as_posix()}\nTCLIENT_RELEASE_MIRRORS:BOOL=OFF\n",
+            encoding="utf-8")
+        self.spec = SpecValidationTests().make_spec(
+            self.root, repo=str(self.repo), work_root=str(self.root), build_dir=str(self.root / "release-build"))
+        self.spec_path = self.root / "spec.json"
+        self.spec_path.write_text(json.dumps(self.spec), encoding="utf-8")
+        self.release_root = self.root / "release-17860"
+        self.state_path = self.release_root / "orchestrator-state.json"
+        self.report = self.release_root / "full-report.json"
+        self.events = []
+        self.full_running = Event()
+        self.mirror_running = Event()
+        self.fail_full = False
+        self.fail_mirror = False
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        for name, replacement in (
+            ("phase_preflight", lambda *args: self.stage("preflight")), ("phase_full", self.fake_full),
+            ("phase_mirror_probe", self.fake_mirror), ("phase_build", lambda *args: self.stage("build")),
+            ("phase_stage", lambda *args: self.stage("stage")), ("phase_package", lambda *args: self.stage("package")),
+            ("verify_mirror_inputs", lambda *args, **kwargs: None),
+            ("git", lambda repo, *args: self.spec["target_commit"] if args == ("rev-parse", "HEAD") else ""),
+        ):
+            stack.enter_context(mock.patch.object(release_orchestrator, name, replacement))
+
+    def stage(self, name):
+        self.events.append(name)
+        return {}
+
+    def fake_full(self, spec, paths, build_dir):
+        self.assertEqual(self.local_build, build_dir)
+        self.full_running.set()
+        self.assertTrue(self.mirror_running.wait(timeout=3))
+        if self.fail_full:
+            raise RuntimeError("simulated full failure")
+        from verification_catalog import SUITES
+        ids = [suite["id"] for suite in SUITES]
+        self.report.write_text(json.dumps({"schema_version": 1, "mode": "full", "automatic_status": "PASS", "complete": True,
+            "identity": {"repo": str(self.repo), "head": spec["target_commit"], "dirty": False, "fingerprint": "a" * 64},
+            "required_ids": ids, "results": [{"id": name, "status": "PASS"} for name in ids]}), encoding="utf-8")
+        self.events.append("full")
+        return release_orchestrator.full_report_evidence(spec, self.report)
+
+    def fake_mirror(self, *args):
+        self.mirror_running.set()
+        self.assertTrue(self.full_running.wait(timeout=3))
+        if self.fail_mirror:
+            raise RuntimeError("simulated mirror failure")
+        return self.stage("mirror_probe")
+
+    def run_cli(self, *options, full_dir=None, include_full=True):
+        argv = ["orchestrator", "run", "--spec", str(self.spec_path)]
+        if include_full:
+            argv += ["--full-build-dir", str(self.local_build if full_dir is None else full_dir)]
+        with mock.patch.object(sys, "argv", argv + list(options)), redirect_stdout(StringIO()):
+            return release_orchestrator.main()
+
+    def test_full_and_mirror_overlap_before_build(self):
+        self.assertEqual(self.run_cli(), 0)
+        self.assertEqual(self.events[0], "preflight")
+        self.assertCountEqual(self.events[1:3], ["mirror_probe", "full"])
+        self.assertEqual(self.events[3:], ["build", "stage", "package"])
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual(state["completed"], list(release_orchestrator.LOCAL_PHASES))
+        self.assertEqual(state["phase_attempts"]["full"][0]["status"], "PASS")
+
+    def test_failed_full_blocks_build_then_resumes_only_missing_gate(self):
+        self.fail_full = True
+        with self.assertRaisesRegex(RuntimeError, "simulated full failure"):
+            self.run_cli()
+        self.assertEqual(self.events, ["preflight", "mirror_probe"])
+        self.fail_full = False
+        self.assertEqual(self.run_cli("--resume"), 0)
+        self.assertEqual(self.events, ["preflight", "mirror_probe", "full", "build", "stage", "package"])
+        state = json.loads(self.state_path.read_text(encoding="utf-8"))
+        self.assertEqual([x["status"] for x in state["phase_attempts"]["full"]], ["FAIL", "PASS"])
+
+    def test_resume_refuses_changed_full_report(self):
+        self.assertEqual(self.run_cli(), 0)
+        self.report.write_bytes(self.report.read_bytes() + b"\n")
+        with self.assertRaisesRegex(RuntimeError, "full verification evidence is missing or changed"):
+            self.run_cli("--resume")
+
+    def test_failed_mirror_preserves_full_and_resumes_only_missing_gate(self):
+        self.fail_mirror = True
+        with self.assertRaisesRegex(RuntimeError, "simulated mirror failure"):
+            self.run_cli()
+        self.assertEqual(self.events, ["preflight", "full"])
+        self.fail_mirror = False
+        self.assertEqual(self.run_cli("--resume"), 0)
+        self.assertEqual(self.events, ["preflight", "full", "mirror_probe", "build", "stage", "package"])
+
+    def test_requires_same_spec_and_full_option_without_overwriting_state(self):
+        self.assertEqual(self.run_cli(), 0)
+        saved = self.state_path.read_bytes()
+        with self.assertRaisesRegex(RuntimeError, "existing release evidence"):
+            self.run_cli(include_full=False)
+        with self.assertRaisesRegex(RuntimeError, "original spec and full build directory"):
+            self.run_cli("--resume", include_full=False)
+        self.spec_path.write_text(json.dumps(self.spec, indent=2), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "original spec and full build directory"):
+            self.run_cli("--resume")
+        self.assertEqual(self.state_path.read_bytes(), saved)
+
+    def test_release_cache_cannot_be_used_for_full(self):
+        with self.assertRaisesRegex(RuntimeError, "separate local build directory"):
+            self.run_cli(full_dir=self.spec["build_dir"])
+        self.assertEqual(self.events, [])
+
+    def test_combined_workflow_does_not_publish_through_legacy_cli(self):
+        with self.assertRaisesRegex(RuntimeError, "publish them through the Release MCP"):
+            self.run_cli("--publish")
+        self.assertFalse(self.state_path.exists())
+        self.assertEqual(self.events, [])
 
 
 if __name__ == "__main__":

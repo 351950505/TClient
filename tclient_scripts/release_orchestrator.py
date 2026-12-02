@@ -21,6 +21,7 @@ Exit codes: 0 success, 1 failed requirement, 2 failed requirement during a
 resumed phase.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 import hashlib
 import importlib.util
@@ -157,13 +158,14 @@ def phase_preflight(spec, paths, state):
     required_probe_nodes = set(spec.get("required_mirror_probe_regions", []))
     require(required_probe_nodes.issubset(probe_regions), "release spec is missing required regional mirror probes")
     check_helper_lock(spec)
-    translation_gate = Path(__file__).resolve().parent / "check_translations.py"
-    require(translation_gate.is_file(), f"translation gate missing: {translation_gate}")
-    gate = subprocess.run(
-        [sys.executable, "-I", "-B", str(translation_gate), "--repo", str(repo)],
-        capture_output=True, text=True, encoding="utf-8", timeout=300,
-    )
-    require(gate.returncode == 0, "translation gate failed:\n" + gate.stdout[-2000:] + gate.stderr[-2000:])
+    if "full_binding" not in state:
+        translation_gate = Path(__file__).resolve().parent / "check_translations.py"
+        require(translation_gate.is_file(), f"translation gate missing: {translation_gate}")
+        gate = subprocess.run(
+            [sys.executable, "-I", "-B", str(translation_gate), "--repo", str(repo)],
+            capture_output=True, text=True, encoding="utf-8", timeout=300,
+        )
+        require(gate.returncode == 0, "translation gate failed:\n" + gate.stdout[-2000:] + gate.stderr[-2000:])
     build_options_test = Path(__file__).resolve().parent / "test_release_build_options.py"
     require(build_options_test.is_file(), f"release build options test missing: {build_options_test}")
     build_options = subprocess.run(
@@ -362,9 +364,56 @@ def save_state(state_path, state):
     os.replace(temporary, state_path)
 
 
+def full_release_binding(spec, build_dir):
+    repo = normalized_path(spec["repo"])
+    local_build = normalized_path(build_dir)
+    release_build = normalized_path(spec["build_dir"])
+    require(local_build != release_build, "full must use a separate local build directory")
+    cache = read_cmake_cache(build_dir)
+    require(cache and cache.get("CMAKE_HOME_DIRECTORY")
+            and normalized_path(cache["CMAKE_HOME_DIRECTORY"]) == repo
+            and cache.get("TCLIENT_RELEASE_MIRRORS", "").upper() == "OFF",
+            "full requires an existing TCLIENT_RELEASE_MIRRORS=OFF cache for this source tree")
+    return {"version": spec["version"], "target_commit": spec["target_commit"], "repo": repo,
+            "full_build_dir": local_build, "release_build_dir": release_build}
+
+
+def full_report_evidence(spec, report_path):
+    require(report_path.is_file(), "saved full verification evidence is missing or changed")
+    data = report_path.read_bytes()
+    report = json.loads(data)
+    identity = report["identity"]
+    catalog = load_module("release_verification_catalog", Path(__file__).with_name("verification_catalog.py"))
+    ids = {suite["id"] for suite in catalog.SUITES}
+    results = report["results"]
+    require(report.get("schema_version") == 1 and report.get("mode") == "full"
+            and report.get("automatic_status") == "PASS" and report.get("complete") is True
+            and len(report["required_ids"]) == len(results) == len(ids) and set(report["required_ids"]) == ids
+            and {item["id"] for item in results if item["status"] == "PASS"} == ids,
+            "full did not pass every required test group")
+    require(normalized_path(identity["repo"]) == normalized_path(spec["repo"])
+            and identity["head"] == spec["target_commit"] and identity["dirty"] is False,
+            "full report belongs to a different or dirty source candidate")
+    return {"report": str(report_path), "report_sha256": hashlib.sha256(data).hexdigest(),
+            "input_fingerprint": identity["fingerprint"]}
+
+
+def phase_full(spec, paths, build_dir):
+    repo = Path(spec["repo"]).resolve()
+    script = repo / "tclient_scripts/verify_tclient.py"
+    attempt_dir = Path(tempfile.mkdtemp(prefix="full-", dir=paths["root"]))
+    output = attempt_dir / "verification"
+    verifier = load_module("release_verifier", script)
+    command = [sys.executable, "-X", "utf8", "-I", "-B", str(script), "full", "--repo", str(repo),
+               "--build-dir", str(build_dir), "--output-dir", str(output)]
+    execution = verifier.run_command(command, repo, attempt_dir / "full.log", timeout=5400)
+    require(execution["status"] == "PASS", f"full verification failed; see {attempt_dir}")
+    return full_report_evidence(spec, output / "report.json")
+
+
 def release_cmake_build_command(cmake, build_dir):
     return [str(cmake), "--build", str(build_dir), "--config", "Release", "--target", "game-client", "TClientUpdater",
-            "testrunner", "--parallel", "2", "--", "/p:CL_MPCount=1"]
+            "testrunner", "--parallel", "2", "--", "/nr:false", "/p:CL_MPCount=1"]
 
 
 def phase_build(spec, paths, state):
@@ -373,17 +422,23 @@ def phase_build(spec, paths, state):
     verify_mirror_inputs(spec, paths, state, fresh=True)
     build_dir = Path(spec["build_dir"])
     cache_reused = validate_release_build_cache(spec["repo"], build_dir, cmake)
-    subprocess.run(release_cmake_configure_command(cmake, spec["repo"], build_dir), check=True, timeout=600)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)
+    env = dict(os.environ, MSBUILDDISABLENODEREUSE="1", DOTNET_CLI_USE_MSBUILD_SERVER="0",
+               CMAKE_BUILD_PARALLEL_LEVEL="2", CL_MPCount="1")
+    subprocess.run(release_cmake_configure_command(cmake, spec["repo"], build_dir),
+                   check=True, timeout=600, env=env, creationflags=flags)
     require(validate_release_build_cache(spec["repo"], build_dir, cmake), "configure did not produce a release CMake cache")
     gtest_revision = validate_pinned_gtest_source(build_dir / "googletest-src")
-    subprocess.run(release_cmake_build_command(cmake, build_dir), check=True, timeout=3600)
+    subprocess.run(release_cmake_build_command(cmake, build_dir),
+                   check=True, timeout=3600, env=env, creationflags=flags)
     repo = Path(spec["repo"])
     libs = repo / "ddnet-libs"
-    env = dict(os.environ)
+    env = {key: value for key, value in env.items() if not key.upper().startswith(("GTEST_", "TESTBRIDGE_"))}
     for sub in ("sqlite3", "curl", "freetype", "opus", "opusfile", "png", "sdl", "zlib"):
         env["PATH"] = str(libs / sub / "windows" / "lib64") + os.pathsep + env["PATH"]
     env["PATH"] = str(build_dir) + os.pathsep + str(build_dir / "Release") + os.pathsep + env["PATH"]
-    result = subprocess.run([str(build_dir / "Release" / "testrunner.exe")], capture_output=True, timeout=1800, env=env, cwd=str(repo))
+    result = subprocess.run([str(build_dir / "Release" / "testrunner.exe")],
+                            capture_output=True, timeout=1800, env=env, cwd=str(repo), creationflags=flags)
     if result.returncode != 0:
         tail = (result.stdout or b"")[-1500:].decode(errors="replace")
         err = (result.stderr or b"")[-1500:].decode(errors="replace")
@@ -447,13 +502,36 @@ def verify_release_archives_once(assets, update_path, update_files, full_path, f
 
 
 def phase_package(spec, paths, state):
+    receipt = paths["root"] / "local-assets.json"
+    destinations = (paths["assets"], paths["full_zip"], receipt)
+    require(not any(os.path.lexists(path) for path in destinations), "asset destination already exists")
+    with tempfile.TemporaryDirectory(prefix="package-", dir=paths["root"]) as directory:
+        pending = tuple(Path(directory) / path.name for path in destinations)
+        output, full, pending_receipt = pending
+        record = build_package(spec, paths, state, output, full)
+        for item in record["assets"]:
+            name = item["name"]
+            item["path"] = str(paths["full_zip"] if name == full.name else paths["assets"] / name)
+        pending_receipt.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+        # Publish the local receipt last; roll back only outputs moved by this attempt.
+        moved = []
+        try:
+            for source, target in zip(pending, destinations):
+                require(not os.path.lexists(target), f"asset destination already exists: {target}")
+                source.rename(target)
+                moved.append((source, target))
+        except BaseException:
+            for source, target in reversed(moved):
+                target.rename(source)
+            raise
+    return {"assets": record["assets"]}
+
+
+def build_package(spec, paths, state, output, full):
     repo = Path(spec["repo"])
     version = spec["version"]
     stage = paths["stage"]
-    output = paths["assets"]
-    full = paths["full_zip"]
-    require(not output.exists() and not full.exists(), "asset destination already exists")
-
     assets = load_module("release_assets", repo / "tclient_scripts" / "make_release_assets.py")
     helper = load_module("release_stage", repo / "tclient_scripts" / "prepare_release_stage.py")
     inventory = helper.validate_stage(stage, paths["stage_inventory"])
@@ -478,13 +556,14 @@ def phase_package(spec, paths, state):
     require(f"{version}\0".encode() in client and f"{previous}\0".encode() not in client, "stage client version is wrong")
     require(git(repo, "rev-parse", "--short", spec["target_commit"]).encode() in client, "stage client lacks the release commit")
 
-    before = signatures(Path(spec["repo"]), stage, "unsigned")
+    before = signatures(repo, stage, "unsigned")
+    after = before
     if spec.get("signed_expected"):
         thumbprint = os.environ.get("TCLIENT_CERT_THUMBPRINT", "")
         require(thumbprint, "TCLIENT_CERT_THUMBPRINT required for signed releases")
         sign = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-File", str(repo / "tclient_scripts" / "windows_sign_release.ps1"), "-Directory", str(stage), "-Mode", "Sign", "-CertificateThumbprint", thumbprint, "-CertificateStoreLocation", "CurrentUser", "-TimestampUrl", spec["timestamp_url"]], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
         require(sign.returncode == 0, "Authenticode signing failed: " + sign.stderr)
-    after = signatures(Path(spec["repo"]), stage, "signed" if spec.get("signed_expected") else "unsigned")
+        after = signatures(repo, stage, "signed")
 
     private_key = assets.load_signing_key(Path(spec["private_key"]))
     metadata = {"product": "TClient", "channel": "stable", "version": version, "platform": "win64"}
@@ -528,8 +607,7 @@ def phase_package(spec, paths, state):
         "authenticode_before": before,
         "authenticode_after": after,
     }
-    (paths["root"] / "local-assets.json").write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    return {"assets": record["assets"]}
+    return record
 
 
 def signatures(root, directory, expected="unsigned"):
@@ -762,6 +840,63 @@ def validate_resume_state(state):
     require(all(phase in state.get("phases", {}) for phase in completed), "release state is missing completed phase evidence")
 
 
+def measure_phase(action):
+    started = datetime.now(timezone.utc)
+    tick = time.monotonic()
+    try:
+        result, error = action(), None
+    except Exception as exc:
+        result, error = None, exc
+    return result, error, make_phase_attempt(started, datetime.now(timezone.utc), time.monotonic() - tick,
+                                             "FAIL" if error else "PASS",
+                                             type(error).__name__ if error else None, str(error) if error else None)
+
+
+def finish_phase(phase, outcome, state, state_path):
+    result, error, attempt = outcome
+    state.setdefault("phase_attempts", {}).setdefault(phase, []).append(attempt)
+    if error is None:
+        state.setdefault("phases", {})[phase] = result
+        if phase != "full":
+            state.setdefault("completed", []).append(phase)
+    save_state(state_path, state)
+    elapsed = attempt["elapsed_seconds"]
+    if error is not None:
+        print(f"[failed] {phase} {elapsed:.3f}s ({attempt['error_type']})", flush=True)
+        raise error
+    print(f"[done] {phase} {elapsed:.3f}s", flush=True)
+
+
+def run_release_phases(spec, paths, plan, state, state_path, full_build_dir):
+    completed = set(state.get("completed", []))
+    need_full = full_build_dir is not None and "full" not in state.get("phases", {})
+    for phase in plan:
+        if need_full and phase not in ("preflight", "mirror_probe"):
+            print("[phase] full", flush=True)
+            finish_phase("full", measure_phase(lambda: phase_full(spec, paths, full_build_dir)), state, state_path)
+            need_full = False
+        if phase in completed:
+            print(f"[skip] {phase}")
+            continue
+        print(f"[phase] {phase}", flush=True)
+        action = lambda: globals()[f"phase_{phase}"](spec, paths, state)
+        if phase == "mirror_probe" and need_full:
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                mirror = executor.submit(measure_phase, action)
+                try:
+                    print("[phase] full", flush=True)
+                    finish_phase("full", measure_phase(lambda: phase_full(spec, paths, full_build_dir)), state, state_path)
+                    need_full = False
+                finally:
+                    finish_phase("mirror_probe", mirror.result(), state, state_path)
+        else:
+            if phase == "build" and full_build_dir is not None:
+                require(git(Path(spec["repo"]), "rev-parse", "HEAD") == spec["target_commit"]
+                        and not git(Path(spec["repo"]), "status", "--porcelain=v1", "--untracked-files=all"),
+                        "source candidate changed before release build")
+            finish_phase(phase, measure_phase(action), state, state_path)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("command", choices=("run",))
@@ -769,10 +904,13 @@ def main():
     parser.add_argument("--publish", action="store_true", help="create and publish the GitHub release after local verification")
     parser.add_argument("--dry-run", action="store_true", help="preflight only; no build, no secrets, no writes")
     parser.add_argument("--resume", action="store_true", help="reuse an existing state file and skip completed phases")
+    parser.add_argument("--full-build-dir", type=Path,
+                        help="run the complete verifier using this separate OFF cache while probing mirrors")
     args = parser.parse_args()
 
     spec_path = Path(args.spec)
-    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+    spec_bytes = spec_path.read_bytes()
+    spec = json.loads(spec_bytes.decode("utf-8-sig"))
     for key in REQUIRED_SPEC_KEYS:
         require(key in spec, f"spec missing key: {key}")
     for key, default in OPTIONAL_SPEC_DEFAULTS.items():
@@ -795,42 +933,43 @@ def main():
         print(json.dumps({"dry_run": True, "phases_planned": plan}, indent=2))
         return 0
 
-    root.mkdir(parents=True, exist_ok=True)
     state_path = root / "orchestrator-state.json"
-    state = json.loads(state_path.read_text(encoding="utf-8-sig")) if args.resume and state_path.exists() else {}
-    completed = set(state.get("completed", []))
-
+    existing = state_path.is_file()
+    require(not existing or args.resume, "existing release evidence; use --resume with the original arguments")
+    full_build_dir = args.full_build_dir.resolve() if args.full_build_dir else None
+    binding = None
+    if full_build_dir is not None:
+        repo = Path(spec["repo"]).resolve()
+        require(not root.resolve().is_relative_to(repo), "release reports must be outside the source repository")
+        binding = full_release_binding(spec, full_build_dir)
+        binding["spec_sha256"] = hashlib.sha256(spec_bytes).hexdigest()
+        require(not publish, "the full release workflow stages assets locally; publish them through the Release MCP")
+    state = json.loads(state_path.read_text(encoding="utf-8-sig")) if args.resume and existing else {}
     if args.resume:
         validate_resume_state(state)
-        if "mirror_probe" in completed:
+        if existing:
+            require(state.get("full_binding") == binding, "resume requires the original spec and full build directory")
+        if binding is not None and existing:
+            require(git(repo, "rev-parse", "HEAD") == spec["target_commit"]
+                    and not git(repo, "status", "--porcelain=v1", "--untracked-files=all"),
+                    "cannot resume with a different or dirty source candidate")
+            evidence = state.get("phases", {}).get("full")
+            if evidence is not None:
+                report_path = Path(evidence["report"]).resolve()
+                require(report_path.is_relative_to(root.resolve()) and full_report_evidence(spec, report_path) == evidence,
+                        "saved full verification evidence is missing or changed")
+            else:
+                require("build" not in state.get("completed", []), "release state lacks required full verification evidence")
+        if "mirror_probe" in state.get("completed", []):
             verify_mirror_inputs(spec, paths, state, fresh=False)
 
-    for phase in plan:
-        if args.resume and phase in completed:
-            print(f"[skip] {phase}")
-            continue
-        print(f"[phase] {phase}", flush=True)
-        started_utc = datetime.now(timezone.utc)
-        started_tick = time.monotonic()
-        try:
-            result = globals()[f"phase_{phase}"](spec, paths, state)
-        except Exception as error:
-            finished_utc = datetime.now(timezone.utc)
-            attempt = record_phase_attempt(state, phase, started_utc, finished_utc,
-                                           time.monotonic() - started_tick, "FAIL", type(error).__name__, str(error))
-            save_state(state_path, state)
-            print(f"[failed] {phase} {attempt['elapsed_seconds']:.3f}s ({attempt['error_type']})", flush=True)
-            raise
-        finished_utc = datetime.now(timezone.utc)
-        attempt = record_phase_attempt(state, phase, started_utc, finished_utc,
-                                       time.monotonic() - started_tick, "PASS")
-        state.setdefault("phases", {})[phase] = result
-        state.setdefault("completed", []).append(phase)
-        save_state(state_path, state)
-        print(f"[done] {phase} {attempt['elapsed_seconds']:.3f}s", flush=True)
+    root.mkdir(parents=True, exist_ok=True)
+    if binding is not None:
+        state["full_binding"] = binding
+    run_release_phases(spec, paths, plan, state, state_path, full_build_dir)
 
     timings = {}
-    for phase in PHASES:
+    for phase in (*PHASES, "full"):
         attempts = state.get("phase_attempts", {}).get(phase, [])
         if attempts:
             timings[phase] = {

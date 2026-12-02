@@ -313,7 +313,8 @@ class WindowsJob:
 def stop_process(process):
     # Only the PID created by this invocation, never kill by executable name.
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True, timeout=15)
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                       capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -351,7 +352,8 @@ def wait_log_release(path):
 
 def run_command(argv, cwd, log_path, timeout=120, env=None):
     started = time.monotonic()
-    kwargs = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.BELOW_NORMAL_PRIORITY_CLASS} if os.name == "nt" else {"start_new_session": True}
+    kwargs = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+              if os.name == "nt" else {"start_new_session": True})
     result = {"status": "PASS", "reason": "命令完成", "returncode": None, "log": str(log_path)}
     job = None
     try:
@@ -363,8 +365,8 @@ def run_command(argv, cwd, log_path, timeout=120, env=None):
                     raise FileNotFoundError(command[0])
                 # No target code runs before the launcher belongs to our job.
                 launcher = ("import sys, subprocess; "
-                            "sys.exit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL) "
-                            "if sys.stdin.buffer.read(1) == b'1' else 2)")
+                            "sys.exit(subprocess.call(sys.argv[1:], stdin=subprocess.DEVNULL, "
+                            "creationflags=subprocess.CREATE_NO_WINDOW) if sys.stdin.buffer.read(1) == b'1' else 2)")
                 command = [sys.executable, "-I", "-S", "-B", "-c", launcher, *command]
             process = subprocess.Popen(command, cwd=cwd, env=env,
                                        stdin=subprocess.PIPE if job else subprocess.DEVNULL,

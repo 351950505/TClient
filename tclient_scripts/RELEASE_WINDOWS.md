@@ -2,7 +2,13 @@
 
 ## 当前本地发布：每次打包重新测速
 
-本地正式包统一通过 `release_orchestrator.py run --spec <spec.json>` 生成。阶段顺序为 `preflight → mirror_probe → build → stage → package`；需要上传时再显式使用 `--publish`。下文 CI 与 `.55` 的例子保留作历史签名说明，不能替代本节镜像步骤。
+正式发布从后台运行 `release_orchestrator.py run --spec <spec.json> --full-build-dir <同源码树的 OFF 缓存>`。预检后，完整 `full` 和当次镜像测速同时运行；两项都通过，才使用独立的 ON 缓存编译、整理 stage、签名和打包。不额外跑 dry-run、plan 或 affected；日常开发选测不变。正式发布用 MCP 时规格设 `publish: false`，不传 `--publish`；`--publish` 是旧的 CLI 路线，不是 MCP 开关。下文 CI 与 `.55` 的例子是历史说明。
+
+同一候选失败时使用原规格、原工作目录、原 OFF 缓存加 `--resume`。通过的 full 报告及其摘要留在工作目录，与候选和缓存绑定；继续时核对报告原字节、提交和干净工作树，镜像证据按原有新鲜度规则复用。打包先在临时目录生成并验证，成功后才写入正式位置，最后发布本地资产收据。普通打包错误可直接重试；若已有正式输出或进程被强制终止，先核对残留，不覆盖已有文件。
+
+在本地阶段运行时，可按当次授权为已冻结的候选准备 tag 和草稿；草稿不公开。六附件准备好后，将 `phases.package.assets` 一次传给 `start_release_asset_batch`，使用同一个 `release_id` 查 `release_asset_batch_status`。仅在批次完成且正式门禁通过后调用 `publish_release`；发布前仍以 GitHub 六附件摘要校验为准。公开后，并行同步 master 签名清单和验证整包恢复；同一公开资产完整恢复验证通过一次即可结束重复下载。MCP 源码更新后须在下次发布前确认服务已经重载并列出批传工具。
+
+10 分钟预算（参考 v1.7.9.9 的实测片段，不是新流程的联网成绩）：本地阶段 4 分钟左右，已并行的 full 不另占一段；远端上传和公开约 2 分 30 秒；master 同步和整包恢复并行，成功恢复的一次约 1 分 12 秒。把余量留给准备和网络抖动；任何门禁不通过就报告实际停点和用时，不因超时跳过核验。
 
 ### 发布构建缓存和阶段计时
 
@@ -19,6 +25,15 @@
 - 本轮还有一次 0.002 秒的 build 失败，state 只保存 `RuntimeError` 类型、未保存错误消息；随后换了新的 `work_root`，又重复跑了约 75 秒镜像探测。根因没有可用原始消息，不能事后猜测。今后 phase 失败先在**相同 spec 和 work_root** 上用 `--resume`，复用仍新鲜且绑定同一提交的 mirror 证据；只有证据过期/提交改变才重新测速。不要新建第二个 work_root 来恢复。
 - 正常发布不额外跑 `--dry-run`：正式 `run` 已先做 preflight；dry-run 留给规格尚未确定的调试。先冻结源代码、测试接线和版本，再对最终候选跑一次正式 `full`；若 full 后任何会进入候选提交的文件改变，按正式门禁重新验证，不在验证前后重复做同一份候选报告。
 - 六附件已并行上传；将发布后 full ZIP 下载/恢复校验与 master manifest sync 并行执行，缩短墙钟等待，但分别记录 PASS 后才收尾。保持 `summary.md`/`report.json` 及证据，绝不以 7 分钟目标为由跳过 fresh mirror probe、一次正式 full、testrunner、签名、stage、附件摘要核验或恢复验证。
+
+### v1.7.9.9 真实发布测速（2026-11-29）
+
+- Release `v1.7.9.9` 已真实公开；tag/分支提交 `723a866548b57df1bef5c0c6c9c1dc15f13852df`，master 清单同步提交 `7a87bcdf19bb790edfe65a6b597c55aab3b9ba12`，六附件远端 SHA/size 与本地一致；公开 full ZIP 经恢复核验 1,033/1,033 项。该维护版本不改游戏内功能。
+- 从记录的正式全量验证起点 `12:24:13Z` 到 Release 公开 `13:05:14Z` 用时 **41分00.8秒**；从正式 orchestrator preflight `12:43:06Z` 到公开 **22分07.6秒**。本地 `preflight → mirror_probe → build → stage → package` 为 **4分07.6秒**，其中 mirror_probe 183.346s、build 47.716s（`build_cache_reused=true`）、stage 4.152s、package 12.007s。正式 full 最终 PASS 用时 27.961s；所有 BLOCKED/NOT_RUN/FAIL 重试都留在 `D:/kehuduan/release-17909-final-work/run-timing.json`，未计为通过。
+- **离 10 分钟差距主要在门外等待**：package ready 到 draft 创建隔了 **11分34秒**；草稿创建到第一个附件上传又隔 **3分58秒**；六附件上传窗口约 2分02秒。下一轮在最终候选 full 通过后即推 tag/branch 并预建草稿，让镜像/构建与草稿准备重叠；package ready 后马上并行上传六附件。此过程仍分别计时，不把等待误算成编译。
+- GitHub Release asset 直连首次 HTTP 504；之后直连重试成功但耗时 **1,739.020s（28分59秒）**。同时用本次 fresh mirror 选中的 `ghproxy.icu` **72.238s** 下载同一 full ZIP；两者 SHA-256、CRC 和恢复后 1,033 项逐文件摘要均通过。一次完整恢复通过即满足此项门禁：记录来源与证据，取消本轮启动且仍在重复验证同一资产的下载，不等第二份结果，也不影响独立的 master 清单核验。master-sync MCP 调用也曾超时，但通过读取远端 commit 和两份 raw manifest 文件，确认同步提交及 bytes/hash 一致。
+- 计时从接受发布指令开始，分别记录到 Release 公开、到发布后收尾完成的墙钟时间。正式阶段计时另记，不用它代替整轮耗时。v1.7.9.9 的 ZCode 会话记录为到公开 **1小时02分46秒**、到最终回复 **1小时48分03秒**；正式验证起点到公开的 **41分01秒** 不包含前期准备和发布后收尾。
+- 发布构建退出后留下 MSBuild `/nodeReuse:true` 空闲节点（其父进程已退出）；确认 PID/命令/创建时间和子进程后清理。后续工具改动已在本地候选加入 `/nr:false` 和测试断言，两个发布脚本测试通过；**该 follow-up 不在 `.9` tag 中，也未推送**。下次发布前应基于此本地工具改动冻结新候选，并按正式门禁验证，避免把本轮 tag 说成含此修复。
 
 TClient 正式发布的 Windows EXE 不做 Authenticode 签名，发布规格使用 `signed_expected: false`。更新清单仍用 Ed25519 签名，更新 ZIP、helper 和六项正式附件照常校验大小及 SHA-256。
 

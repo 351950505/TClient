@@ -31,7 +31,8 @@ SUITES = [
     },
     {
         "id": "release-offline", "type": "python", "path": "tclient_scripts/test_release_orchestrator.py",
-        "args": ["DryRunTests", "ReleaseBodyEncodingTests", "MasterSyncParsingTests", "PublishTests"],
+        "args": ["DryRunTests", "ReleaseBodyEncodingTests", "MasterSyncParsingTests", "PublishTests",
+                 "FullReleaseWorkflowTests", "ReleaseArchiveValidationTests"],
         "contract": "unittest", "groups": ["updater"], "quick": False,
         "evidence": "生产Python流程+模拟外部调用（指定子集）", "timeout": 120,
     },
@@ -108,7 +109,7 @@ COVERAGE_GAPS = [
     "full 是本清单全量，不是整个项目所有脚本/玩法已覆盖；未登记脚本不自动执行。",
     "真实客户端、GUI、在线网络、播放器/手感仍需按改动实机验收；本工具不启动 DDNet。",
     "Rust 通过 run_rust_tests 接入；standalone mastersrv/服务进程场景仍未接入。",
-    "release-offline 仅登记4个安全测试类；stage-offline 仅登记3个无链接权限要求的用例，报告不冒充完整套件。",
+    "release-offline 仅登记按范围选入的离线测试类；stage-offline 仅登记3个无链接权限要求的用例，报告不冒充完整套件。",
     "检查范围限于 TCLocalize 调用；其他翻译/资源文字未纳入，繁体缺词沿用项目原有非阻断提示。",
     "生产镜像测速、签名、整包/更新安装验收与发版接入属于后续阶段，不由本入口自动触发。",
 ]

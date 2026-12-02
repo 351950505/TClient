@@ -27,7 +27,9 @@ def main():
 
     build = release_cmake_build_command("cmake.exe", "build")
     assert build[build.index("--parallel") + 1] == "2", "limit build parallelism in the release workflow"
-    assert "/p:CL_MPCount=1" in build[build.index("--") + 1:], "cap MSVC compiler children too"
+    build_args = build[build.index("--") + 1:]
+    assert "/nr:false" in build_args, "disable MSBuild node reuse so child processes exit with the build"
+    assert "/p:CL_MPCount=1" in build_args, "cap MSVC compiler children too"
 
     base_spec = {"version": "1.7.9.3", "target_commit": "a" * 40, "mirror_probe_nodes": []}
     args = release_mirror_probe_command("python", "probe.py", "repo", "report", "header", base_spec)

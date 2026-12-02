@@ -4,6 +4,24 @@
 
 ##### translated strings #####
 
+Tater+
+== Tater+
+
+Tater+ input others
+== Tater+ 套用到其他玩家
+
+Tater+ hook direction reprediction (may lag)
+== Tater+ 鉤子轉向重新預測（可能卡頓）
+
+Visual protection does not change server rules.
+== 畫面保護只改顯示，不改伺服器的真實判定。
+
+Apply Tater+ prediction to other players without changing the original Tater settings.
+== 讓其他玩家也使用 Tater+ 提前顯示位置；不會改動原版 Tater 設定。
+
+Re-predict Tater+ when hook direction changes mid-tick; unavailable with Sub-Tick aiming.
+== 僅限 Tater+ 且關閉細分幀瞄準時生效；剛出鉤就轉向，會按新方向重算鉤子。
+
 Frozen hammer/hook highlight
 == 凍結錘子／鉤子高亮
 

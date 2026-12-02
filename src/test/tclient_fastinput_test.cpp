@@ -51,6 +51,60 @@ TEST(TcFastInputAuthority, OffsetAbsolutePreservesFractionAtLargeTicks)
 	}
 }
 
+TEST(TcFastInputAuthority, TaterPlusStopsBeforeFirstHazardTile)
+{
+	const FastInput::CTaterPlusVisualSample Samples[] = {
+		{vec2(10.0f, 0.0f), 100, TILE_AIR, TILE_AIR},
+		{vec2(20.0f, 0.0f), 101, TILE_AIR, TILE_LFREEZE},
+		{vec2(30.0f, 0.0f), 102, TILE_AIR, TILE_AIR},
+	};
+
+	EXPECT_EQ(FastInput::TaterPlusSafeVisualPos(vec2(0.0f, 0.0f), Samples, std::size(Samples), 100), vec2(10.0f, 0.0f));
+}
+
+TEST(TcFastInputAuthority, TaterPlusKeepsContinuousSafeSamples)
+{
+	FastInput::CTaterPlusVisualSample Samples[] = {
+		{vec2(10, 0), 100, TILE_AIR, TILE_AIR},
+		{vec2(20, 0), 101, TILE_AIR, TILE_AIR},
+	};
+	EXPECT_EQ(FastInput::TaterPlusSafeVisualPos(vec2(0, 0), Samples, 2, 100), vec2(20, 0));
+	Samples[1].m_Tick = 99;
+	EXPECT_EQ(FastInput::TaterPlusSafeVisualPos(vec2(0, 0), Samples, 2, 100), vec2(0, 0));
+	Samples[1].m_Tick = 101;
+	Samples[1].m_Pos.x = std::numeric_limits<float>::quiet_NaN();
+	EXPECT_EQ(FastInput::TaterPlusSafeVisualPos(vec2(0, 0), Samples, 2, 100), vec2(0, 0));
+	for(int Tile : {TILE_FREEZE, TILE_DFREEZE, TILE_LFREEZE, TILE_DEATH})
+	{
+		Samples[0].m_GameTile = Tile;
+		EXPECT_EQ(FastInput::TaterPlusSafeVisualPos(vec2(0, 0), Samples, 1, 100), vec2(0, 0));
+	}
+}
+
+TEST(TcFastInputAuthority, TaterPlusChecksPathInsteadOfOnlyEndpoint)
+{
+	const auto Hazard = [](vec2 Pos) { return Pos.x >= 32.0f && Pos.x < 64.0f; };
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(96, 0), Hazard));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(96, 0), vec2(0, 0), Hazard));
+	EXPECT_TRUE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(31, 0), Hazard));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(257, 0), [](vec2) { return false; }));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(std::numeric_limits<float>::infinity(), 0), Hazard));
+}
+
+TEST(TcFastInputAuthority, TaterDiagnosticsAreOptInAndEdgeLimited)
+{
+	FastInput::CTaterDiagState State;
+	EXPECT_FALSE(State.ShouldLog(false, 0, 1, 100, 1000));
+	EXPECT_FALSE(State.ShouldLog(true, 16, 1, 100, 1000));
+	EXPECT_TRUE(State.ShouldLog(true, 0, 1, 100, 1000));
+	EXPECT_FALSE(State.ShouldLog(true, 0, 1, 1200, 1000));
+	EXPECT_FALSE(State.ShouldLog(true, 0, 0, 1201, 1000));
+	EXPECT_TRUE(State.ShouldLog(true, 0, 1, 1202, 1000));
+	EXPECT_FALSE(State.ShouldLog(true, 17, 2, 1203, 1000));
+	EXPECT_FALSE(State.ShouldLog(false, 17, 2, 1204, 1000));
+	EXPECT_TRUE(State.ShouldLog(true, 17, 2, 1205, 1000));
+}
+
 // ---- 2026-11-19 新增：mode 15 Fast (JuKKi)（对拍 Nova 0x14020f42f / 0x1402103f0）----
 
 TEST(TcFastInputAuthority, JukkiAmountMatchesNovaDivide1000)

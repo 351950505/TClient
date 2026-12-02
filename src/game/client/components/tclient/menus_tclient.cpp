@@ -1089,11 +1089,11 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 
 	// 快速输入模式选择（照 alpha 客户端顺序：Tater/Ancient/Next/Meow/Snow/Salatik/F，对应 mode 0/6/3/1/2/5/7；
 	// 8~11 = BestClient 四模式 Best/Saiko/Delta/Cloud，接在 F 后；12~14 = Light/Azure/BCL-Ancient；
-	// 15/16 = 2026-11-19 对齐 Nova 的 Fast (JuKKi)/NovaPilot；mode 4 历史空位不出现）
+	// 15/16 = Fast (JuKKi)/NovaPilot；17 = Tater+ 追加在末尾；mode 4 历史空位不出现）
 	{
-		static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
+		static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
 		static std::vector<const char *> s_vModeNames;
-		s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot")};
+		s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+")};
 		static CUi::SDropDownState s_ModeDropDownState;
 		static CScrollRegion s_ModeDropDownScrollRegion;
 		s_ModeDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_ModeDropDownScrollRegion;
@@ -1238,6 +1238,12 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotCurved, TCLocalize("Curved rendering"), &g_Config.m_TcNovapilotCurved, &Column, LineSize);
 			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotClamp, TCLocalize("Reject freeze tiles"), &g_Config.m_TcNovapilotClamp, &Column, LineSize);
 			break;
+		case 17: // Tater+：独立毫秒量，不改原版 Tater 设置
+			Column.HSplitTop(LineSize, &Button, &Column);
+			DoSliderWithScaledValue(&g_Config.m_TcTaterPlusInput, &g_Config.m_TcTaterPlusInput, &Button, TCLocalize("Amount"), 1, 100, 1, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_NOCLAMPVALUE, "ms");
+			Column.HSplitTop(LineSize, &Label, &Column);
+			Ui()->DoLabel(&Label, TCLocalize("Visual protection does not change server rules."), FontSize, TEXTALIGN_ML);
+			break;
 		default:
 			Column.HSplitTop(LineSize, nullptr, &Column);
 			break;
@@ -1277,6 +1283,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 			break;
 		case 15: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcJukkiInputOthers, TCLocalize("Extra tick other tees"), &g_Config.m_TcJukkiInputOthers, &Column, LineSize); break;
 		case 16: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotInputOthers, TCLocalize("NovaPilot input others"), &g_Config.m_TcNovapilotInputOthers, &Column, LineSize); break;
+		case 17: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcTaterPlusInputOthers, TCLocalize("Tater+ input others"), &g_Config.m_TcTaterPlusInputOthers, &Column, LineSize); break;
 		default: Column.HSplitTop(LineSize, nullptr, &Column); break;
 		}
 	}
@@ -1287,7 +1294,12 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_ClSubTickAiming, TCLocalize("Sub-Tick aiming"), &g_Config.m_ClSubTickAiming, &Column, LineSize);
 	if(!g_Config.m_ClSubTickAiming)
-		DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcFastInputRepredictHook, TCLocalize("Repredict on mid-tick hook direction change (may lag)"), &g_Config.m_TcFastInputRepredictHook, &Column, LineSize);
+	{
+		if(FastInputMode == 17)
+			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcTaterPlusRepredictHook, TCLocalize("Tater+ hook direction reprediction (may lag)"), &g_Config.m_TcTaterPlusRepredictHook, &Column, LineSize);
+		else
+			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcFastInputRepredictHook, TCLocalize("Repredict on mid-tick hook direction change (may lag)"), &g_Config.m_TcFastInputRepredictHook, &Column, LineSize);
+	}
 	// TClient: 对齐 Nova nc_input_linear_visual——独立于快速输入模式的线性视觉插值（纯视觉，默认关）
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcInputLinearVisual, TCLocalize("Linear visual interpolation"), &g_Config.m_TcInputLinearVisual, &Column, LineSize);
 	// TClient: 对齐 Nova nc_hook_visual_pull——本地钩拉视觉强度（纯视觉，100=原生）

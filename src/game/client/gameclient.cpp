@@ -44,6 +44,7 @@
 #include "lineinput.h"
 #include "prediction/entities/character.h"
 #include "prediction/entities/projectile.h"
+#include "prediction/world_copy.h"
 #include "race.h"
 #include "render.h"
 
@@ -740,6 +741,8 @@ void CGameClient::OnReset()
 		Client.Reset();
 	// 重置前恢复用户余量，避免断线或换图后把自动值当作原值。
 	m_TcNovaPilotLatencySampleCount = 0;
+	for(auto &State : m_aTaterDiagState)
+		State = {};
 	m_TcAutoMarginState.Restore(g_Config.m_ClPredictionMargin);
 
 	for(auto &State : m_aAncientInputState)
@@ -765,7 +768,6 @@ void CGameClient::OnReset()
 	m_PredictedWorld.CopyWorld(&m_GameWorld);
 	m_PrevPredictedWorld.CopyWorld(&m_PredictedWorld);
 	m_RegularPredictedWorld.CopyWorldClean(&m_PredictedWorld);
-	m_PrevRegularPredictedWorld.CopyWorldClean(&m_PredictedWorld);
 
 	m_vSnapEntities.clear();
 
@@ -2930,7 +2932,6 @@ void CGameClient::OnPredict()
 
 		if(Tick == FinalTickRegular)
 		{
-			m_PrevRegularPredictedWorld.CopyWorldClean(&m_PredictedWorld);
 			for(int i = 0; i < MAX_CLIENTS; i++)
 				if(CCharacter *pChar = m_PredictedWorld.GetCharacterById(i))
 					m_aClients[i].m_PrevRegularPredicted = pChar->GetCore();
@@ -3061,14 +3062,14 @@ void CGameClient::OnPredict()
 		if(Tick <= FinalTickRegular)
 			HandlePredictedEvents(Tick);
 
-		if(Tick == FinalTickRegular)
+		if(Tick == FinalTickRegular &&
+			TClientPrediction::ShouldCopyRegularPredictedWorld(FastInputTicks, g_Config.m_TcAntiPingImproved))
 			m_RegularPredictedWorld.CopyWorldClean(&m_PredictedWorld);
 	}
 
 	if(FastInputTicks > 0)
 	{
 		m_PredictedWorld.CopyWorld(&m_RegularPredictedWorld);
-		// m_PrevPredictedWorld.CopyWorld(&m_PrevRegularPredictedWorld); // not sure if this is worth performance cost, it seems to not matter
 	}
 
 	if(g_Config.m_TcRemoveAnti)
@@ -4407,6 +4408,9 @@ void CGameClient::UpdateSpectatorCursor()
 
 void CGameClient::UpdateRenderedCharacters()
 {
+	if(!g_Config.m_TcFastInputDiag || !g_Config.m_TcFastInput || (FastInputMode() != 0 && FastInputMode() != 17))
+		for(auto &State : m_aTaterDiagState)
+			State = {};
 	const bool SnapshotInputMode = IsSnapshotInputMode();
 	const bool SnapshotInputOthers = SnapshotInputMode && GetFastInputOtherTicks() > 0;
 	if(SnapshotInputMode)
@@ -4505,7 +4509,7 @@ void CGameClient::UpdateRenderedCharacters()
 			}
 		}
 		if(i == m_Snap.m_LocalClientId && m_aClients[i].m_IsPredicted &&
-			FastInputActive(i, false) && !g_Config.m_TcRemoveAnti && g_Config.m_TcHookPullVisual != 100 &&
+			FastInputActive(i, false) && FastInputMode() != 17 && !g_Config.m_TcRemoveAnti && g_Config.m_TcHookPullVisual != 100 &&
 			(m_Snap.m_aCharacters[i].m_Cur.m_HookState == HOOK_GRABBED ||
 				m_Snap.m_aCharacters[i].m_Cur.m_HookState == HOOK_FLYING))
 		{
@@ -4515,6 +4519,22 @@ void CGameClient::UpdateRenderedCharacters()
 			// tc_hook_pull_visual = 100 时整个块短路（原生），语义不变。
 			const vec2 PredPos = m_aClients[i].m_Predicted.m_Pos;
 			Pos = PredPos + (Pos - PredPos) * (g_Config.m_TcHookPullVisual / 100.0f);
+		}
+		if(i == m_Snap.m_LocalClientId && g_Config.m_TcFastInputDiag &&
+			(FastInputMode() == 0 || FastInputMode() == 17))
+		{
+			if(!pChar)
+				TcTaterInputDiag(i, 3, Client()->PredGameTick(g_Config.m_ClDummy), UnpredPos, Pos, Pos);
+			else if(FastInputMode() == 0)
+			{
+				const int Index = FastInput::FinitePos(Pos) ? Collision()->GetPureMapIndex(Pos) : -1;
+				const int Reason = !FastInput::FinitePos(Pos) ? 2 :
+					(FastInput::TaterPlusHazardTile(Collision()->GetTileIndex(Index)) ||
+					 FastInput::TaterPlusHazardTile(Collision()->GetFrontTileIndex(Index)) ? 1 : 0);
+				const auto &Data = m_aClients[i];
+				const vec2 Base = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
+				TcTaterInputDiag(i, Reason, Client()->PredGameTick(g_Config.m_ClDummy), Base, Pos, Pos);
+			}
 		}
 		m_aClients[i].m_RenderPos = Pos;
 		if(Predict() && i == m_Snap.m_LocalClientId)
@@ -4744,6 +4764,12 @@ vec2 CGameClient::GetFastInputPos(int ClientId)
 		return Pos;
 	if(Mode == 14)
 		return TcBclAncientSamplePos(ClientId, GetAncientInputAmount(ClientId), true, Tick, Intra);
+	if(Mode == 17)
+	{
+		const auto &Data = m_aClients[ClientId];
+		Pos = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Intra);
+		return TcTaterPlusSamplePos(ClientId, Tick, Intra, Pos);
+	}
 	if(Mode == 16)
 	{
 		// 偏移后严格槽采样；曲线和位置钳制分别受开关控制。
@@ -4930,6 +4956,11 @@ vec2 CGameClient::GetFreezePos(int ClientId)
 	int Tick;
 	float Intra;
 	GetFreezeTime(Tick, Intra);
+	if(Mode == 17 && FastInputActive(ClientId, !Local))
+	{
+		const vec2 Regular = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
+		return TcTaterPlusSamplePos(ClientId, Tick, Intra, Regular);
+	}
 	if(Active && (Mode == 3 || Mode == 6 || Mode == 15))
 	{
 		// 冻结补偿保留各模式偏移；Next 的额外一 tick 仅扩展预测上界。
@@ -5174,6 +5205,8 @@ bool CGameClient::FastInputActive(int ClientId, bool Others) const
 		return g_Config.m_TcJukkiInput > 0 && (Others ? g_Config.m_TcJukkiInputOthers : true);
 	case 16: // NovaPilot：本机量>0，他人按开关（Nova nc_novapilot_input_others）
 		return g_Config.m_TcNovapilotInput > 0 && (Others ? g_Config.m_TcNovapilotInputOthers : true);
+	case 17: // Tater+：独立参数，不读取原 Tater 的量和 others 开关。
+		return g_Config.m_TcTaterPlusInput > 0 && (!Others || g_Config.m_TcTaterPlusInputOthers);
 	default:
 		return false;
 	}
@@ -5258,6 +5291,8 @@ int CGameClient::GetFastInputPredictionTicks() const
 	case 16:
 		// NovaPilot：ticks = amount/100 + 自适应 jitter（Nova 0x14020f627 + 0x14020ef50）
 		return FastInput::PredictionTicks(TcNovaPilotTickOffset());
+	case 17:
+		return FastInput::PredictionTicks(g_Config.m_TcTaterPlusInput / 20.0f);
 	default:
 		return 0;
 	}
@@ -5306,6 +5341,9 @@ void CGameClient::ApplyFastInputOffset(int ClientId, int &Tick, float &Intra)
 	{
 	case 0:
 		FastInput::OffsetMillis(g_Config.m_TcFastInputAmount, Tick, Intra);
+		break;
+	case 17:
+		FastInput::OffsetMillis(g_Config.m_TcTaterPlusInput, Tick, Intra);
 		break;
 	case 1:
 		FastInput::OffsetAbsolute(g_Config.m_TcMeowInput, Tick, Intra);
@@ -5387,7 +5425,7 @@ bool CGameClient::ReadFastInputPos(int ClientId, int Tick, float Intra, int Uppe
 	const int Prev = (Tick - 1) % 200;
 	const int Cur = Tick % 200;
 	const int Mode = FastInputMode();
-	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 16));
+	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 17));
 	const bool StrictSlots = (Mode == 1 && FastInputActive(ClientId, false)) || AuthorityStrictSlots;
 	if(StrictSlots)
 	{
@@ -5551,6 +5589,90 @@ vec2 CGameClient::GetFInputPos(int ClientId)
 	FInputLastTime = Now;
 	FInputValid = true;
 	return Pos + Extra;
+}
+
+void CGameClient::TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base, vec2 Candidate, vec2 Result)
+{
+	if(ClientId != m_Snap.m_LocalClientId)
+		return;
+	const int Connection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	const int Mode = FastInputMode();
+	if(!m_aTaterDiagState[Connection].ShouldLog(g_Config.m_TcFastInputDiag && g_Config.m_TcFastInput,
+		Mode, Reason, time_get(), time_freq()))
+		return;
+	const int Index = FastInput::FinitePos(Candidate) ? Collision()->GetPureMapIndex(Candidate) : -1;
+	const CCharacter *pChar = m_PredictedWorld.GetCharacterById(ClientId);
+	log_info("tater-diag", "[DEBUG-TATER-SAMPLE] mode=%d amount_ms=%d reason=%d tick=%d base=(%.2f,%.2f) candidate=(%.2f,%.2f) result=(%.2f,%.2f) game=%d front=%d present=%d freeze=%d",
+		Mode, Mode == 17 ? g_Config.m_TcTaterPlusInput : g_Config.m_TcFastInputAmount, Reason, Tick,
+		Base.x, Base.y, Candidate.x, Candidate.y, Result.x, Result.y,
+		Collision()->GetTileIndex(Index), Collision()->GetFrontTileIndex(Index), pChar != nullptr, pChar ? pChar->m_FreezeTime : -1);
+}
+
+vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos)
+{
+	const int UpperTick = Client()->PredGameTick(g_Config.m_ClDummy) +
+		(IsFastInputLocal(ClientId) ? GetFastInputPredictionTicks() : GetFastInputOtherTicks());
+	int TargetTick = BaseTick;
+	float TargetIntra = BaseIntra;
+	ApplyFastInputOffset(ClientId, TargetTick, TargetIntra);
+	const auto &Data = m_aClients[ClientId];
+	const auto Fallback = [&](int Reason, vec2 Candidate) {
+		TcTaterInputDiag(ClientId, Reason, TargetTick, BasePos, Candidate, BasePos);
+		return BasePos;
+	};
+	if(BaseTick <= 0 || TargetTick < BaseTick || TargetTick - BaseTick > 5 || TargetTick > UpperTick ||
+		!std::isfinite(BaseIntra) || BaseIntra < 0.0f || BaseIntra > 1.0f)
+		return Fallback(2, BasePos);
+	// 先验证整段槽位，不能读到上一轮/另一连接的残留位置。
+	for(int Tick = BaseTick - 1; Tick <= TargetTick; ++Tick)
+		if(Data.m_aPredTick[Tick % 200] != Tick || !FastInput::FinitePos(Data.m_aPredPos[Tick % 200]))
+			return Fallback(2, BasePos);
+	const vec2 RegularPos = BasePos;
+	BasePos = mix(Data.m_aPredPos[(BaseTick - 1) % 200], Data.m_aPredPos[BaseTick % 200], BaseIntra);
+	const auto IsHazard = [&](vec2 Pos) {
+		const int Index = Collision()->GetPureMapIndex(Pos);
+		if(FastInput::TaterPlusHazardTile(Collision()->GetTileIndex(Index)) ||
+			FastInput::TaterPlusHazardTile(Collision()->GetFrontTileIndex(Index)))
+			return true;
+		// 死亡砖也检查与预测角色相同的四角，冻结砖仍按中心路径。
+		constexpr float Offset = CCharacterCore::PhysicalSize() / 3.0f;
+		for(const float X : {-Offset, Offset})
+			for(const float Y : {-Offset, Offset})
+			{
+				const int Corner = Collision()->GetPureMapIndex(Pos + vec2(X, Y));
+				if(Collision()->GetTileIndex(Corner) == TILE_DEATH || Collision()->GetFrontTileIndex(Corner) == TILE_DEATH)
+					return true;
+			}
+		return false;
+	};
+	// 普通时间线已经进水时不伪装成仍在岸上；新模式只约束额外提前量。
+	if(IsHazard(RegularPos))
+	{
+		TcTaterInputDiag(ClientId, 1, TargetTick, RegularPos, BasePos, RegularPos);
+		return RegularPos;
+	}
+	if(IsHazard(BasePos))
+		return Fallback(1, BasePos);
+	FastInput::CTaterPlusVisualSample aSamples[6];
+	size_t Count = 0;
+	vec2 Previous = BasePos;
+	vec2 Candidate = BasePos;
+	int Reason = 0;
+	for(int Tick = BaseTick; Tick <= TargetTick; ++Tick)
+	{
+		Candidate = Tick == TargetTick ? mix(Data.m_aPredPos[(Tick - 1) % 200], Data.m_aPredPos[Tick % 200], TargetIntra) : Data.m_aPredPos[Tick % 200];
+		if(!FastInput::TaterPlusSegmentSafe(Previous, Candidate, IsHazard))
+		{
+			Reason = 1;
+			aSamples[Count++] = {Candidate, Tick, TILE_AIR, TILE_AIR, true};
+			break;
+		}
+		aSamples[Count++] = {Candidate, Tick, TILE_AIR, TILE_AIR};
+		Previous = Candidate;
+	}
+	const vec2 Pos = FastInput::TaterPlusSafeVisualPos(BasePos, aSamples, Count, BaseTick);
+	TcTaterInputDiag(ClientId, Reason, TargetTick, BasePos, Candidate, Pos);
+	return Pos;
 }
 
 // TClient: NovaPilot(mode 16) tick 偏移 = amount/100 + 自适应 jitter

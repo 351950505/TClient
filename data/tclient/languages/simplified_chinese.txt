@@ -2344,6 +2344,24 @@ Fast (JuKKi)
 NovaPilot
 == NovaPilot（新星领航）
 
+Tater+
+== Tater+
+
+Tater+ input others
+== Tater+ 应用到其他玩家
+
+Tater+ hook direction reprediction (may lag)
+== Tater+ 钩子转向重预测（可能卡顿）
+
+Visual protection does not change server rules.
+== 画面保护只改显示，不改服务器的真实判定。
+
+Apply Tater+ prediction to other players without changing the original Tater settings.
+== 让其他玩家也使用 Tater+ 提前显示位置；不会改动原版 Tater 设置。
+
+Re-predict Tater+ when hook direction changes mid-tick; unavailable with Sub-Tick aiming.
+== 仅限 Tater+ 且关闭细分帧瞄准时生效；刚出钩就转向，会按新方向重算钩子。
+
 Traditional Chinese lyrics (default simplified)
 == 歌词显示繁体（默认简体）
 

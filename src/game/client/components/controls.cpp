@@ -312,7 +312,7 @@ int CControls::SnapInput(int *pData)
 
 		m_FastInputHookAction[g_Config.m_ClDummy] = false;
 		m_FastInputFireAction[g_Config.m_ClDummy] = false;
-		// alpha 的 SnapInput 同时释放当前物理连接的 Ancient、Snow、F 动作方向锁存。
+		// 同时释放当前物理连接所有模式（包括 Tater+）的动作方向锁存。
 		for(auto &aModeHookActions : m_aModeFastInputHookAction)
 			aModeHookActions[g_Config.m_ClDummy] = false;
 		for(auto &aModeFireActions : m_aModeFastInputFireAction)
@@ -570,7 +570,8 @@ bool CControls::CheckNewInput()
 	if(Mode < 0 || Mode >= NUM_FAST_INPUT_MODES || !GameClient()->FastInputActive(GameClient()->m_Snap.m_LocalClientId, false))
 		Mode = 0;
 	bool NewInput = Mode != m_ActiveFastInputMode;
-	if(Mode >= 12 && Mode != m_ActiveFastInputMode)
+	// 12~16 保留原有切换清锁行为；Tater+ 与 Tater 一样保留各自锁存直到 SnapInput/reset。
+	if(Mode >= 12 && Mode <= 16 && Mode != m_ActiveFastInputMode)
 	{
 		std::fill(std::begin(m_aModeFastInputHookAction[Mode]), std::end(m_aModeFastInputHookAction[Mode]), false);
 		std::fill(std::begin(m_aModeFastInputFireAction[Mode]), std::end(m_aModeFastInputFireAction[Mode]), false);
@@ -617,17 +618,18 @@ bool CControls::CheckNewInput()
 		}
 		else
 		{
-			// 仅 Tater 保留本家的钩方向重预测扩展，不影响移植的六种模式。
-			const bool RefreshHookAim = Mode == 0 && g_Config.m_TcFastInputRepredictHook && !g_Config.m_ClSubTickAiming &&
+			// Tater 与 Tater+ 各用自己的钩方向重预测开关，不影响其他模式。
+			const bool RefreshHookAim = ((Mode == 0 && g_Config.m_TcFastInputRepredictHook) ||
+						    (Mode == 17 && g_Config.m_TcTaterPlusRepredictHook)) && !g_Config.m_ClSubTickAiming &&
 						    Dummy == g_Config.m_ClDummy && TestInput.m_Hook && !m_aLastData[Dummy].m_Hook;
 			bool SetMousePos = false;
 			if(Dummy == g_Config.m_ClDummy)
 			{
-				// Tater（Mode 0）与上游 TaterClient 逐字对齐：只有 RefreshHookAim 会刷新
-				// 目标点，subtick aiming 打开时也不逐帧刷新（上游就是 SetMousePos = RefreshHookAim）。
+				// Tater（Mode 0）保持上游语义，Tater+（Mode 17）复制同一动作锁存语义：
+				// 已锁存时只有 RefreshHookAim 刷新目标点，subtick aiming 也不逐帧刷新。
 				// 其余移植模式保留各自语义：F 锁存首个动作方向，Snow/Ancient/Best/Delta 的
 				// subtick 可持续刷新方向。
-				SetMousePos = (Mode != 0 && Mode != 7 && g_Config.m_ClSubTickAiming) || RefreshHookAim;
+				SetMousePos = (Mode != 0 && Mode != 7 && Mode != 17 && g_Config.m_ClSubTickAiming) || RefreshHookAim;
 				if(Previous.m_Hook == 0 && TestInput.m_Hook == 1)
 				{
 					HookAction = true;

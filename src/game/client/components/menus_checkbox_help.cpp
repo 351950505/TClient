@@ -131,6 +131,8 @@ const SCheckBoxHelpEntry g_aCheckBoxHelp[] = {
 	{&g_Config.m_TcStatusBarLabels, "Label each status bar item with text."},
 	{&g_Config.m_TcStatusBarLocalTimeSeconds, "Append seconds to the status bar clock."},
 	{&g_Config.m_TcSwapGhosts, "Render the predicted position as the ghost instead."},
+	{&g_Config.m_TcTaterPlusInputOthers, "Apply Tater+ prediction to other players without changing the original Tater settings."},
+	{&g_Config.m_TcTaterPlusRepredictHook, "Re-predict Tater+ when hook direction changes mid-tick; unavailable with Sub-Tick aiming."},
 	{&g_Config.m_TcTeeTrail, "Draw a motion trail behind moving tees."},
 	{&g_Config.m_TcTeeTrailFade, "Let the trail fade out along its length."},
 	{&g_Config.m_TcTeeTrailOthers, "Draw motion trails for other players too."},

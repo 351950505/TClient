@@ -147,6 +147,73 @@ inline float SalatikIntra(float Intra, float Distance, int Mode)
 	return InterpolationIntra(Intra, Distance, Mode);
 }
 
+inline bool TaterPlusHazardTile(int Tile)
+{
+	return Tile == TILE_FREEZE || Tile == TILE_DFREEZE || Tile == TILE_LFREEZE || Tile == TILE_DEATH;
+}
+
+struct CTaterPlusVisualSample
+{
+	vec2 m_Pos;
+	int m_Tick;
+	int m_GameTile;
+	int m_FrontTile;
+	bool m_PathBlocked = false;
+};
+
+inline vec2 TaterPlusSafeVisualPos(vec2 Base, const CTaterPlusVisualSample *pSamples, size_t Count, int FirstTick)
+{
+	vec2 Safe = Base;
+	for(size_t i = 0; i < Count; ++i)
+	{
+		const auto &Sample = pSamples[i];
+		if(Sample.m_Tick != FirstTick + static_cast<int>(i) ||
+			!std::isfinite(Sample.m_Pos.x) || !std::isfinite(Sample.m_Pos.y))
+			return Base;
+		if(Sample.m_PathBlocked || TaterPlusHazardTile(Sample.m_GameTile) || TaterPlusHazardTile(Sample.m_FrontTile))
+			return Safe;
+		Safe = Sample.m_Pos;
+	}
+	return Safe;
+}
+
+// 与碰撞层的逐像素路径采样一致；限制跳变长度，传送或失效样本不作直线外推。
+template<typename F>
+inline bool TaterPlusSegmentSafe(vec2 From, vec2 To, F &&IsHazard)
+{
+	const float Distance = distance(From, To);
+	if(!std::isfinite(Distance) || Distance > 256.0f)
+		return false;
+	const int Steps = std::max(1, static_cast<int>(std::ceil(Distance)));
+	for(int i = 0; i <= Steps; ++i)
+		if(IsHazard(mix(From, To, static_cast<float>(i) / Steps)))
+			return false;
+	return true;
+}
+
+struct CTaterDiagState
+{
+	int m_Mode = -1;
+	int m_Reason = 0;
+	int64_t m_LastLog = 0;
+
+	bool ShouldLog(bool Enabled, int Mode, int Reason, int64_t Now, int64_t Frequency)
+	{
+		if(!Enabled || (Mode != 0 && Mode != 17))
+		{
+			*this = {};
+			return false;
+		}
+		const bool Changed = m_Mode != Mode || m_Reason != Reason;
+		m_Mode = Mode;
+		m_Reason = Reason;
+		if(!Changed || Reason == 0 || (m_LastLog && Now - m_LastLog < Frequency))
+			return false;
+		m_LastLog = Now;
+		return true;
+	}
+};
+
 // ---- 2026-11-19 新增档（对拍依据见 D:\kehuduan\NovaClient-2.2.9.1-分析\modes-15对拍-20261119.md §9）----
 
 // Fast (JuKKi)（mode 15，Nova bc_inputs=13）：量 0.001-tick，ticks = amount/1000

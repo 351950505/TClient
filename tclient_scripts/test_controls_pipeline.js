@@ -52,22 +52,134 @@ void ResetFastInput(int Dummy); bool CheckNewInput();
 ${accessors}
 };
 ${bodies}
-int main(){int failed=0,cases=0; for(int mode: {0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16})for(int dummy:{0,1}) {
-CControls c; c.game.mode=mode;g_Config={};g_Config.m_ClDummy=dummy;
-c.m_aInputData[dummy].m_Hook=1;c.m_aInputData[dummy].m_Fire=1;c.m_aMousePos[dummy]={32,48};c.m_aInputDirectionLeft[dummy]=1;
-try { ++cases;c.CheckNewInput();auto &input=c.GetFastInput(dummy); if(input.m_Direction!=-1||input.m_Hook!=1)throw std::runtime_error("wrong collected input");
-const CControls &read=c;if(!(read.GetFastInput(dummy)==input))throw std::runtime_error("const accessor mismatch");
-const auto other=c.GetFastInput(!dummy);c.ResetFastInput(dummy);if(!(c.GetFastInput(dummy)==CNetObj_PlayerInput{}))throw std::runtime_error("reset left input");if(!(c.GetFastInput(!dummy)==other))throw std::runtime_error("reset crossed dummy");
-for(int next:{16,15,0,14,16}){c.game.mode=next;c.CheckNewInput();(void)c.GetFastInput(dummy);} }
-catch(const std::exception&e){++failed;std::cout<<"FAIL mode="<<mode<<" dummy="<<dummy<<" "<<e.what()<<"\\n";}
+void Require(bool condition, const char *message) { if(!condition) throw std::runtime_error(message); }
+int main()
+{
+    int failed=0,cases=0;
+    const auto Run = [&](const char *name, int mode, int dummy, auto test) {
+        ++cases;
+        try { test(); }
+        catch(const std::exception &e) { ++failed; std::cout<<"FAIL "<<name<<" mode="<<mode<<" dummy="<<dummy<<" "<<e.what()<<"\\n"; }
+    };
+    // Keep every existing 0..16 mode (4 remains unused), and append Tater+.
+    for(int mode : {0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17}) for(int dummy : {0,1})
+        Run("collect/reset/switch", mode, dummy, [&] {
+            CControls c; c.game.mode=mode; g_Config={}; g_Config.m_ClDummy=dummy;
+            c.m_aInputData[dummy].m_Hook=1; c.m_aInputData[dummy].m_Fire=1;
+            c.m_aMousePos[dummy]={32,48}; c.m_aInputDirectionLeft[dummy]=1;
+            c.CheckNewInput(); auto &input=c.GetFastInput(dummy);
+            Require(input.m_Direction==-1 && input.m_Hook==1, "wrong collected input");
+            Require(c.m_ActiveFastInputMode==mode, "valid mode fell back");
+            const CControls &read=c; Require(read.GetFastInput(dummy)==input, "const accessor mismatch");
+            const auto other=c.GetFastInput(!dummy); c.ResetFastInput(dummy);
+            Require(c.GetFastInput(dummy)==CNetObj_PlayerInput{}, "reset left input");
+            Require(c.GetFastInput(!dummy)==other, "reset crossed dummy");
+            for(int next : {16,15,0,14,16,17,0,17}) {
+                const bool changed=next!=c.m_ActiveFastInputMode;
+                c.game.mode=next; const bool repredict=c.CheckNewInput();
+                Require(!changed || repredict, "mode transition did not repredict");
+                Require(c.m_ActiveFastInputMode==next, "mode transition selected wrong cache");
+                (void)c.GetFastInput(dummy);
+            }
+        });
+    for(int mode : {-1,18,999}) for(int dummy : {0,1})
+        Run("invalid mode", mode, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy; c.game.mode=mode;
+            c.CheckNewInput(); Require(c.m_ActiveFastInputMode==0, "invalid mode not reset");
+            c.m_ActiveFastInputMode=mode;
+            Require(&c.GetFastInput(dummy)==&c.m_aFastInput[dummy], "invalid accessor did not fall back");
+            const CControls &read=c;
+            Require(&read.GetFastInput(dummy)==&read.m_aFastInput[dummy], "invalid const accessor did not fall back");
+        });
+    for(int mode : {0,17}) for(int dummy : {0,1}) for(int subtick : {0,1}) for(int fire : {0,1})
+        Run("action latch", mode, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy; g_Config.m_ClSubTickAiming=subtick;
+            c.game.mode=mode; c.m_aMousePos[dummy]={32,48};
+            c.CheckNewInput();
+            Require(c.GetFastInput(dummy).m_TargetX==32, "free aim not collected");
+            c.m_aMousePos[dummy]={64,80}; c.CheckNewInput();
+            Require(c.GetFastInput(dummy).m_TargetX==64, "free aim not refreshed");
+            if(fire) c.m_aInputData[dummy].m_Fire=1; else c.m_aInputData[dummy].m_Hook=1;
+            Require(c.CheckNewInput(), "first action did not repredict");
+            c.m_aMousePos[dummy]={96,112};
+            Require(!c.CheckNewInput(), "latched aim caused reprediction");
+            Require(c.GetFastInput(dummy).m_TargetX==64 && c.GetFastInput(dummy).m_TargetY==80, "latched aim refreshed");
+            const bool latched=mode==0 ? (fire ? c.m_FastInputFireAction[dummy] : c.m_FastInputHookAction[dummy]) :
+                (fire ? c.m_aModeFastInputFireAction[17][dummy] : c.m_aModeFastInputHookAction[17][dummy]);
+            Require(latched, "action latch missing");
+            Require(!c.m_FastInputHookAction[!dummy] && !c.m_FastInputFireAction[!dummy] &&
+                !c.m_aModeFastInputHookAction[17][!dummy] && !c.m_aModeFastInputFireAction[17][!dummy], "latch crossed dummy");
+            // A new action edge, unlike a held action, captures the new direction.
+            if(fire) c.m_aInputData[dummy].m_Fire=2; else c.m_aInputData[dummy].m_Hook=0;
+            c.CheckNewInput();
+            if(fire) c.m_aInputData[dummy].m_Fire=3; else c.m_aInputData[dummy].m_Hook=1;
+            Require(c.CheckNewInput(), "new action edge did not repredict");
+            Require(c.GetFastInput(dummy).m_TargetX==96 && c.GetFastInput(dummy).m_TargetY==112, "new action edge kept stale aim");
+        });
+    for(int mode : {0,17}) for(int dummy : {0,1}) for(int subtick : {0,1}) for(int own : {0,1}) for(int other : {0,1})
+        Run("independent repredict hook", mode, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy; g_Config.m_ClSubTickAiming=subtick;
+            g_Config.m_TcFastInputRepredictHook=mode==0 ? own : other;
+            g_Config.m_TcTaterPlusRepredictHook=mode==17 ? own : other;
+            c.game.mode=mode; c.m_aInputData[dummy].m_Hook=1; c.m_aMousePos[dummy]={32,48}; c.CheckNewInput();
+            c.m_aMousePos[dummy]={80,96}; const bool refresh=own && !subtick;
+            Require(c.CheckNewInput()==refresh, "repredict switch isolation or subtick gate broken");
+            Require(c.GetFastInput(dummy).m_TargetX==(refresh ? 80 : 32), "repredict aim incorrect");
+            c.m_aLastData[dummy].m_Hook=1; c.m_aMousePos[dummy]={128,144};
+            Require(!c.CheckNewInput(), "sent hook kept repredicting");
+            Require(c.GetFastInput(dummy).m_TargetX==(refresh ? 80 : 32), "sent hook aim changed");
+        });
+    for(int dummy : {0,1})
+    {
+        Run("Tater cache isolation", 17, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy;
+            c.m_aInputData[dummy].m_Hook=1; c.m_aInputData[dummy].m_Fire=1;
+            c.m_aMousePos[dummy]={32,48}; c.CheckNewInput(); const auto original=c.GetFastInput(dummy);
+            c.game.mode=17; c.m_aMousePos[dummy]={64,80};
+            Require(c.CheckNewInput(), "enter Tater+ did not repredict");
+            Require(&c.GetFastInput(dummy)==&c.m_aaModeFastInput[17][dummy], "Tater+ did not use its own cache");
+            Require(c.m_aFastInput[dummy]==original, "Tater+ overwrote Tater cache");
+            Require(c.m_FastInputHookAction[dummy] && c.m_FastInputFireAction[dummy], "Tater+ cleared Tater latches");
+            const auto plus=c.GetFastInput(dummy);
+            c.game.mode=0; c.m_aMousePos[dummy]={96,112};
+            Require(c.CheckNewInput(), "return to Tater did not repredict");
+            Require(c.GetFastInput(dummy)==original, "return to Tater lost original latch");
+            Require(c.m_aaModeFastInput[17][dummy]==plus, "Tater overwrote Tater+ cache");
+            Require(c.m_aModeFastInputHookAction[17][dummy] && c.m_aModeFastInputFireAction[17][dummy], "Tater cleared Tater+ latches");
+            c.game.mode=17;
+            Require(c.CheckNewInput(), "reenter Tater+ did not repredict");
+            Require(c.GetFastInput(dummy)==plus, "reenter Tater+ lost its independent action latch");
+            Require(c.m_aFastInput[dummy]==original, "reenter Tater+ changed Tater cache");
+            c.game.active=false;
+            Require(c.CheckNewInput() && c.m_ActiveFastInputMode==0, "disabled Tater+ did not fall back");
+        });
+        Run("reset every cache and latch", 17, dummy, [&] {
+            CControls c;
+            Require(CControls::NUM_FAST_INPUT_MODES==18, "mode capacity must be 18");
+            for(int conn : {0,1}) {
+                c.m_aFastInput[conn].m_Hook=1; c.m_FastInputHookAction[conn]=true; c.m_FastInputFireAction[conn]=true;
+                for(int mode=0; mode<CControls::NUM_FAST_INPUT_MODES; ++mode) {
+                    c.m_aaModeFastInput[mode][conn].m_Hook=1;
+                    c.m_aModeFastInputHookAction[mode][conn]=true; c.m_aModeFastInputFireAction[mode][conn]=true;
+                }
+            }
+            c.ResetFastInput(dummy);
+            Require(c.m_aFastInput[dummy]==CNetObj_PlayerInput{} && !c.m_FastInputHookAction[dummy] && !c.m_FastInputFireAction[dummy], "Tater reset incomplete");
+            Require(c.m_aFastInput[!dummy].m_Hook==1 && c.m_FastInputHookAction[!dummy] && c.m_FastInputFireAction[!dummy], "Tater reset crossed dummy");
+            for(int mode=0; mode<CControls::NUM_FAST_INPUT_MODES; ++mode) {
+                Require(c.m_aaModeFastInput[mode][dummy]==CNetObj_PlayerInput{} && !c.m_aModeFastInputHookAction[mode][dummy] && !c.m_aModeFastInputFireAction[mode][dummy], "mode reset incomplete");
+                Require(c.m_aaModeFastInput[mode][!dummy].m_Hook==1 && c.m_aModeFastInputHookAction[mode][!dummy] && c.m_aModeFastInputFireAction[mode][!dummy], "mode reset crossed dummy");
+            }
+        });
+    }
+    std::cout<<"controls cases="<<cases<<" failures="<<failed<<"\\n";
+    return failed?1:0;
 }
-for(int mode:{-1,17,999})for(int dummy:{0,1}){CControls c;g_Config={};g_Config.m_ClDummy=dummy;c.game.mode=mode;try{++cases;c.CheckNewInput();if(c.m_ActiveFastInputMode!=0)throw std::runtime_error("invalid mode not reset");c.m_ActiveFastInputMode=mode;(void)c.GetFastInput(dummy);const CControls&read=c;(void)read.GetFastInput(dummy);}catch(const std::exception&e){++failed;std::cout<<"FAIL invalid mode="<<mode<<" "<<e.what()<<"\\n";}}
-std::cout<<"controls cases="<<cases<<" failures="<<failed<<"\\n";return failed?1:0;}
 `;
 fs.writeFileSync(work + '/controls_actual_calls.cpp', cpp);
 fs.writeFileSync(work + '/build.cmd', '@echo off\r\ncall "C:\\VS2026\\BuildTools\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul\r\nif errorlevel 1 exit /b %errorlevel%\r\ncl /nologo /std:c++20 /EHsc /utf-8 "' + work + '/controls_actual_calls.cpp" /Fo:"' + work + '/controls_actual_calls.obj" /Fe:"' + work + '/controls_actual_calls.exe"\r\nif errorlevel 1 exit /b %errorlevel%\r\n"' + work + '/controls_actual_calls.exe"\r\nexit /b %errorlevel%\r\n');
 const fd = fs.openSync(work + '/controls.log', 'w');
-const result = cp.spawnSync('cmd.exe', ['/d', '/c', work + '/build.cmd'], {stdio: ['ignore', fd, fd]});
+const result = cp.spawnSync('cmd.exe', ['/d', '/c', work + '/build.cmd'], {stdio: ['ignore', fd, fd], windowsHide: true});
 fs.closeSync(fd);
 console.log('exit=' + result.status + '\n' + fs.readFileSync(work + '/controls.log', 'utf8').split('\n').slice(-38).join('\n'));
 process.exit(result.status || 0);

@@ -103,6 +103,13 @@ SUITES = [
         "groups": ["updater"], "quick": True,
         "evidence": "镜像选择纯内存规则（不执行探测请求）", "timeout": 30,
     },
+    {
+        "id": "prediction-world-copy", "type": "node", "path": "scripts/test_prediction_world_copy.js",
+        "contract": "marker",
+        "marker": r"^OK: production prediction world-copy wiring verified$",
+        "groups": ["runtime", "input"], "quick": False,
+        "evidence": "检查生产预测调用接线；复制策略由原生 testrunner 用例执行", "timeout": 30,
+    },
 ]
 
 COVERAGE_GAPS = [

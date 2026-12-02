@@ -122,8 +122,14 @@ MACRO_CONFIG_INT(TcInputLinearVisual, tc_input_linear_visual, 0, 0, 1, CFGFLAG_C
 MACRO_CONFIG_INT(TcHookPullVisual, tc_hook_pull_visual, 100, 50, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Local hook pull visual intensity in percent (100 = vanilla). Purely visual lead/lag while your hook is attached; does not change server physics.")
 // 快速输入模式：0=Tater(原版) 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F（对齐 MeowClient-Next alpha）
 // 8=Best 9=Saiko 10=Delta 11=Cloud（2026-10-29 自 BestClient 移植，见 交接摘要 §172）
-// 15=Fast (JuKKi) 16=NovaPilot（2026-11-19 对齐 Nova bc_inputs 13/16；4 为历史空位永不用）
-MACRO_CONFIG_INT(TcFastInputMode, tc_fast_input_mode, 0, 0, 16, CFGFLAG_CLIENT | CFGFLAG_SAVE, "快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot")
+// 15=Fast (JuKKi) 16=NovaPilot 17=Tater+；4 为历史空位永不用，旧模式编号不变。
+MACRO_CONFIG_INT(TcFastInputMode, tc_fast_input_mode, 0, 0, 17, CFGFLAG_CLIENT | CFGFLAG_SAVE, "快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+")
+// Tater+ 使用独立设置；不改写原版 Tater 的量或开关。
+MACRO_CONFIG_INT(TcTaterPlusInput, tc_tater_plus_input, 40, 1, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Tater+ prediction amount in milliseconds")
+MACRO_CONFIG_INT(TcTaterPlusInputOthers, tc_tater_plus_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Apply Tater+ fast input to other tees")
+MACRO_CONFIG_INT(TcTaterPlusRepredictHook, tc_tater_plus_repredict_hook, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Repredict Tater+ hook direction changes (requires Sub-Tick aiming disabled)")
+// Temporary diagnostics are opt-in for this session only, never saved.
+MACRO_CONFIG_INT(TcFastInputDiag, tc_fast_input_diag, 0, 0, 1, CFGFLAG_CLIENT, "Log temporary fast-input diagnostics")
 // 各模式的量均先换算为 tick，不是秒；Tater/Ancient/Hook 的毫秒值除以 20。
 // Meow 是原生 float ticks（对齐 alpha 的 meow_input，0.0f~5.0f，默认 0.0f）；
 // Snow/Next/Salatik 用百分之一 tick 兼容整数配置；F 用千分之一 tick。

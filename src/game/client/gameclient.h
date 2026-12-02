@@ -856,8 +856,6 @@ public:
 
 	// TClient
 	CGameWorld m_RegularPredictedWorld;
-	CGameWorld m_PrevRegularPredictedWorld;
-	// TClient
 	CGameWorld m_ExtraPredictedWorld;
 	CGameWorld m_PredSmoothingWorld;
 
@@ -1084,6 +1082,9 @@ public:
 	// bc_inputs 13/16 + bc_auto_margin；依据见 modes-15对拍-20261119.md §9）。
 	float TcNovaPilotTickOffset() const;
 	void TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos) const;
+	vec2 TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos);
+	void TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base, vec2 Candidate, vec2 Result);
+	FastInput::CTaterDiagState m_aTaterDiagState[NUM_DUMMIES];
 	void TcAutoMarginCollectSample();
 	void TcAutoMarginUpdate();
 	int m_aTcNovaPilotLatencySamples[FastInput::NovaPilotJitterSampleSlots] = {};

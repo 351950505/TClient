@@ -172,14 +172,9 @@ private:
 	char m_aMapProgressMapName[128] = "";
 	int m_MapProgressBaseScanCursor = 0;
 	unsigned m_MapProgressMapCrc = 0;
-	std::vector<uint8_t> m_vMapProgressWaterImages;
-	bool m_MapProgressWaterImagesPrepared = false;
-	bool m_MapProgressWaterImagesLoaded = false;
-	int m_MapProgressWaterImageStart = 0;
-	int m_MapProgressWaterImageCount = 0;
-	int m_MapProgressWaterImageScanCursor = 0;
-	int m_MapProgressVisualGroup = 0;
-	int m_MapProgressVisualLayer = 0;
+	TClientMapProgress::CVisualWater m_MapProgressVisualWater;
+	IMap *m_pMapProgressVisualMap = nullptr;
+	unsigned m_MapProgressVisualMapCrc = 0;
 	int m_MapProgressVisualTile = 0;
 	bool m_MapProgressVisualLayersComplete = true;
 	bool m_MapProgressFailedForMap = false;
@@ -208,6 +203,7 @@ public:
 	void OnRender() override;
 
 	void OnStateChange(int OldState, int NewState) override;
+	void OnMapLoad() override;
 	void OnNewSnapshot() override;
 	void OnShutdown() override;
 	// 快照/状态/配置变化只排队，OnUpdate 统一应用一次：避免在快照分发内

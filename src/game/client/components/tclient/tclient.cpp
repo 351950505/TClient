@@ -1998,6 +1998,12 @@ void CTClient::OnStateChange(int OldState, int NewState)
 {
 	QueueForcedAspectUpdate();
 	ResetMapProgress();
+	if(NewState != IClient::STATE_ONLINE && NewState != IClient::STATE_DEMOPLAYBACK)
+	{
+		m_MapProgressVisualWater = TClientMapProgress::CVisualWater();
+		m_pMapProgressVisualMap = nullptr;
+		m_MapProgressVisualMapCrc = 0;
+	}
 	ResetDrownBoard();
 	for(auto &AirRescuePositions : m_aAirRescuePositions)
 		AirRescuePositions = {};
@@ -2065,18 +2071,30 @@ bool CTClient::IsMapProgressEnabled() const
 
 namespace
 {
-	bool IsMapProgressWaterImage(const char *pImageName)
-	{
-		// QmClient Gores water art uses both black-water and ordinary water atlases.
-		return pImageName && !str_find_nocase(pImageName, "sun") && str_find_nocase(pImageName, "water");
-	}
-
 	bool IsMapProgressTeleportInput(int Type)
 	{
 		return Type == TILE_TELEIN || Type == TILE_TELEINEVIL ||
 		       Type == TILE_TELECHECKIN || Type == TILE_TELECHECKINEVIL;
 	}
 } // namespace
+
+void CTClient::OnMapLoad()
+{
+	ResetMapProgress();
+	m_MapProgressVisualWater = TClientMapProgress::CVisualWater();
+	m_pMapProgressVisualMap = nullptr;
+	m_MapProgressVisualMapCrc = 0;
+	const CLayers *pLayers = Layers();
+	IMap *pMap = pLayers ? pLayers->Map() : nullptr;
+	const CCollision *pCollision = Collision();
+	if(!pLayers || !pMap || !pMap->IsLoaded() || !pCollision)
+		return;
+
+	// 加载时准备，即使此时开关关闭；进图后启用也不在更新线程冷读或解压。
+	m_MapProgressVisualWater.Load(*pMap, *pLayers, pCollision->GetWidth(), pCollision->GetHeight());
+	m_pMapProgressVisualMap = pMap;
+	m_MapProgressVisualMapCrc = pMap->Crc();
+}
 
 void CTClient::FailMapProgressForMap(IMap *pMap, const CCollision *pCollision, unsigned MapCrc)
 {
@@ -2103,14 +2121,6 @@ void CTClient::ResetMapProgress()
 	m_aMapProgressMapName[0] = '\0';
 	m_MapProgressBaseScanCursor = 0;
 	m_MapProgressMapCrc = 0;
-	m_vMapProgressWaterImages.clear();
-	m_MapProgressWaterImagesPrepared = false;
-	m_MapProgressWaterImagesLoaded = false;
-	m_MapProgressWaterImageStart = 0;
-	m_MapProgressWaterImageCount = 0;
-	m_MapProgressWaterImageScanCursor = 0;
-	m_MapProgressVisualGroup = 0;
-	m_MapProgressVisualLayer = 0;
 	m_MapProgressVisualTile = 0;
 	m_MapProgressVisualLayersComplete = true;
 	m_MapProgressFailedForMap = false;
@@ -2206,85 +2216,19 @@ void CTClient::ScanMapProgressVisualLayers(int &Budget)
 {
 	if(m_MapProgressVisualLayersComplete || Budget <= 0)
 		return;
-	const CLayers *pLayers = Layers();
-	IMap *pMap = pLayers ? pLayers->Map() : nullptr;
-	if(!pLayers || !pMap || !pMap->IsLoaded() || pMap != m_pMapProgressMap || !m_pMapProgressCollision)
+	const int MapSize = m_MapProgressMap.Size();
+	const int Start = m_MapProgressVisualTile;
+	const int End = (int)std::min<int64_t>(MapSize, (int64_t)Start + Budget);
+	for(; m_MapProgressVisualTile < End; ++m_MapProgressVisualTile)
 	{
-		m_MapProgressVisualLayersComplete = true;
-		return;
+		if(!m_MapProgressVisualWater.At(m_MapProgressVisualTile))
+			continue;
+		auto Tile = m_MapProgressMap.Tile(m_MapProgressVisualTile);
+		Tile.m_Water = true;
+		m_MapProgressMap.SetTile(m_MapProgressVisualTile, Tile);
 	}
-	while(Budget > 0 && m_MapProgressVisualGroup < pLayers->NumGroups())
-	{
-		const CMapItemGroup *pGroup = pLayers->GetGroup(m_MapProgressVisualGroup);
-		if(!pGroup || m_MapProgressVisualLayer >= pGroup->m_NumLayers)
-		{
-			--Budget;
-			++m_MapProgressVisualGroup;
-			m_MapProgressVisualLayer = 0;
-			m_MapProgressVisualTile = 0;
-			continue;
-		}
-		const int64_t LayerIndex64 = (int64_t)pGroup->m_StartLayer + m_MapProgressVisualLayer;
-		if(LayerIndex64 < 0 || LayerIndex64 >= pLayers->NumLayers())
-		{
-			--Budget;
-			++m_MapProgressVisualLayer;
-			m_MapProgressVisualTile = 0;
-			continue;
-		}
-		const CMapItemLayer *pLayer = pLayers->GetLayer((int)LayerIndex64);
-		if(!pLayer || pLayer->m_Type != LAYERTYPE_TILES)
-		{
-			--Budget;
-			++m_MapProgressVisualLayer;
-			m_MapProgressVisualTile = 0;
-			continue;
-		}
-		const auto *pTilemap = reinterpret_cast<const CMapItemLayerTilemap *>(pLayer);
-		if(pTilemap->m_Flags != 0 || pTilemap->m_Width != m_pMapProgressCollision->GetWidth() ||
-			pTilemap->m_Height != m_pMapProgressCollision->GetHeight() || pTilemap->m_Image < 0 ||
-			pTilemap->m_Image >= (int)m_vMapProgressWaterImages.size() ||
-			!m_vMapProgressWaterImages[(size_t)pTilemap->m_Image] || pTilemap->m_Data < 0 || pTilemap->m_Data >= pMap->NumData())
-		{
-			--Budget;
-			++m_MapProgressVisualLayer;
-			m_MapProgressVisualTile = 0;
-			continue;
-		}
-		const int MapSize = m_MapProgressMap.Size();
-		const int64_t RequiredBytes = (int64_t)MapSize * sizeof(CTile);
-		if(RequiredBytes > std::numeric_limits<int>::max() || pMap->GetDataSize(pTilemap->m_Data) < RequiredBytes)
-		{
-			FailMapProgressForMap(pMap, m_pMapProgressCollision, m_MapProgressMapCrc);
-			return;
-		}
-		// Map data indices can alias the render/collision layers. Borrow their pointer;
-		// only the map owner may unload the shared data.
-		const CTile *pVisualTiles = static_cast<const CTile *>(pMap->GetData(pTilemap->m_Data));
-		if(!pVisualTiles)
-		{
-			FailMapProgressForMap(pMap, m_pMapProgressCollision, m_MapProgressMapCrc);
-			return;
-		}
-		const int Start = m_MapProgressVisualTile;
-		const int End = (int)std::min<int64_t>(MapSize, (int64_t)Start + Budget);
-		for(; m_MapProgressVisualTile < End; ++m_MapProgressVisualTile)
-		{
-			if(pVisualTiles[m_MapProgressVisualTile].m_Index == TILE_AIR)
-				continue;
-			auto Tile = m_MapProgressMap.Tile(m_MapProgressVisualTile);
-			Tile.m_Water = true;
-			m_MapProgressMap.SetTile(m_MapProgressVisualTile, Tile);
-		}
-		Budget -= End - Start;
-		if(m_MapProgressVisualTile < MapSize)
-			return;
-		m_MapProgressVisualTile = 0;
-		++m_MapProgressVisualLayer;
-		if(Budget <= 0)
-			return;
-	}
-	m_MapProgressVisualLayersComplete = true;
+	Budget -= End - Start;
+	m_MapProgressVisualLayersComplete = m_MapProgressVisualTile == MapSize;
 }
 void CTClient::UpdateMapProgress(bool NewSnapshot)
 {
@@ -2375,26 +2319,10 @@ void CTClient::UpdateMapProgress(bool NewSnapshot)
 			str_copy(m_aMapProgressMapName, pSafeMapName, sizeof(m_aMapProgressMapName));
 			m_MapProgressVisualLayersComplete = false;
 		}
-		if(!m_MapProgressWaterImagesPrepared)
+		if(m_pMapProgressVisualMap != pMap || m_MapProgressVisualMapCrc != CurrentMapCrc || !m_MapProgressVisualWater.Ready())
 		{
-			int ImageStart = 0;
-			int ImageCount = 0;
-			pMap->GetType(MAPITEMTYPE_IMAGE, &ImageStart, &ImageCount);
-			const int NumItems = pMap->NumItems();
-			if(ImageCount < 0 || ImageCount > TClientMapProgress::MAP_PROGRESS_MAX_VISUAL_IMAGES ||
-				ImageStart < 0 || ImageStart > NumItems || ImageCount > NumItems - ImageStart ||
-				!TClientMapProgress::IsMapProgressVisualMetadataWithinBudget(pMap->NumData(), ImageCount,
-					pLayers->NumGroups(), pLayers->NumLayers()))
-			{
-				FailMapProgressForMap(pMap, pCollision, CurrentMapCrc);
-				return;
-			}
-				m_vMapProgressWaterImages.assign((size_t)ImageCount, 0);
-			m_MapProgressWaterImageStart = ImageStart;
-			m_MapProgressWaterImageCount = ImageCount;
-			m_MapProgressWaterImageScanCursor = 0;
-			m_MapProgressWaterImagesPrepared = true;
-			m_MapProgressWaterImagesLoaded = ImageCount == 0;
+			FailMapProgressForMap(pMap, pCollision, CurrentMapCrc);
+			return;
 		}
 		const auto ReadTile = [&](int Index) {
 			const int GameTile = pCollision->GetTileIndex(Index);
@@ -2426,39 +2354,13 @@ void CTClient::UpdateMapProgress(bool NewSnapshot)
 				m_MapProgressMap.SetTile(m_MapProgressBaseScanCursor, ReadTile(m_MapProgressBaseScanCursor));
 				ScanBudget -= End - Start;
 		}
-			if(ScanBudget > 0 && !m_MapProgressWaterImagesLoaded)
-			{
-				const int ImageBudget = std::min(ScanBudget, TClientMapProgress::MAP_PROGRESS_IMAGE_SCAN_BUDGET);
-				int ImageScanned = 0;
-				for(; ImageScanned < ImageBudget && m_MapProgressWaterImageScanCursor < m_MapProgressWaterImageCount; ++ImageScanned)
-				{
-					const auto *pImage = static_cast<const CMapItemImage_v2 *>(pMap->GetItem(m_MapProgressWaterImageStart + m_MapProgressWaterImageScanCursor));
-					if(!pImage || pImage->m_ImageName < 0 || pImage->m_ImageName >= pMap->NumData())
-		{
-						FailMapProgressForMap(pMap, pCollision, CurrentMapCrc);
-						return;
-					}
-					// Image-name data can also be shared with the renderer; this scan only borrows it.
-					const char *pImageName = pMap->GetDataString(pImage->m_ImageName);
-					if(!pImageName)
-					{
-						FailMapProgressForMap(pMap, pCollision, CurrentMapCrc);
-						return;
-					}
-					m_vMapProgressWaterImages[(size_t)m_MapProgressWaterImageScanCursor] = IsMapProgressWaterImage(pImageName);
-					++m_MapProgressWaterImageScanCursor;
-				}
-				ScanBudget -= ImageScanned;
-				if(m_MapProgressWaterImageScanCursor >= m_MapProgressWaterImageCount)
-					m_MapProgressWaterImagesLoaded = true;
-			}
-			if(m_MapProgressBaseScanCursor == MapSize && m_MapProgressWaterImagesLoaded && !m_MapProgressVisualLayersComplete && ScanBudget > 0)
+			if(m_MapProgressBaseScanCursor == MapSize && !m_MapProgressVisualLayersComplete && ScanBudget > 0)
 			{
 				ScanMapProgressVisualLayers(ScanBudget);
 			if(m_MapProgressFailedForMap)
 				return;
 		}
-			if(m_MapProgressBaseScanCursor == MapSize && m_MapProgressWaterImagesLoaded && m_MapProgressVisualLayersComplete && !m_MapProgressMap.Finalized() && ScanBudget > 0)
+			if(m_MapProgressBaseScanCursor == MapSize && m_MapProgressVisualLayersComplete && !m_MapProgressMap.Finalized() && ScanBudget > 0)
 				m_MapProgressMap.FinalizeStep(ScanBudget);
 		}
 		{

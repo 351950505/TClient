@@ -428,6 +428,141 @@ TEST(TClientMapProgress, ResourceBudgetKeepsTrackedMapsBoundedAndLargeMapsUnknow
 	EXPECT_FALSE(RejectedMap.Ready());
 }
 
+namespace
+{
+	class CProgressVisualMap
+	{
+	public:
+		std::array<CMapItemImage_v2, 2> m_aImages{};
+		std::array<CTile, 4> m_aTiles{};
+		int m_NameReads = 0;
+		int m_TileReads = 0;
+		bool m_FailTiles = false;
+
+		CProgressVisualMap()
+		{
+			m_aImages[0].m_ImageName = 0;
+			m_aImages[1].m_ImageName = 1;
+			m_aTiles[1].m_Index = 1;
+		}
+		int NumData() const { return 3; }
+		int NumItems() const { return 2; }
+		void GetType(int, int *pStart, int *pCount) { *pStart = 0; *pCount = 2; }
+		void *GetItem(int Index) { return &m_aImages.at(Index); }
+		const char *GetDataString(int Index)
+		{
+			++m_NameReads;
+			return Index == 0 ? "black-WATER" : "sun_water";
+		}
+		int GetDataSize(int) const { return sizeof(m_aTiles); }
+		void *GetData(int)
+		{
+			++m_TileReads;
+			return m_FailTiles ? nullptr : m_aTiles.data();
+		}
+	};
+
+	class CProgressVisualLayers
+	{
+	public:
+		CMapItemGroup m_Group{};
+		std::array<CMapItemLayerTilemap, 4> m_aLayers{};
+		CProgressVisualLayers()
+		{
+			m_Group.m_NumLayers = m_aLayers.size();
+			for(auto &Layer : m_aLayers)
+			{
+				Layer.m_Layer.m_Type = LAYERTYPE_TILES;
+				Layer.m_Width = 4;
+				Layer.m_Height = 1;
+				Layer.m_Data = 2;
+			}
+			m_aLayers[1].m_Flags = TILESLAYERFLAG_GAME;
+			m_aLayers[2].m_Width = 3;
+			m_aLayers[3].m_Image = 1;
+		}
+		int NumGroups() const { return 1; }
+		int NumLayers() const { return m_aLayers.size(); }
+		const CMapItemGroup *GetGroup(int) const { return &m_Group; }
+		const CMapItemLayer *GetLayer(int Index) const { return &m_aLayers.at(Index).m_Layer; }
+	};
+}
+
+TEST(TClientMapProgress, VisualWaterIsOwnedAfterMapLoadWithoutRuntimeDataReads)
+{
+	CProgressVisualMap Map;
+	CProgressVisualLayers Layers;
+	TClientMapProgress::CVisualWater Water;
+	ASSERT_TRUE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_EQ(Map.m_NameReads, 2);
+	EXPECT_EQ(Map.m_TileReads, 1);
+	Map.m_aTiles.fill({}); // 模拟地图数据卸载或重用，缓存不能借用旧指针。
+	Map.m_FailTiles = true;
+	EXPECT_FALSE(Water.At(0));
+	EXPECT_TRUE(Water.At(1));
+	EXPECT_FALSE(Water.At(3));
+	EXPECT_FALSE(Water.At(-1));
+	EXPECT_FALSE(Water.At(4));
+	EXPECT_EQ(Map.m_TileReads, 1);
+	EXPECT_EQ(Map.m_NameReads, 2);
+}
+
+TEST(TClientMapProgress, VisualWaterFailureAndNextMapNeverReusePreviousMask)
+{
+	CProgressVisualMap Map;
+	CProgressVisualLayers Layers;
+	TClientMapProgress::CVisualWater Water;
+	ASSERT_TRUE(Water.Load(Map, Layers, 4, 1));
+	ASSERT_TRUE(Water.At(1));
+	Map.m_FailTiles = true;
+	EXPECT_FALSE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_FALSE(Water.Ready());
+	EXPECT_FALSE(Water.At(1));
+	const int FailedReads = Map.m_TileReads;
+	for(int Frame = 0; Frame < 16; ++Frame)
+		EXPECT_FALSE(Water.At(1));
+	EXPECT_EQ(Map.m_TileReads, FailedReads);
+	Map.m_FailTiles = false;
+	Map.m_aTiles.fill({});
+	Map.m_aTiles[3].m_Index = 1;
+	ASSERT_TRUE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_FALSE(Water.At(1));
+	EXPECT_TRUE(Water.At(3));
+}
+
+TEST(TClientMapProgress, VisualWaterRejectsInvalidDataBeforeReadingTiles)
+{
+	CProgressVisualMap Map;
+	CProgressVisualLayers Layers;
+	TClientMapProgress::CVisualWater Water;
+	Layers.m_aLayers[0].m_Data = 3;
+	EXPECT_FALSE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_EQ(Map.m_TileReads, 0);
+	EXPECT_FALSE(Water.Ready());
+	EXPECT_FALSE(Water.Load(Map, Layers, 513, 512));
+	EXPECT_EQ(Map.m_TileReads, 0);
+	Layers.m_aLayers[0].m_Data = 2;
+	Layers.m_Group.m_NumLayers = std::numeric_limits<int>::max();
+	EXPECT_FALSE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_EQ(Map.m_TileReads, 0);
+}
+
+TEST(TClientMapProgress, VisualWaterIgnoresNonWaterAndDeduplicatesSharedData)
+{
+	CProgressVisualMap Map;
+	CProgressVisualLayers Layers;
+	TClientMapProgress::CVisualWater Water;
+	Layers.m_aLayers[0].m_Image = 1;
+	ASSERT_TRUE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_EQ(Map.m_TileReads, 0);
+	EXPECT_FALSE(Water.At(1));
+	Layers.m_aLayers[0].m_Image = 0;
+	Layers.m_aLayers[3].m_Image = 0;
+	ASSERT_TRUE(Water.Load(Map, Layers, 4, 1));
+	EXPECT_EQ(Map.m_TileReads, 1);
+	EXPECT_TRUE(Water.At(1));
+}
+
 TEST(TClientMapProgress, VisualMetadataBudgetRejectsExtremeItemCounts)
 {
 	using namespace TClientMapProgress;

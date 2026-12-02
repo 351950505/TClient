@@ -26,6 +26,8 @@
 #ifndef GAME_CLIENT_COMPONENTS_TCLIENT_MAP_PROGRESS_H
 #define GAME_CLIENT_COMPONENTS_TCLIENT_MAP_PROGRESS_H
 
+#include <base/str.h>
+
 #include <engine/shared/protocol.h>
 
 #include <game/collision.h>
@@ -36,6 +38,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <new>
 #include <optional>
 #include <queue>
 #include <tuple>
@@ -171,6 +174,95 @@ namespace TClientMapProgress
 		       NumGroups >= 0 && NumGroups <= MAP_PROGRESS_MAX_VISUAL_GROUPS &&
 		       NumLayers >= 0 && NumLayers <= MAP_PROGRESS_MAX_VISUAL_LAYERS;
 	}
+
+	class CVisualWater
+	{
+		std::vector<uint8_t> m_vWater;
+		bool m_Ready = false;
+
+	public:
+		bool Ready() const { return m_Ready; }
+		bool At(int Index) const { return Index >= 0 && (size_t)Index < m_vWater.size() && m_vWater[Index] != 0; }
+
+		// 只在地图加载阶段读取惰性数据；在线查询仅访问自有标记，不借用地图指针。
+		template<typename TMap, typename TLayers>
+		bool Load(TMap &Map, const TLayers &Layers, int Width, int Height)
+		{
+			m_Ready = false;
+			m_vWater.clear();
+			if(!IsMapSizeWithinProgressBudget(Width, Height) ||
+				!IsMapProgressVisualMetadataWithinBudget(Map.NumData(), 0, Layers.NumGroups(), Layers.NumLayers()))
+				return false;
+			int ImageStart = 0;
+			int ImageCount = 0;
+			Map.GetType(MAPITEMTYPE_IMAGE, &ImageStart, &ImageCount);
+			if(ImageStart < 0 || ImageStart > Map.NumItems() || ImageCount > Map.NumItems() - ImageStart ||
+				!IsMapProgressVisualMetadataWithinBudget(Map.NumData(), ImageCount, Layers.NumGroups(), Layers.NumLayers()))
+				return false;
+			try
+			{
+				std::vector<uint8_t> vImages((size_t)ImageCount, 0);
+				for(int Index = 0; Index < ImageCount; ++Index)
+				{
+					const auto *pImage = static_cast<const CMapItemImage_v2 *>(Map.GetItem(ImageStart + Index));
+					if(!pImage || pImage->m_ImageName < 0 || pImage->m_ImageName >= Map.NumData())
+						return false;
+					const char *pName = Map.GetDataString(pImage->m_ImageName);
+					if(!pName)
+						return false;
+					vImages[Index] = !str_find_nocase(pName, "sun") && str_find_nocase(pName, "water");
+				}
+				const int Size = Width * Height;
+				const int64_t RequiredBytes = (int64_t)Size * sizeof(CTile);
+				std::vector<uint8_t> vWater((size_t)Size, 0);
+				std::vector<uint8_t> vVisited((size_t)Map.NumData(), 0);
+				size_t DecodedBytes = 0;
+				for(int GroupIndex = 0; GroupIndex < Layers.NumGroups(); ++GroupIndex)
+				{
+					const CMapItemGroup *pGroup = Layers.GetGroup(GroupIndex);
+					if(!pGroup)
+						continue;
+					if(pGroup->m_StartLayer < 0 || pGroup->m_StartLayer > Layers.NumLayers() ||
+						pGroup->m_NumLayers < 0 || pGroup->m_NumLayers > Layers.NumLayers() - pGroup->m_StartLayer)
+						return false;
+					for(int LayerIndex = 0; LayerIndex < pGroup->m_NumLayers; ++LayerIndex)
+					{
+						const int64_t Index = (int64_t)pGroup->m_StartLayer + LayerIndex;
+						if(Index < 0 || Index >= Layers.NumLayers())
+							continue;
+						const CMapItemLayer *pLayer = Layers.GetLayer((int)Index);
+						if(!pLayer || pLayer->m_Type != LAYERTYPE_TILES)
+							continue;
+						const auto *pTiles = reinterpret_cast<const CMapItemLayerTilemap *>(pLayer);
+						if(pTiles->m_Flags != 0 || pTiles->m_Width != Width || pTiles->m_Height != Height ||
+							pTiles->m_Image < 0 || pTiles->m_Image >= ImageCount || !vImages[pTiles->m_Image])
+							continue;
+						if(pTiles->m_Data < 0 || pTiles->m_Data >= Map.NumData())
+							return false;
+						if(vVisited[pTiles->m_Data])
+							continue;
+						const int DataSize = Map.GetDataSize(pTiles->m_Data);
+						if(DataSize < RequiredBytes || (size_t)DataSize > MAP_PROGRESS_MAX_ADDITIONAL_BYTES - DecodedBytes)
+							return false;
+						DecodedBytes += DataSize;
+						const auto *pData = static_cast<const CTile *>(Map.GetData(pTiles->m_Data));
+						if(!pData)
+							return false;
+						vVisited[pTiles->m_Data] = 1;
+						for(int Tile = 0; Tile < Size; ++Tile)
+							vWater[Tile] |= pData[Tile].m_Index != TILE_AIR;
+					}
+				}
+				m_vWater = std::move(vWater);
+				m_Ready = true;
+				return true;
+			}
+			catch(const std::bad_alloc &)
+			{
+				return false;
+			}
+		}
+	};
 
 	inline STile MakeTile(int Game, int Front = TILE_AIR, int TeleType = 0, int TeleNumber = 0, int Restrictions = 0)
 	{

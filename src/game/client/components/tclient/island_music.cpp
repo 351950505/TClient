@@ -2122,7 +2122,7 @@ public:
 		bool m_DetailQueued = false;
 		// QQ 音乐第三源（NetEase NOTFOUND 后、lrclib 兜底前尝试）
 		bool m_TriedQQ = false; // QQ search/lyric completed, successfully or not
-		bool m_TriedKugou = false; // 酷狗 search/candidate/lyric completed
+		bool m_TriedKugou = false; // 酷狗歌词候选/下载流程已结束
 		bool m_TriedLrclib = false;
 		int m_LrclibAttempts = 0;
 		int64_t m_LrclibRetryAt = 0;
@@ -2130,7 +2130,6 @@ public:
 		// QQ 搜索命中的专辑 mid（与歌词同一评分门槛选中），网易云搜不到的
 		// 云盘歌用它拼 y.gtimg.cn 封面 URL 兜底
 		std::string m_QQAlbumMid;
-		std::string m_KugouHash;
 		std::string m_KugouLyricId;
 		std::string m_KugouAccessKey;
 		// 请求发起时的简繁设置快照（解析在 worker 线程，不读 g_Config）
@@ -2163,7 +2162,7 @@ public:
 	bool m_QQInSearch = false;
 	bool m_QQInLyric = false;
 	std::string m_KugouInFlight;
-	int m_KugouInStage = 0; // 0=search, 1=candidate, 2=lyric download
+	int m_KugouInStage = 0; // 0=空闲，1=歌词候选，2=歌词下载
 
 	void AbortNetease()
 	{
@@ -2208,7 +2207,6 @@ public:
 			if(It != m_NeteaseData.end())
 			{
 				It->second.m_TriedKugou = false;
-				It->second.m_KugouHash.clear();
 				It->second.m_KugouLyricId.clear();
 				It->second.m_KugouAccessKey.clear();
 			}
@@ -2421,15 +2419,17 @@ public:
 					const bool WantKugou = (Pass == 0) == KugouFirst;
 					if(WantKugou)
 					{
-						if(!Meta.m_TriedKugou && !m_pKugouRequest)
+						if(!Meta.m_TriedKugou)
 						{
-							StartKugou(Key, Meta);
-							Started = true;
+							if(!m_pKugouRequest)
+								StartKugou(Key, Meta);
+							Started = true; // 本平台请求或解析尚未完成，先等它返回。
 						}
 					}
-					else if(!Meta.m_TriedQQ && !m_pQQRequest)
+					else if(!Meta.m_TriedQQ)
 					{
-						StartQQ(Key, Meta);
+						if(!m_pQQRequest)
+							StartQQ(Key, Meta);
 						Started = true;
 					}
 				}
@@ -3051,29 +3051,22 @@ public:
 	void StartKugou(const std::string &Key, SNeteaseMeta &Meta)
 	{
 		char aUrl[2048];
-		int Stage = 2;
-		if(Meta.m_KugouHash.empty())
-			Stage = 0;
-		else if(Meta.m_KugouLyricId.empty())
-			Stage = 1;
-
-		if(Stage == 0)
+		const int Stage = Meta.m_KugouLyricId.empty() || Meta.m_KugouAccessKey.empty() ? 1 : 2;
+		if(Stage == 1)
 		{
-			char aEscT[512], aEscA[512];
-			EscapeUrl(aEscT, Meta.m_Title.c_str());
-			EscapeUrl(aEscA, Meta.m_Artist.c_str());
-			str_format(aUrl, sizeof(aUrl), "http://mobilecdn.kugou.com/api/v3/search/song?format=json&keyword=%s%%20%s&page=1&pagesize=15", aEscT, aEscA);
-		}
-		else if(Stage == 1)
-		{
-			char aEscT[512];
-			EscapeUrl(aEscT, Meta.m_Title.c_str());
-			const int DurationSec = Meta.m_DurationMs > 0 ? (int)(Meta.m_DurationMs / 1000) : 0;
-			str_format(aUrl, sizeof(aUrl), "http://krcs.kugou.com/search?ver=1&man=yes&client=mobi&keyword=%s&duration=%d&hash=%s", aEscT, DurationSec, Meta.m_KugouHash.c_str());
+			// 直接查询 HTTPS 歌词源，避免依赖仅 HTTP 的歌曲搜索；曲长单位为毫秒。
+			const std::string Query = Meta.m_Artist.empty() ? Meta.m_Title : Meta.m_Artist + " - " + Meta.m_Title;
+			char aEscapedQuery[1536];
+			EscapeUrl(aEscapedQuery, Query.c_str());
+			str_format(aUrl, sizeof(aUrl), "https://lyrics.kugou.com/search?ver=1&man=yes&client=mobi&keyword=%s&duration=%lld",
+				aEscapedQuery, (long long)std::max<int64_t>(0, Meta.m_DurationMs));
 		}
 		else
 		{
-			str_format(aUrl, sizeof(aUrl), "http://lyrics.kugou.com/download?ver=1&client=pc&id=%s&accesskey=%s&fmt=lrc&charset=utf8", Meta.m_KugouLyricId.c_str(), Meta.m_KugouAccessKey.c_str());
+			char aEscapedId[512], aEscapedKey[512];
+			EscapeUrl(aEscapedId, Meta.m_KugouLyricId.c_str());
+			EscapeUrl(aEscapedKey, Meta.m_KugouAccessKey.c_str());
+			str_format(aUrl, sizeof(aUrl), "https://lyrics.kugou.com/download?ver=1&client=pc&id=%s&accesskey=%s&fmt=lrc&charset=utf8", aEscapedId, aEscapedKey);
 		}
 
 		m_pKugouRequest = HttpGet(aUrl);
@@ -3102,57 +3095,46 @@ public:
 			return;
 		}
 
-		if(Stage == 0)
+		const json_value *pStatus = json_object_get(pRoot, "status");
+		if(pStatus->type != json_integer || pStatus->u.integer != 200)
 		{
-			const json_value *pData = json_object_get(pRoot, "data");
-			const json_value *pInfo = pData ? json_object_get(pData, "info") : nullptr;
+			json_value_free(pRoot);
+			return;
+		}
+
+		if(Stage == 1)
+		{
+			const json_value *pCands = json_object_get(pRoot, "candidates");
 			const json_value *pBest = nullptr;
 			int BestScore = -1000000;
-			if(pInfo != nullptr && pInfo->type == json_array)
+			if(pCands->type == json_array)
 			{
-				for(unsigned i = 0; i < pInfo->u.array.length; ++i)
+				for(unsigned i = 0; i < pCands->u.array.length; ++i)
 				{
-					const json_value *pItem = pInfo->u.array.values[i];
-					if(pItem == nullptr || pItem->type != json_object) continue;
-					const json_value *pHash = json_object_get(pItem, "hash");
-					if(pHash == nullptr || pHash->type != json_string || pHash->u.string.length == 0) continue;
-					const json_value *pName = json_object_get(pItem, "songname");
-					const json_value *pSinger = json_object_get(pItem, "singername");
-					const json_value *pAlbum = json_object_get(pItem, "album_name");
-					const json_value *pDuration = json_object_get(pItem, "duration");
-					const char *pNameText = (pName != nullptr && pName->type == json_string) ? pName->u.string.ptr : "";
-					const char *pSingerText = (pSinger != nullptr && pSinger->type == json_string) ? pSinger->u.string.ptr : "";
-					const char *pAlbumText = (pAlbum != nullptr && pAlbum->type == json_string) ? pAlbum->u.string.ptr : "";
-					const int64_t CandDurMs = (pDuration != nullptr && pDuration->type == json_integer) ? pDuration->u.integer * 1000 : 0;
+					const json_value *pCand = pCands->u.array.values[i];
+					if(pCand->type != json_object) continue;
+					const json_value *pId = json_object_get(pCand, "id");
+					const json_value *pKey = json_object_get(pCand, "accesskey");
+					const bool ValidId = (pId->type == json_integer && pId->u.integer > 0) ||
+						(pId->type == json_string && pId->u.string.length > 0 && pId->u.string.length < 128);
+					if(!ValidId || pKey->type != json_string || pKey->u.string.length == 0 || pKey->u.string.length >= 128) continue;
+					const json_value *pName = json_object_get(pCand, "song");
+					const json_value *pSinger = json_object_get(pCand, "singer");
+					const json_value *pDuration = json_object_get(pCand, "duration");
+					if(pName->type != json_string || pName->u.string.length == 0 || pSinger->type != json_string || pSinger->u.string.length == 0) continue;
+					const int64_t CandDurMs = pDuration->type == json_integer ? pDuration->u.integer : 0;
+					// 候选可能是几十秒片段；已知曲长时不把缺失或明显不符的候选当整首歌词。
+					if(Meta.m_DurationMs > 0 && (CandDurMs <= 0 || std::llabs(CandDurMs - Meta.m_DurationMs) > 6000)) continue;
 					const int Score = TcScoreSongMatch(Meta.m_Title, Meta.m_Artist, Meta.m_Album, Meta.m_DurationMs,
-						pNameText, pSingerText, pAlbumText, CandDurMs);
-					if(Score > BestScore) { BestScore = Score; pBest = pItem; }
+						pName->u.string.ptr, pSinger->u.string.ptr, "", CandDurMs);
+					if(Score > BestScore) { BestScore = Score; pBest = pCand; }
 				}
 			}
 			if(pBest != nullptr && BestScore >= TC_MATCH_ACCEPT_SCORE)
 			{
-				const json_value *pHash = json_object_get(pBest, "hash");
-				Meta.m_KugouHash = pHash->u.string.ptr;
-			}
-		}
-		else if(Stage == 1)
-		{
-			const json_value *pCands = json_object_get(pRoot, "candidates");
-			if(pCands != nullptr && pCands->type == json_array && pCands->u.array.length > 0)
-			{
-				const json_value *pCand = pCands->u.array.values[0];
-				const json_value *pId = pCand ? json_object_get(pCand, "id") : nullptr;
-				const json_value *pKey = pCand ? json_object_get(pCand, "accesskey") : nullptr;
-				if(pId != nullptr && pId->type == json_integer)
-				{
-					char aId[32];
-					str_format(aId, sizeof(aId), "%lld", (long long)pId->u.integer);
-					Meta.m_KugouLyricId = aId;
-				}
-				else if(pId != nullptr && pId->type == json_string)
-					Meta.m_KugouLyricId = pId->u.string.ptr;
-				if(pKey != nullptr && pKey->type == json_string)
-					Meta.m_KugouAccessKey = pKey->u.string.ptr;
+				const json_value *pId = json_object_get(pBest, "id");
+				Meta.m_KugouLyricId = pId->type == json_integer ? std::to_string(pId->u.integer) : pId->u.string.ptr;
+				Meta.m_KugouAccessKey = json_object_get(pBest, "accesskey")->u.string.ptr;
 			}
 		}
 		else if(Stage == 2)
@@ -3216,8 +3198,6 @@ public:
 			return;
 		SNeteaseMeta &Meta = It->second;
 		SNeteaseMeta &Parsed = pFinished->m_Result.m_Meta;
-		if(!Parsed.m_KugouHash.empty())
-			Meta.m_KugouHash = std::move(Parsed.m_KugouHash);
 		if(!Parsed.m_KugouLyricId.empty())
 		{
 			Meta.m_KugouLyricId = std::move(Parsed.m_KugouLyricId);
@@ -3233,12 +3213,7 @@ public:
 		}
 
 		// 成功拿到下一阶段的参数就继续，否则这一源到此为止。
-		if(Stage == 0 && !Meta.m_KugouHash.empty() && Key == m_ActiveKey && m_pHttp != nullptr)
-		{
-			StartKugou(Key, Meta);
-			return;
-		}
-		if(Stage == 1 && !Meta.m_KugouLyricId.empty() && Key == m_ActiveKey && m_pHttp != nullptr)
+		if(Stage == 1 && !Meta.m_KugouLyricId.empty() && !Meta.m_KugouAccessKey.empty() && Key == m_ActiveKey && m_pHttp != nullptr)
 		{
 			StartKugou(Key, Meta);
 			return;

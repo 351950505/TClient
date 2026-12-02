@@ -55,6 +55,16 @@ assert(mapProgressSimplifiedChinese.includes('\nFollow the interface accent colo
 
 const mapProgress = read('src/game/client/components/tclient/map_progress.h');
 const client = read('src/game/client/components/tclient/tclient.cpp');
+const mapLoad = functionBody(client, 'void CTClient::OnMapLoad()');
+assert.doesNotMatch(mapLoad, /g_Config\.m_TcMapProgress/, 'Loading must also cover enabling progress after entering the map');
+assert(mapLoad.includes('m_MapProgressVisualWater.Load(*pMap, *pLayers,') && mapLoad.includes('m_pMapProgressVisualMap = pMap;'),
+  'Map-load must prepare the owned water mask and bind it to the current map');
+assert.doesNotMatch(mapLoad, /std::thread|AddJob/, 'Lazy IMap reads must stay on the map-loading thread');
+const gameClient = read('src/game/client/gameclient.cpp');
+const onConnected = functionBody(gameClient, 'void CGameClient::OnConnected()');
+assert(onConnected.indexOf('m_Layers.Init(Map()') < onConnected.indexOf('pComponent->OnMapLoad()') &&
+  onConnected.indexOf('m_Collision.Init(Layers())') < onConnected.indexOf('pComponent->OnMapLoad()'),
+  'Map data must be available before component map-load prewarming');
 const onUpdate = functionBody(client, 'void CTClient::OnUpdate()');
 assert(onUpdate.includes('UpdateMapProgress(false)'), 'Incremental map/distance-field work must advance on regular updates');
 assert(!onUpdate.includes('ResetMapProgress()'), 'Do not discard an enabled map scan every frame');
@@ -66,7 +76,8 @@ assert.doesNotMatch(update, /NUT_race9|m_PredictDDRace/, 'No non-Gores exception
 assert(update.includes('TClientMapProgress::MAP_PROGRESS_SCAN_BUDGET') && update.includes('TClientMapProgress::MAP_PROGRESS_DIJKSTRA_BUDGET'), 'Map scan and route solving must have bounded budgets');
 assert.match(update, /if\(!NewSnapshot\)[\s\S]*?int ScanBudget = TClientMapProgress::MAP_PROGRESS_SCAN_BUDGET[\s\S]*?ScanBudget -= End - Start/, 'the full scan budget must be spent only from the regular update path');
 assert.match(update, /if\(NewSnapshot\)[\s\S]*?m_aMapProgressPlayers\[Slot\]\.Observe[\s\S]*?return;[\s\S]*?if\(!m_MapProgressMap\.Ready\(\)\)/, 'snapshot callbacks must update observations and return before distance-field advancement');
-assert.match(update, /ImageScanned < ImageBudget[\s\S]*?m_MapProgressWaterImageScanCursor/, 'water image-name metadata must be loaded incrementally');
+assert.doesNotMatch(update, /GetData\(|GetDataString\(/, 'Runtime updates must never cold-load visual map data');
+assert(update.includes('!m_MapProgressVisualWater.Ready()') && update.includes('m_MapProgressVisualMapCrc != CurrentMapCrc'), 'Unprepared or failed map-load data must fail closed without online retries');
 assert.match(update, /ShareMapProgressBudget\(DijkstraBudget, ActiveSlots\)/, 'all active player routes must share one per-frame search budget');
 assert(update.includes('m_MapProgressMapCrc != CurrentMapCrc') && update.includes('m_pMapProgressCollision != pCollision'), 'Map/geometry identity changes must invalidate stale routes');
 assert(update.includes('m_MapProgressFailedForMap') && update.includes('m_MapProgressFailedMapCrc == CurrentMapCrc'), 'A failed map identity must stay disabled without retrying allocations each frame');
@@ -76,7 +87,8 @@ assert.doesNotMatch(update, /UnloadData\(/, 'Map-progress scans borrow datafile 
 const failMap = functionBody(client, 'void CTClient::FailMapProgressForMap(');
 assert(failMap.includes('ResetMapProgress()') && failMap.includes('m_MapProgressFailedForMap = true'), 'Fail-closed must clear partial route state then latch map identity');
 const visualScan = functionBody(client, 'void CTClient::ScanMapProgressVisualLayers(');
-assert(visualScan.includes('pMap->GetDataSize(pTilemap->m_Data) < RequiredBytes') && visualScan.includes('if(!pVisualTiles)'), 'Malformed or unavailable borrowed visual tile data must fail closed');
+assert(visualScan.includes('m_MapProgressVisualWater.At(m_MapProgressVisualTile)') && visualScan.includes('Budget -= End - Start'), 'Runtime visual scanning must use owned data within the shared tile budget');
+assert.doesNotMatch(visualScan, /GetData\(|GetDataString\(|GetLayer\(/, 'Runtime visual scanning must not revisit map-owned lazy data');
 assert.match(update, /ScanMapProgressVisualLayers\(ScanBudget\)[\s\S]*?if\(m_MapProgressFailedForMap\)[\s\S]*?return;/, 'The shared frame budget must stop after a visual scan latches failure');
 assert(/if\(!pCurrentMap \|\| !pCurrentMap->IsLoaded\(\)\)[\s\S]*?ResetMapProgress\(\);[\s\S]*?return;[\s\S]*?pCurrentMap->BaseName\(\)/.test(update), 'Never query the map name while its datafile is closed');
 const reset = functionBody(client, 'void CTClient::ResetMapProgress()');

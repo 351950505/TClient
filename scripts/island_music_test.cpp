@@ -183,8 +183,25 @@ static void str_format(char *pBuffer, size_t Size, const char *pFormat, ...)
 template<size_t Size>
 static void EscapeUrl(char (&aBuffer)[Size], const char *pText)
 {
-	// Fixtures use URL-safe metadata; URL encoding is outside this regression.
-	snprintf(aBuffer, Size, "%s", pText);
+	// Model the RFC 3986 transport boundary so production must actually call it
+	// for keyword/id/accesskey; returning the input hid missing escaping.
+	static constexpr char HEX[] = "0123456789ABCDEF";
+	size_t Length = 0;
+	for(const unsigned char *p = reinterpret_cast<const unsigned char *>(pText); *p; ++p)
+	{
+		const bool Unreserved = (*p >= 'A' && *p <= 'Z') || (*p >= 'a' && *p <= 'z') ||
+			(*p >= '0' && *p <= '9') || *p == '-' || *p == '_' || *p == '.' || *p == '~';
+		Check(Length + (Unreserved ? 1u : 3u) < Size, "escaped fixture exceeds URL buffer");
+		if(Unreserved)
+			aBuffer[Length++] = *p;
+		else
+		{
+			aBuffer[Length++] = '%';
+			aBuffer[Length++] = HEX[*p >> 4];
+			aBuffer[Length++] = HEX[*p & 15];
+		}
+	}
+	aBuffer[Length] = '\0';
 }
 
 enum class EHttpState { ERROR = -1, QUEUED, RUNNING, DONE, ABORTED };
@@ -269,12 +286,19 @@ public:
 };
 
 // 字形布局替身只记录测量次数；缓存与字体选择逻辑逐字抽取自生产文件。
+enum class EFontPreset
+{
+	DEFAULT_FONT,
+	ICON_FONT,
+};
+
 class ITextRender
 {
 public:
 	int m_Calls = 0;
 	float m_Width = 10.0f;
 	std::vector<std::string> m_vFaces{"Default"};
+	void SetFontPreset(EFontPreset) {}
 	float TextWidth(float, const char *) { ++m_Calls; return m_Width; }
 	std::vector<std::string> *GetCustomFaces() { return &m_vFaces; }
 };
@@ -348,6 +372,29 @@ static constexpr const char *NET_LYRIC = "/api/song/lyric";
 static constexpr const char *QQ_SEARCH = "/soso/";
 static constexpr const char *QQ_LYRIC = "/lyric/fcgi-bin/";
 static constexpr const char *LRCLIB = "lrclib.net";
+static constexpr const char *KUGOU_SEARCH = "https://lyrics.kugou.com/search?";
+static constexpr const char *KUGOU_LYRIC = "https://lyrics.kugou.com/download?";
+// Minimal success envelopes from the lyrics API, not the obsolete mobilecdn
+// song-search shape. IDs/keys are fabricated; both lyric lines are original.
+static constexpr const char *KUGOU_CANDIDATE = R"({"id":"42","accesskey":"test-key","song":"TrackA","singer":"Artist","duration":293960})";
+// [00:01.00]Kugou test line\n[00:03.00]Test next line
+static constexpr const char *KUGOU_LINES = R"({"status":200,"info":"OK","content":"WzAwOjAxLjAwXUt1Z291IHRlc3QgbGluZQpbMDA6MDMuMDBdVGVzdCBuZXh0IGxpbmU="})";
+
+static std::string KugouCandidates(const std::string &Candidates = KUGOU_CANDIDATE)
+{
+	return "{\"status\":200,\"info\":\"OK\",\"candidates\":[" + Candidates + "]}";
+}
+
+static CMusic::STrack KugouTrack(const char *pTitle = "TrackA")
+{
+	CMusic::STrack Result;
+	Result.m_Valid = true;
+	Result.m_Title = pTitle;
+	Result.m_Artist = "Artist";
+	Result.m_ServiceId = "Kugou.exe";
+	Result.m_DurationMs = 293960;
+	return Result;
+}
 static constexpr const char *NET_FOUND = R"({"result":{"songs":[{"id":7,"name":"TrackA","duration":120000,"artists":[{"name":"Artist"}],"album":{"picUrl":"skip-cover"}}]}})";
 static constexpr const char *NET_FOUND_DETAIL = R"({"result":{"songs":[{"id":7,"name":"TrackA","duration":120000,"artists":[{"name":"Artist"}]}]}})";
 static constexpr const char *NET_FOUND_COVER = R"({"result":{"songs":[{"id":7,"name":"TrackA","duration":120000,"artists":[{"name":"Artist"}],"album":{"picUrl":"https://cover.invalid/a.png"}}]}})";
@@ -517,20 +564,106 @@ static void CheckReady(CFixture &Fixture, const char *pText)
 	Check(!Music.m_vLines.empty() && Music.m_vLines[0].m_Text == pText, "wrong lyrics published");
 }
 
-static void TestQQMusicStartsOwnProvider()
+static void PrepareKugou(CFixture &Fixture, const CMusic::STrack &Playing = KugouTrack())
+{
+	Fixture.m_Track = Playing;
+	Render(Fixture);
+	const auto pRequest = Fixture.Music().m_pKugouRequest;
+	Check(static_cast<bool>(pRequest), "Kugou source did not start its own search");
+	// Check BEFORE Complete: never give the old HTTP/mobilecdn request a fake
+	// 200 and accidentally claim the default transport contract is working.
+	Check(pRequest->m_Url.rfind(KUGOU_SEARCH, 0) == 0, "Kugou must start directly at HTTPS lyrics search, not HTTP mobilecdn/krcs");
+	Check(Count("mobilecdn.kugou.com") == 0 && Count("krcs.kugou.com") == 0, "obsolete three-stage Kugou route was used");
+	Check(Count(NET_SEARCH) == 0 && Count(QQ_SEARCH) == 0, "Kugou native search started another source first");
+	Check(Fixture.Music().m_KugouInStage == 1, "direct Kugou search must retain candidate stage 1");
+	Check(!Fixture.Music().m_NeteaseData.at(Fixture.Music().m_ActiveKey).m_TriedKugou, "Kugou test skipped its own source");
+	Check(pRequest->m_MaxResponseSize == 4u * 1024u * 1024u, "Kugou search lost its response bound");
+}
+
+static void CompleteKugouSearch(CFixture &Fixture, const std::string &Body = KugouCandidates())
+{
+	Last(KUGOU_SEARCH)->Complete(Body);
+	Tick(Fixture);
+}
+
+static void CheckKugouFallback(CFixture &Fixture, size_t Downloads)
+{
+	Check(Fixture.Music().m_NeteaseData.at(Fixture.Music().m_ActiveKey).m_TriedKugou, "failed Kugou source was not settled");
+	Check(Count(KUGOU_LYRIC) == Downloads, "invalid Kugou response started/repeated a download");
+	Check(Count(QQ_SEARCH) == 1 && Count(LRCLIB) == 0, "Kugou failure did not hand over to QQ first");
+	Render(Fixture, 20);
+	Last(QQ_SEARCH)->Complete("", EHttpState::DONE, 500);
+	Tick(Fixture);
+	Check(Count(LRCLIB) == 1, "exhausted Kugou/QQ did not fall back to lrclib");
+	Last(LRCLIB)->Complete(R"({"syncedLyrics":"[00:01.00]lrclib lyric"})");
+	CheckReady(Fixture, "lrclib lyric");
+	Check(Count(KUGOU_SEARCH) == 1 && Count(KUGOU_LYRIC) == Downloads && Count(QQ_SEARCH) == 1 && Count(LRCLIB) == 1 && Count(NET_SEARCH) == 0,
+		"failed source was resent every frame or ignored the native provider order");
+}
+
+static void TestNativeProvider(int Source)
 {
 	CFixture Fixture;
-	Fixture.m_Track = Track("TrackA", "Tencent.QQMusic");
-	Render(Fixture);
-	Check(Count(NET_SEARCH) == 0, "QQMusic incorrectly waited for a NetEase resolve");
-	Check(Count(QQ_SEARCH) == 1, "QQMusic did not start QQ search directly");
-
-	Last(QQ_SEARCH)->Complete(QQ_FOUND);
+	const char *pSearch = Source == 1 ? NET_SEARCH : Source == 2 ? QQ_SEARCH : KUGOU_SEARCH;
+	const char *pLyric = Source == 1 ? NET_LYRIC : Source == 2 ? QQ_LYRIC : KUGOU_LYRIC;
+	if(Source == 4)
+		PrepareKugou(Fixture);
+	else
+	{
+		Fixture.m_Track = Track("TrackA", Source == 1 ? "CloudMusic.exe" : "Tencent.QQMusic");
+		Render(Fixture);
+	}
+	Check(Count(pSearch) == 1 && s_vCreated.size() == 1, "native platform was not the first and only source");
+	Render(Fixture, 20);
+	Check(s_vCreated.size() == 1, "backup source started while native search was pending");
+	Last(pSearch)->Complete(Source == 1 ? std::string(NET_FOUND) : Source == 2 ? std::string(QQ_FOUND) : KugouCandidates());
 	Tick(Fixture);
-	Check(Count(QQ_LYRIC) == 1, "QQ search did not start QQ lyric request");
-	Last(QQ_LYRIC)->Complete(QQ_LINES);
-	CheckReady(Fixture, "QQ lyric");
-	Check(Count(NET_SEARCH) == 0 && Count(QQ_SEARCH) == 1 && Count(QQ_LYRIC) == 1, "QQMusic provider chain repeated or used the wrong source");
+	Check(Count(pLyric) == 1 && s_vCreated.size() == 2, "native search did not hand over only to its own lyrics");
+	Render(Fixture, 20);
+	Check(s_vCreated.size() == 2, "backup source started while native lyrics were pending");
+	Last(pLyric)->Complete(Source == 1 ? NET_LINES : Source == 2 ? QQ_LINES : KUGOU_LINES);
+	CheckReady(Fixture, Source == 1 ? "Net lyric" : Source == 2 ? "QQ lyric" : "Kugou test line");
+	Check(s_vCreated.size() == 2, "native success unnecessarily started a backup provider");
+}
+
+static void TestKugouLateResult(bool Download, bool Running)
+{
+	CFixture Fixture;
+	PrepareKugou(Fixture);
+	if(Download)
+		CompleteKugouSearch(Fixture);
+	auto pRequest = Last(Download ? KUGOU_LYRIC : KUGOU_SEARCH);
+	pRequest->Complete(Download ? std::string(KUGOU_LINES) : KugouCandidates());
+	Fixture.Music().ProcessKugou();
+	auto pJob = Fixture.Music().m_pKugouJob;
+	Check(pJob && pJob->State() == IJob::STATE_QUEUED, "Kugou response did not enqueue parsing");
+	auto pPublishGate = std::make_shared<CGate>();
+	if(Running)
+	{
+		Fixture.m_Engine.Start(pJob, {}, pPublishGate);
+		pPublishGate->Wait();
+	}
+	const auto OldKey = Fixture.Music().m_ActiveKey;
+	Fixture.m_Track = KugouTrack("TrackB");
+	Render(Fixture);
+	Check(Fixture.Music().m_ActiveKey != OldKey && pRequest->m_Aborted && pJob->State() == IJob::STATE_ABORTED,
+		"switching songs did not abort old Kugou request/job");
+	const auto Before = PublicationSignature(Fixture);
+	const auto Created = s_vCreated.size();
+	if(Running)
+	{
+		pPublishGate->Release();
+		Fixture.m_Engine.Join();
+	}
+	else
+		Fixture.m_Engine.Run(pJob);
+	Render(Fixture, 20);
+	const auto &Current = Fixture.Music().m_NeteaseData.at(Fixture.Music().m_ActiveKey);
+	Check(PublicationSignature(Fixture) == Before && Current.m_KugouLyricId.empty() && Current.m_KugouAccessKey.empty() && !Current.m_TriedKugou,
+		"late Kugou result contaminated the new song's lyrics/identity/source flags");
+	Check(Fixture.Music().m_NeteaseData.at(OldKey).m_vLines.empty() && s_vCreated.size() == Created,
+		"late Kugou result published old lyrics or started an obsolete download");
+	Check(pJob->State() == IJob::STATE_ABORTED && pRequest->m_JsonReads == (Running ? 1u : 0u), "old Kugou work escaped cancellation");
 }
 
 static void TestDeferredPublication(EStage Stage, bool AbortBeforePublish)
@@ -948,8 +1081,187 @@ int main()
 			g_Config = CTestFontConfig{};
 		});
 	});
-	Tests.Group("QQMusic session starts its native lyric provider", [&] {
-		Tests.Case("Tencent.QQMusic bypasses NetEase resolve", TestQQMusicStartsOwnProvider);
+	Tests.Group("native platform first; backups wait for failure", [&] {
+		Tests.Case("NetEase waits for its own search and lyrics", [&] { TestNativeProvider(1); });
+		Tests.Case("QQMusic bypasses NetEase and waits for QQ", [&] { TestNativeProvider(2); });
+		Tests.Case("Kugou bypasses NetEase and waits for Kugou", [&] { TestNativeProvider(4); });
+	});
+	Tests.Group("Kugou direct HTTPS lyrics regression", [&] {
+		Tests.Case("default HTTPS keyword encoding and 293960 milliseconds", [&] {
+			CFixture Fixture;
+			auto Playing = KugouTrack("Track &+/?#%");
+			Playing.m_Artist = "Artist +&";
+			PrepareKugou(Fixture, Playing);
+			const auto &Url = Last(KUGOU_SEARCH)->m_Url;
+			Check(Url == std::string(KUGOU_SEARCH) + "ver=1&man=yes&client=mobi&keyword=Artist%20%2B%26%20-%20Track%20%26%2B%2F%3F%23%25&duration=293960",
+				"Kugou keyword must be escaped artist - title, and duration must remain milliseconds");
+		});
+		Tests.Case("two-stage success decodes original base64 LRC off the render thread", [&] {
+			CFixture Fixture;
+			PrepareKugou(Fixture);
+			CompleteKugouSearch(Fixture);
+			auto pDownload = Last(KUGOU_LYRIC);
+			Check(Fixture.Music().m_KugouInStage == 2 && pDownload->m_Url == std::string(KUGOU_LYRIC) + "ver=1&client=pc&id=42&accesskey=test-key&fmt=lrc&charset=utf8",
+				"Kugou candidates did not start the HTTPS stage-2 download");
+			Check(pDownload->m_MaxResponseSize == 4u * 1024u * 1024u, "Kugou download lost its response bound");
+			pDownload->Complete(KUGOU_LINES);
+			const auto Added = Fixture.m_Engine.m_Added;
+			Render(Fixture, 20);
+			Check(pDownload->m_JsonReads == 0 && Fixture.m_Engine.m_Added == Added + 1 && Fixture.Music().m_vLines.empty(),
+				"Kugou body parsed/published on render or enqueued repeatedly");
+			CheckReady(Fixture, "Kugou test line");
+			const auto &Lines = Fixture.Music().m_vLines;
+			Check(Lines.size() == 2 && Lines[0].m_StartMs == 1000 && Lines[1].m_StartMs == 3000 && Lines[1].m_Text == "Test next line",
+				"base64 LRC lost text or millisecond timestamps");
+			Check(pDownload->m_JsonReads == 1 && s_vCreated.size() == 2, "successful two-stage Kugou route repeated or used a backup");
+		});
+		Tests.Case("highest-scoring candidate is not the first acceptable hit", [&] {
+			CFixture Fixture;
+			PrepareKugou(Fixture);
+			CompleteKugouSearch(Fixture, KugouCandidates(std::string(R"({"id":"41","accesskey":"drift-key","song":"TrackA","singer":"Artist","duration":297960},)") + KUGOU_CANDIDATE));
+			Check(Last(KUGOU_LYRIC)->m_Url.find("id=42&accesskey=test-key&") != std::string::npos, "Kugou took the first candidate instead of the best shared match score");
+			Last(KUGOU_LYRIC)->Complete(KUGOU_LINES);
+			CheckReady(Fixture, "Kugou test line");
+		});
+		Tests.Case("known duration excludes fragments/missing length; shared scorer excludes wrong singer/live", [&] {
+			// Live and wrong-singer examples are already below TcScoreSongMatch's
+			// threshold; this does not impose new blanket version/tag rules.
+			const char *apMetadata[] = {
+				R"("song":"TrackA","singer":"Artist","duration":18000)",
+				R"("song":"TrackA","singer":"Artist","duration":299961)",
+				R"("song":"TrackA","singer":"Artist")",
+				R"("song":"TrackA","singer":"Artist","duration":0)",
+				R"("song":"TrackA","singer":"Artist","duration":"293960")",
+				R"("song":"TrackA","singer":"SomeoneElse","duration":293960)",
+				R"json("song":"TrackA (Live)","singer":"Artist","duration":293960)json",
+			};
+			for(const char *pMetadata : apMetadata)
+			{
+				s_vCreated.clear();
+				CFixture Fixture;
+				PrepareKugou(Fixture);
+				CompleteKugouSearch(Fixture, KugouCandidates(std::string(R"({"id":"bad","accesskey":"test-key",)") + pMetadata + "}"));
+				CheckKugouFallback(Fixture, 0);
+			}
+		});
+		Tests.Case("missing/empty/non-string accesskey and missing/empty/invalid id never download", [&] {
+			const char *apIdentity[] = {
+				R"("accesskey":"test-key")", R"("id":"42")",
+				R"("id":"","accesskey":"test-key")", R"("id":"42","accesskey":"")",
+				R"("id":null,"accesskey":"test-key")", R"("id":false,"accesskey":"test-key")",
+				R"("id":"42","accesskey":null)", R"("id":"42","accesskey":7)",
+			};
+			for(const char *pIdentity : apIdentity)
+			{
+				s_vCreated.clear();
+				CFixture Fixture;
+				PrepareKugou(Fixture);
+				CompleteKugouSearch(Fixture, KugouCandidates(std::string("{") + pIdentity + R"(,"song":"TrackA","singer":"Artist","duration":293960})"));
+				CheckKugouFallback(Fixture, 0);
+			}
+		});
+		Tests.Case("id/accesskey are escaped and integer ids remain supported", [&] {
+			const struct { const char *m_pIdentity; const char *m_pQuery; } aCases[] = {
+				{R"("id":"id /+?&=#%","accesskey":"key /+?&=#%")", "id=id%20%2F%2B%3F%26%3D%23%25&accesskey=key%20%2F%2B%3F%26%3D%23%25&fmt=lrc&charset=utf8"},
+				{R"("id":42,"accesskey":"test-key")", "id=42&accesskey=test-key&fmt=lrc&charset=utf8"},
+			};
+			for(const auto &Case : aCases)
+			{
+				s_vCreated.clear();
+				CFixture Fixture;
+				PrepareKugou(Fixture);
+				CompleteKugouSearch(Fixture, KugouCandidates(std::string("{") + Case.m_pIdentity + R"(,"song":"TrackA","singer":"Artist","duration":293960})"));
+				Check(Last(KUGOU_LYRIC)->m_Url == std::string(KUGOU_LYRIC) + "ver=1&client=pc&" + Case.m_pQuery, "Kugou id/accesskey changed query structure or integer id was lost");
+			}
+		});
+		Tests.Case("unknown playing duration stays unknown, not inferred from a short candidate", [&] {
+			CFixture Fixture;
+			auto Playing = KugouTrack();
+			Playing.m_DurationMs = 0;
+			PrepareKugou(Fixture, Playing);
+			Check(Last(KUGOU_SEARCH)->m_Url.find("&duration=0") != std::string::npos, "unknown duration was guessed for the search");
+			CompleteKugouSearch(Fixture, KugouCandidates(R"({"id":"42","accesskey":"test-key","song":"TrackA","singer":"Artist","duration":18000})"));
+			Last(KUGOU_LYRIC)->Complete(KUGOU_LINES);
+			CheckReady(Fixture, "Kugou test line");
+			Check(Fixture.Music().m_NeteaseData.at(Fixture.Music().m_ActiveKey).m_DurationMs == 0 && Fixture.m_Track.m_DurationMs == 0,
+				"candidate fragment length was promoted to the playing song's full duration");
+		});
+		Tests.Case("exact 6000ms drift is allowed rather than rounded to a mismatch", [&] {
+			CFixture Fixture;
+			PrepareKugou(Fixture);
+			CompleteKugouSearch(Fixture, KugouCandidates(R"({"id":"42","accesskey":"test-key","song":"TrackA","singer":"Artist","duration":299960})"));
+			Last(KUGOU_LYRIC)->Complete(KUGOU_LINES);
+			CheckReady(Fixture, "Kugou test line");
+		});
+		Tests.Case("candidate HTTP500/ERROR/empty/malformed responses settle to lrclib once", [&] {
+			const std::string Success = KugouCandidates();
+			const SFailure aFailures[] = {
+				{"500", Success.c_str(), EHttpState::DONE, 500},
+				{"ERROR", Success.c_str(), EHttpState::ERROR, 0},
+				{"empty body", "", EHttpState::DONE, 200},
+				{"invalid JSON", "{", EHttpState::DONE, 200},
+				{"wrong candidates type", R"({"status":200,"candidates":{}})", EHttpState::DONE, 200},
+				{"empty candidates", R"({"status":200,"candidates":[]})", EHttpState::DONE, 200},
+				{"malformed candidates", R"({"status":200,"candidates":[null,{},12,"x"]})", EHttpState::DONE, 200},
+			};
+			for(const auto &Failure : aFailures)
+			{
+				s_vCreated.clear();
+				CFixture Fixture;
+				PrepareKugou(Fixture);
+				auto pRequest = Last(KUGOU_SEARCH);
+				pRequest->Complete(Failure.m_pBody, Failure.m_State, Failure.m_Status);
+				Tick(Fixture);
+				if(Failure.m_State != EHttpState::DONE || Failure.m_Status >= 400)
+					Check(pRequest->m_JsonReads == 0, "failed Kugou candidate transport/status was parsed");
+				CheckKugouFallback(Fixture, 0);
+			}
+		});
+		Tests.Case("download HTTP500/ERROR/empty/invalid base64 or LRC settles to lrclib once", [&] {
+			const SFailure aFailures[] = {
+				{"500", KUGOU_LINES, EHttpState::DONE, 500},
+				{"ERROR", KUGOU_LINES, EHttpState::ERROR, 0},
+				{"empty body", "", EHttpState::DONE, 200},
+				{"invalid JSON", "{", EHttpState::DONE, 200},
+				{"empty content", R"({"status":200,"content":""})", EHttpState::DONE, 200},
+				{"invalid base64", R"({"status":200,"content":"!!!!"})", EHttpState::DONE, 200},
+				{"untimed content", R"({"status":200,"content":"dW50aW1lZA=="})", EHttpState::DONE, 200},
+			};
+			for(const auto &Failure : aFailures)
+			{
+				s_vCreated.clear();
+				CFixture Fixture;
+				PrepareKugou(Fixture);
+				CompleteKugouSearch(Fixture);
+				auto pRequest = Last(KUGOU_LYRIC);
+				pRequest->Complete(Failure.m_pBody, Failure.m_State, Failure.m_Status);
+				Tick(Fixture);
+				if(Failure.m_State != EHttpState::DONE || Failure.m_Status >= 400)
+					Check(pRequest->m_JsonReads == 0, "failed Kugou download transport/status was parsed");
+				CheckKugouFallback(Fixture, 1);
+			}
+		});
+		Tests.Case("HTTP200 with missing/error JSON status never accepts plausible candidates/content", [&] {
+			for(bool Download : {false, true})
+				for(const char *pStatus : {R"("status":500)", R"("status":0)", R"("status":"ERROR")", R"("other":200)"})
+				{
+					s_vCreated.clear();
+					CFixture Fixture;
+					PrepareKugou(Fixture);
+					if(Download)
+						CompleteKugouSearch(Fixture);
+					std::string Body = Download ? std::string(KUGOU_LINES) : KugouCandidates();
+					Body.replace(Body.find("\"status\":200"), strlen("\"status\":200"), pStatus);
+					Last(Download ? KUGOU_LYRIC : KUGOU_SEARCH)->Complete(Body);
+					Tick(Fixture);
+					CheckKugouFallback(Fixture, Download ? 1 : 0);
+				}
+		});
+		for(bool Download : {false, true})
+			for(bool Running : {false, true})
+				Tests.Case(std::string(Download ? "download" : "candidates") + (Running ? " running" : " queued") + " late result cannot contaminate next song", [&] {
+					TestKugouLateResult(Download, Running);
+				});
 	});
 	Tests.Group("source identity isolates same-song provider switches", [&] {
 		Tests.Case("canonical provider keys and duration jitter", [&] {

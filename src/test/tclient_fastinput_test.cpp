@@ -13,6 +13,13 @@ TEST(TcFastInputAuthority, PredictionTicksMatchBestClientLight)
 	EXPECT_EQ(FastInput::PredictionTicks(1.01f), 2);
 }
 
+TEST(TcFastInputAuthority, ElapsedMicrosecondsRejectsInvalidIntervals)
+{
+	EXPECT_EQ(FastInput::ElapsedMicroseconds(100, 110, 1000), 10000);
+	EXPECT_EQ(FastInput::ElapsedMicroseconds(110, 100, 1000), 0);
+	EXPECT_EQ(FastInput::ElapsedMicroseconds(100, 110, 0), 0);
+}
+
 TEST(TcFastInputAuthority, BestAmountMatchesBestClientLight)
 {
 	EXPECT_FLOAT_EQ(FastInput::BestAmount(0, 0, 0), 0.0f);
@@ -84,11 +91,94 @@ TEST(TcFastInputAuthority, TaterPlusKeepsContinuousSafeSamples)
 TEST(TcFastInputAuthority, TaterPlusChecksPathInsteadOfOnlyEndpoint)
 {
 	const auto Hazard = [](vec2 Pos) { return Pos.x >= 32.0f && Pos.x < 64.0f; };
-	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(96, 0), Hazard));
-	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(96, 0), vec2(0, 0), Hazard));
-	EXPECT_TRUE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(31, 0), Hazard));
-	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(257, 0), [](vec2) { return false; }));
-	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(std::numeric_limits<float>::infinity(), 0), Hazard));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(96, 0), Hazard, nullptr));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(96, 0), vec2(0, 0), Hazard, nullptr));
+	EXPECT_TRUE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(31, 0), Hazard, nullptr));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(257, 0), [](vec2) { return false; }, nullptr));
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(0, 0), vec2(std::numeric_limits<float>::infinity(), 0), Hazard, nullptr));
+}
+
+TEST(TcFastInputAuthority, TaterPlusHazardFallbackKeepsTheLastSafePointInSegment)
+{
+	const auto Hazard = [](vec2 Pos) { return Pos.x >= 32.0f && Pos.x < 64.0f; };
+	vec2 LastSafe;
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(vec2(30.0f, 0.0f), vec2(32.5f, 0.0f), Hazard, &LastSafe));
+	EXPECT_NEAR(LastSafe.x, 31.666666f, 0.00001f);
+	EXPECT_LT(LastSafe.x, 32.0f);
+
+	// Reproduce the visible sub-tick from the prior frame, then follow it into the edge.
+	const vec2 PreviouslyVisible(31.25f, 0.0f);
+	EXPECT_FALSE(FastInput::TaterPlusSegmentSafe(PreviouslyVisible, vec2(32.5f, 0.0f), Hazard, &LastSafe));
+	EXPECT_GE(LastSafe.x, PreviouslyVisible.x);
+	EXPECT_GT(LastSafe.x, 30.0f);
+	EXPECT_LT(LastSafe.x, 32.0f);
+}
+
+TEST(TcFastInputAuthority, TaterPlusTileCacheReusesReadsWithoutAliasingCollisions)
+{
+	FastInput::CTaterPlusTileCache Cache;
+	int Reads = 0;
+	for(int Sample = 0; Sample < 100; ++Sample)
+	{
+		const int Index = Sample % 4;
+		int Game = 0;
+		int Front = 0;
+		if(!Cache.TryGet(Index, Game, Front))
+		{
+			++Reads;
+			Cache.Store(Index, Index + 10, Index + 20);
+		}
+	}
+	EXPECT_EQ(Reads, 4);
+	int Game = 0;
+	int Front = 0;
+	ASSERT_TRUE(Cache.TryGet(3, Game, Front));
+	EXPECT_EQ(Game, 13);
+	EXPECT_EQ(Front, 23);
+
+	// Direct-mapped hash collisions must miss and refresh, never return another tile's values.
+	Cache.Store(64, 74, 84);
+	EXPECT_FALSE(Cache.TryGet(0, Game, Front));
+	ASSERT_TRUE(Cache.TryGet(64, Game, Front));
+	EXPECT_EQ(Game, 74);
+	EXPECT_EQ(Front, 84);
+}
+
+TEST(TcFastInputAuthority, TaterPlusTileCacheMatchesDirectHazardScan)
+{
+	int DirectTileReads = 0;
+	const auto IsDirectHazard = [&](vec2 Pos) {
+		DirectTileReads += 2;
+		const int GameTile = Pos.x >= 32.0f ? TILE_FREEZE : TILE_AIR;
+		return FastInput::TaterPlusHazardTile(GameTile);
+	};
+	vec2 DirectLastSafe;
+	const bool DirectSafe = FastInput::TaterPlusSegmentSafe(vec2(30.0f, 0.0f), vec2(34.0f, 0.0f), IsDirectHazard, &DirectLastSafe);
+
+	FastInput::CTaterPlusTileCache Cache;
+	int CachedTileReads = 0;
+	int CacheHits = 0;
+	const auto IsCachedHazard = [&](vec2 Pos) {
+		const int Index = Pos.x >= 32.0f ? 1 : 0;
+		int GameTile;
+		int FrontTile = TILE_AIR;
+		if(Cache.TryGet(Index, GameTile, FrontTile))
+			++CacheHits;
+		else
+		{
+			CachedTileReads += 2;
+			GameTile = Index == 1 ? TILE_FREEZE : TILE_AIR;
+			Cache.Store(Index, GameTile, FrontTile);
+		}
+		return FastInput::TaterPlusHazardTile(GameTile) || FastInput::TaterPlusHazardTile(FrontTile);
+	};
+	vec2 CachedLastSafe;
+	const bool CachedSafe = FastInput::TaterPlusSegmentSafe(vec2(30.0f, 0.0f), vec2(34.0f, 0.0f), IsCachedHazard, &CachedLastSafe);
+
+	EXPECT_EQ(CachedSafe, DirectSafe);
+	EXPECT_EQ(CachedLastSafe, DirectLastSafe);
+	EXPECT_GT(DirectTileReads, CachedTileReads);
+	EXPECT_GT(CacheHits, 0);
 }
 
 TEST(TcFastInputAuthority, TaterDiagnosticsAreOptInAndEdgeLimited)
@@ -103,6 +193,45 @@ TEST(TcFastInputAuthority, TaterDiagnosticsAreOptInAndEdgeLimited)
 	EXPECT_FALSE(State.ShouldLog(true, 17, 2, 1203, 1000));
 	EXPECT_FALSE(State.ShouldLog(false, 17, 2, 1204, 1000));
 	EXPECT_TRUE(State.ShouldLog(true, 17, 2, 1205, 1000));
+}
+
+TEST(TcFastInputAuthority, TaterPlusPerformanceAggregatesOneSecondOfLocalWork)
+{
+	FastInput::CTaterPlusPerfStats Stats;
+	Stats.AddPrediction(100, 20, 5, 2);
+	Stats.AddSample(101, 3, 7, 8, 4, 1);
+	Stats.AddSample(102, 4, 2, 4, 1, 2);
+	Stats.AddFrame(103, vec2(10, 0), vec2(9, 0), 2);
+	Stats.AddFrame(104, vec2(14, 0), vec2(10, 0), 3);
+
+	EXPECT_EQ(Stats.m_PredictionCalls, 1);
+	EXPECT_EQ(Stats.m_PredictionUs, 20);
+	EXPECT_EQ(Stats.m_MaxPredictionUs, 20);
+	EXPECT_EQ(Stats.m_ExtraTicks, 2);
+	EXPECT_EQ(Stats.m_ExtraTickUs, 5);
+	EXPECT_EQ(Stats.m_SampleCalls, 2);
+	EXPECT_EQ(Stats.m_SampleUs, 7);
+	EXPECT_EQ(Stats.m_HazardChecks, 9);
+	EXPECT_EQ(Stats.m_TileReads, 12);
+	EXPECT_EQ(Stats.m_TileCacheHits, 5);
+	EXPECT_EQ(Stats.m_FallbackHazard, 1);
+	EXPECT_EQ(Stats.m_FallbackInvalid, 1);
+	EXPECT_FLOAT_EQ(Stats.m_MaxFrameDelta, 4.0f);
+	EXPECT_FLOAT_EQ(Stats.m_MaxPredictionDifference, 4.0f);
+	EXPECT_EQ(Stats.m_HookState, 3);
+	Stats.BreakFrameSequence();
+	Stats.AddFrame(105, vec2(1000, 0), vec2(999, 0), 0);
+	Stats.AddFrame(106, vec2(1002, 0), vec2(1001, 0), 1);
+	EXPECT_FLOAT_EQ(Stats.m_MaxFrameDelta, 4.0f);
+	EXPECT_FALSE(Stats.ReadyToLog(1100, 0));
+	EXPECT_FALSE(Stats.ReadyToLog(1099, 1000));
+	EXPECT_TRUE(Stats.ReadyToLog(1100, 1000));
+
+	Stats.ResetWindow(1100);
+	EXPECT_EQ(Stats.m_PredictionCalls, 0);
+	EXPECT_EQ(Stats.m_SampleCalls, 0);
+	EXPECT_TRUE(Stats.m_HasPreviousRenderPos);
+	EXPECT_EQ(Stats.m_PreviousRenderPos, vec2(1002, 0));
 }
 
 // ---- 2026-11-19 新增：mode 15 Fast (JuKKi)（对拍 Nova 0x14020f42f / 0x1402103f0）----

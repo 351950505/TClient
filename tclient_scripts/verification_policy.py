@@ -48,6 +48,9 @@ def _path_impact(path):
             or name.endswith(".cmake")
             or (name.startswith("requirements") and name.endswith(".txt"))):
         return {"native", "build", "runtime"}, "构建/依赖变更：限于相关 native/build/runtime 测试；正式发布前另跑 full：" + path
+    if path in ("tclient_scripts/test_input_pipeline.py",
+                "tclient_scripts/input_pipeline_fixture.cpp.in"):
+        return {"native", "build", "runtime", "input"}, "C++ 输入函数夹具需用当前源码构建目录编译：选择相关 native/build/runtime 测试。"
     if path.startswith(("scripts/", "tclient_scripts/", ".github/")):
         groups = set()
         for tokens, group in _FEATURES:

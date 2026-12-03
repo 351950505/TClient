@@ -545,7 +545,7 @@ def execute_suite(suite, repo, output, build_dir, built, env):
                                  repo, output / (identifier + ".log"), 3600, env)
             if result["status"] == "PASS":
                 artifacts = []
-                for name in ("game-client", "testrunner"):
+                for name in ("game-client", "testrunner", "tclient-input-pipeline"):
                     binary = vs_release_exe(build_dir, name)
                     if not binary.is_file():
                         return {**result, "status": "BLOCKED", "reason": "构建成功但缺少约定产物：" + name}
@@ -554,6 +554,21 @@ def execute_suite(suite, repo, output, build_dir, built, env):
             return result
         except (OSError, ValueError, ET.ParseError) as error:
             return {"status": "BLOCKED", "reason": "构建缓存不可用：" + str(error)}
+    if suite["type"] == "built-fixture":
+        artifact = next((item for item in built or [] if item["target"] == suite["target"]), None)
+        if not artifact or not build_dir:
+            return {"status": "BLOCKED", "reason": "本轮没有构建输入夹具，不运行旧产物"}
+        binary = vs_release_exe(build_dir, suite["target"])
+        if binary != Path(artifact["path"]) or not binary.is_file() or file_digest(binary) != artifact["sha256"]:
+            return {"status": "BLOCKED", "reason": "输入夹具不是本轮登记的产物"}
+        log = output / (identifier + ".log")
+        result = run_command([binary], repo, log, suite["timeout"], env)
+        if not binary.is_file() or file_digest(binary) != artifact["sha256"]:
+            return {**result, "status": "BLOCKED", "reason": "输入夹具在测试期间发生变化"}
+        if result["status"] == "PASS":
+            result.update(evaluate_output(suite["contract"], read_log(log), result["returncode"],
+                                          suite["marker"], marker_count_group=suite["marker_count_group"]))
+        return {**result, "binary_sha256": artifact["sha256"]}
     if suite["type"] == "cmake-target":
         if not built or not build_dir:
             return {"status": "BLOCKED", "reason": "本轮未成功编译当前候选，不运行 Rust 测试目标"}
@@ -599,7 +614,12 @@ def execute_suite(suite, repo, output, build_dir, built, env):
     script = repo / suite["path"]
     if not script.is_file():
         return {"status": "BLOCKED", "reason": "登记的测试文件不存在：" + suite["path"]}
-    command = [program, *(["-X", "utf8", "-I", "-B"] if suite["type"] == "python" else []), str(script), *suite.get("args", [])]
+    suite_args = list(suite.get("args", []))
+    if suite.get("requires_build_dir"):
+        if not build_dir:
+            return {"status": "BLOCKED", "reason": "此测试需要 --build-dir 指向当前源码的构建目录"}
+        suite_args.extend(["--build-dir", str(build_dir)])
+    command = [program, *(["-X", "utf8", "-I", "-B"] if suite["type"] == "python" else []), str(script), *suite_args]
     result = run_command(command, repo, output / (identifier + ".log"), suite.get("timeout", 120), env)
     if result["status"] == "PASS":
         result.update(evaluate_output(suite["contract"], read_log(output / (identifier + ".log")),

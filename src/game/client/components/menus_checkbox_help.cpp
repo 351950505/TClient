@@ -79,6 +79,7 @@ const SCheckBoxHelpEntry g_aCheckBoxHelp[] = {
 	{&g_Config.m_TcLightInputHook, "Use a separate prediction amount for Light hook interactions."},
 	{&g_Config.m_TcLightInputOthers, "Apply the selected fast-input prediction to other players."},
 	{&g_Config.m_TcMeowInputOthers, "Apply the selected fast-input prediction to other players."},
+	{&g_Config.m_TcMeowPlusInputOthers, "Apply the selected fast-input prediction to other players."},
 	{&g_Config.m_TcMapProgress, "On Gores, show your finish progress. When spectating, show the selected player instead."},
 	{&g_Config.m_TcMapProgressStyle, "Show progress in the Dynamic Island instead of at the bottom right. If the island is off or unsupported, show it at the bottom right."},
 	{&g_Config.m_TcMapProgressFollowAccent, "Use white by default, or follow the interface accent on both displays."},

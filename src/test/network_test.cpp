@@ -1,3 +1,4 @@
+#include <engine/client/snapshot_timing.h>
 #include <engine/shared/network.h>
 
 #include <gtest/gtest.h>
@@ -99,11 +100,14 @@ TEST(Network, UnpackChunks)
 	Connection.m_Sixup = false;
 
 	CPacketChunkUnpacker Unpacker;
-	Unpacker.FeedPacket(NETADDR{}, Packet, &Connection, 0);
+	constexpr int64_t ReceiveTimeNs = 123456789;
+	Unpacker.FeedPacket(NETADDR{}, Packet, &Connection, 0, ReceiveTimeNs);
 	for(int i = 0; i < NumChunks; i++)
 	{
 		CNetChunk Chunk;
-		ASSERT_TRUE(Unpacker.UnpackNextChunk(&Chunk));
+		int64_t ChunkReceiveTimeNs = 0;
+		ASSERT_TRUE(Unpacker.UnpackNextChunk(&Chunk, &ChunkReceiveTimeNs));
+		EXPECT_EQ(ChunkReceiveTimeNs, ReceiveTimeNs);
 		EXPECT_EQ(Chunk.m_DataSize, aSizes[i]);
 		for(int j = 0; j < Chunk.m_DataSize; j++)
 		{
@@ -111,5 +115,179 @@ TEST(Network, UnpackChunks)
 		}
 	}
 	CNetChunk Chunk;
-	EXPECT_FALSE(Unpacker.UnpackNextChunk(&Chunk));
+	int64_t NoChunkReceiveTimeNs = -1;
+	EXPECT_FALSE(Unpacker.UnpackNextChunk(&Chunk, &NoChunkReceiveTimeNs));
+	EXPECT_EQ(NoChunkReceiveTimeNs, 0);
+}
+
+TEST(SnapshotTiming, AggregatesStageTimingsAndBurstCounts)
+{
+	CSnapshotTimingTracker Tracker;
+	Tracker.Reset(0);
+
+	CSnapshotTimingSummary Summary;
+	Tracker.BeginFrame();
+	Tracker.RecordValidatedSnapshot(100000000, 10);
+	Tracker.RecordSnapshotDecode(400000);
+	Tracker.RecordValidatedSnapshot(200000000, 12);
+	Tracker.RecordSnapshotDecode(600000);
+	Tracker.RecordSnapshotApply(200000);
+	Tracker.RecordSnapshotApply(800000);
+	Tracker.RecordUpdatePrediction(300000);
+	Tracker.RecordUpdatePrediction(700000);
+	Tracker.RecordRepredict(5000000);
+	EXPECT_FALSE(Tracker.EndFrame(500000000, &Summary));
+
+	Tracker.BeginFrame();
+	Tracker.RecordValidatedSnapshot(650000000, 14);
+	Tracker.RecordSnapshotDecode(2000000);
+	Tracker.RecordUpdatePrediction(2000000);
+	Tracker.RecordRepredict(9000000);
+	ASSERT_TRUE(Tracker.EndFrame(1100000000, &Summary));
+
+	EXPECT_EQ(Summary.m_ValidatedSnapshots, 3);
+	EXPECT_EQ(Summary.m_DequeueIntervals, 2);
+	EXPECT_EQ(Summary.m_AvgDequeueIntervalUs, 275000);
+	EXPECT_EQ(Summary.m_MaxDequeueIntervalUs, 450000);
+	EXPECT_EQ(Summary.m_DecodeSamples, 3);
+	EXPECT_EQ(Summary.m_AvgDecodeUs, 1000);
+	EXPECT_EQ(Summary.m_MaxDecodeUs, 2000);
+	EXPECT_EQ(Summary.m_SnapshotApplySamples, 2);
+	EXPECT_EQ(Summary.m_AvgSnapshotApplyUs, 500);
+	EXPECT_EQ(Summary.m_MaxSnapshotApplyUs, 800);
+	EXPECT_EQ(Summary.m_UpdatePredictionSamples, 3);
+	EXPECT_EQ(Summary.m_AvgUpdatePredictionUs, 1000);
+	EXPECT_EQ(Summary.m_MaxUpdatePredictionUs, 2000);
+	EXPECT_EQ(Summary.m_MaxSnapshotsPerFrame, 2);
+	EXPECT_EQ(Summary.m_MaxSnapshotApplyPerFrame, 2);
+	EXPECT_EQ(Summary.m_MaxUpdatePredictionPerFrame, 2);
+	EXPECT_EQ(Summary.m_RepredictSamples, 2);
+	EXPECT_EQ(Summary.m_AvgRepredictUs, 7000);
+	EXPECT_EQ(Summary.m_MaxRepredictUs, 9000);
+	EXPECT_EQ(Summary.m_MaxRepredictPerFrame, 1);
+}
+
+TEST(SnapshotTiming, AggregatesFrameIntervalsAndNetworkWork)
+{
+	CSnapshotTimingTracker Tracker;
+	Tracker.Reset(0);
+
+	CSnapshotTimingSummary Summary;
+	Tracker.BeginFrame();
+	Tracker.RecordFrameStart(100000000);
+	Tracker.RecordNetworkChunk();
+	Tracker.RecordNetworkChunk();
+	Tracker.RecordPumpNetwork(500000);
+	EXPECT_FALSE(Tracker.EndFrame(300000000, &Summary));
+
+	Tracker.BeginFrame();
+	Tracker.RecordFrameStart(150000000);
+	Tracker.RecordNetworkChunk();
+	Tracker.RecordNetworkChunk();
+	Tracker.RecordNetworkChunk();
+	Tracker.RecordPumpNetwork(1500000);
+	ASSERT_TRUE(Tracker.EndFrame(1100000000, &Summary));
+
+	EXPECT_EQ(Summary.m_FrameIntervalSamples, 1);
+	EXPECT_EQ(Summary.m_AvgFrameIntervalUs, 50000);
+	EXPECT_EQ(Summary.m_MaxFrameIntervalUs, 50000);
+	EXPECT_EQ(Summary.m_PumpNetworkSamples, 2);
+	EXPECT_EQ(Summary.m_AvgPumpNetworkUs, 1000);
+	EXPECT_EQ(Summary.m_MaxPumpNetworkUs, 1500);
+	EXPECT_EQ(Summary.m_MaxNetworkChunksPerFrame, 3);
+}
+
+TEST(SnapshotTiming, WidestDequeueGapKeepsOnlyItsOwnFrame)
+{
+	// Identical snapshot dequeue times and window maxima, different local evidence.
+	for(const bool BurstAtGap : {false, true})
+	{
+		CSnapshotTimingTracker Tracker;
+		Tracker.Reset(0);
+		CSnapshotTimingSummary Summary;
+		Tracker.BeginFrame();
+		Tracker.RecordFrameStart(1000000);
+		Tracker.RecordValidatedSnapshot(1000000, 10);
+		EXPECT_FALSE(Tracker.EndFrame(2000000, &Summary));
+
+		if(!BurstAtGap)
+		{
+			for(int64_t FrameNs = 11000000; FrameNs < 211000000; FrameNs += 10000000)
+			{
+				Tracker.BeginFrame();
+				Tracker.RecordFrameStart(FrameNs);
+				EXPECT_FALSE(Tracker.EndFrame(FrameNs + 1000000, &Summary));
+			}
+		}
+		Tracker.BeginFrame();
+		Tracker.RecordFrameStart(211000000);
+		Tracker.RecordValidatedSnapshot(211000000, 16);
+		if(BurstAtGap)
+			Tracker.RecordValidatedSnapshot(211000000, 18); // Another chunk in the same datagram.
+		for(int i = 0; i < (BurstAtGap ? 4 : 1); i++)
+			Tracker.RecordNetworkChunk();
+		Tracker.RecordPumpNetwork(BurstAtGap ? 7000000 : 1000000);
+		EXPECT_FALSE(Tracker.EndFrame(219000000, &Summary));
+
+		Tracker.BeginFrame();
+		Tracker.RecordFrameStart(BurstAtGap ? 221000000 : 421000000);
+		for(int i = 0; i < (BurstAtGap ? 1 : 4); i++)
+			Tracker.RecordNetworkChunk();
+		Tracker.RecordPumpNetwork(BurstAtGap ? 1000000 : 7000000);
+		ASSERT_TRUE(Tracker.EndFrame(1000000000, &Summary));
+		EXPECT_EQ(Summary.m_MaxDequeueIntervalUs, 210000);
+		EXPECT_EQ(Summary.m_MaxFrameIntervalUs, 210000);
+		EXPECT_EQ(Summary.m_MaxNetworkChunksPerFrame, 4);
+		EXPECT_EQ(Summary.m_MaxPumpNetworkUs, 7000);
+		EXPECT_EQ(Summary.m_WidestGapFrame.m_FrameIntervalUs, BurstAtGap ? 210000 : 10000);
+		EXPECT_EQ(Summary.m_WidestGapFrame.m_Chunks, BurstAtGap ? 4 : 1);
+		EXPECT_EQ(Summary.m_WidestGapFrame.m_Snapshots, BurstAtGap ? 2 : 1);
+		EXPECT_EQ(Summary.m_WidestGapFrame.m_PumpUs, BurstAtGap ? 7000 : 1000);
+		EXPECT_EQ(Summary.m_WidestGapFrame.m_FromTick, 10);
+		EXPECT_EQ(Summary.m_WidestGapFrame.m_ToTick, 16);
+	}
+}
+
+TEST(SnapshotTiming, MissingStampsAndResetsBreakTheValidatedTickPair)
+{
+	CSnapshotTimingTracker Tracker;
+	CSnapshotTimingSummary Summary;
+	Tracker.Reset(0);
+	Tracker.RecordValidatedSnapshot(100000000, 10);
+	ASSERT_TRUE(Tracker.EndFrame(1000000000, &Summary));
+	EXPECT_EQ(Summary.m_DequeueIntervals, 0);
+
+	// A window boundary alone must not break a pair. A zero-length gap is valid.
+	Tracker.RecordValidatedSnapshot(100000000, 12);
+	ASSERT_TRUE(Tracker.EndFrame(2000000000, &Summary));
+	EXPECT_EQ(Summary.m_DequeueIntervals, 1);
+	EXPECT_EQ(Summary.m_MaxDequeueIntervalUs, 0);
+	EXPECT_EQ(Summary.m_WidestGapFrame.m_FromTick, 10);
+	EXPECT_EQ(Summary.m_WidestGapFrame.m_ToTick, 12);
+
+	Tracker.RecordValidatedSnapshot(0, 14);
+	Tracker.RecordValidatedSnapshot(2100000000, 16);
+	ASSERT_TRUE(Tracker.EndFrame(3000000000, &Summary));
+	EXPECT_EQ(Summary.m_DequeueIntervals, 0);
+	EXPECT_EQ(Summary.m_WidestGapFrame.m_FromTick, -1);
+
+	Tracker.Reset(3000000000);
+	Tracker.RecordValidatedSnapshot(3100000000, 100);
+	ASSERT_TRUE(Tracker.EndFrame(4000000000LL, &Summary));
+	EXPECT_EQ(Summary.m_DequeueIntervals, 0);
+	EXPECT_EQ(Summary.m_WidestGapFrame.m_ToTick, -1);
+}
+
+TEST(SnapshotTiming, EmptyWindowDoesNotInventDiagnosticSamples)
+{
+	CSnapshotTimingTracker Tracker;
+	Tracker.Reset(0);
+
+	CSnapshotTimingSummary Summary;
+	Tracker.BeginFrame();
+	ASSERT_TRUE(Tracker.EndFrame(1000000000, &Summary));
+
+	EXPECT_EQ(Summary.m_FrameIntervalSamples, 0);
+	EXPECT_EQ(Summary.m_PumpNetworkSamples, 0);
+	EXPECT_EQ(Summary.m_MaxNetworkChunksPerFrame, 0);
 }

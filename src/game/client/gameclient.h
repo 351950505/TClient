@@ -350,6 +350,7 @@ private:
 	// only used in OnNewSnapshot
 	bool m_GameOver = false;
 	bool m_GamePaused = false;
+	int64_t m_LastSnapshotUpdatePredictionNs = 0;
 
 public:
 	IKernel *Kernel() { return IInterface::Kernel(); }
@@ -750,6 +751,7 @@ public:
 	void OnMessage(int MsgId, CUnpacker *pUnpacker, int Conn, bool Dummy) override;
 	void InvalidateSnapshot() override;
 	void OnNewSnapshot(bool DummySwapped) override;
+	int64_t LastSnapshotUpdatePredictionNs() const override { return m_LastSnapshotUpdatePredictionNs; }
 	void OnSnapshotReceived(int Conn, int Tick, const CSnapshot *pSnapshot) override;
 	void OnPredict() override;
 	void OnActivateEditor() override;
@@ -1085,6 +1087,7 @@ public:
 	vec2 TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos);
 	void TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base, vec2 Candidate, vec2 Result);
 	FastInput::CTaterDiagState m_aTaterDiagState[NUM_DUMMIES];
+	FastInput::CTaterPlusPerfStats m_aTaterPlusPerfStats[NUM_DUMMIES];
 	void TcAutoMarginCollectSample();
 	void TcAutoMarginUpdate();
 	int m_aTcNovaPilotLatencySamples[FastInput::NovaPilotJitterSampleSlots] = {};

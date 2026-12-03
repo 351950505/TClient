@@ -6,6 +6,7 @@
 #include <game/mapitems.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -13,6 +14,11 @@
 // 快速输入的纯数值部分；与预测世界分开，便于对拍原始机器码。
 namespace FastInput
 {
+	inline int64_t ElapsedMicroseconds(int64_t Start, int64_t End, int64_t Frequency)
+	{
+		return Frequency > 0 && End >= Start ? (End - Start) * 1000000LL / Frequency : 0;
+	}
+
 inline int PredictionTicks(float Amount)
 {
 	return Amount > 0.0f ? static_cast<int>(std::ceil(Amount)) : 0;
@@ -161,13 +167,143 @@ struct CTaterPlusVisualSample
 	bool m_PathBlocked = false;
 };
 
+class CTaterPlusTileCache
+{
+public:
+	class CEntry
+	{
+	public:
+		int m_Index = -1;
+		int m_GameTile = TILE_AIR;
+		int m_FrontTile = TILE_AIR;
+		bool m_Valid = false;
+	};
+
+	static constexpr size_t Capacity = 64;
+	std::array<CEntry, Capacity> m_aEntries{};
+
+	bool TryGet(int Index, int &GameTile, int &FrontTile) const
+	{
+		if(Index < 0)
+			return false;
+		const size_t Slot = static_cast<uint32_t>(Index) & (Capacity - 1);
+		const auto &Entry = m_aEntries[Slot];
+		if(!Entry.m_Valid || Entry.m_Index != Index)
+			return false;
+		GameTile = Entry.m_GameTile;
+		FrontTile = Entry.m_FrontTile;
+		return true;
+	}
+
+	void Store(int Index, int GameTile, int FrontTile)
+	{
+		if(Index < 0)
+			return;
+		const size_t Slot = static_cast<uint32_t>(Index) & (Capacity - 1);
+		m_aEntries[Slot] = {Index, GameTile, FrontTile, true};
+	}
+};
+
+class CTaterPlusPerfStats
+{
+public:
+	int64_t m_WindowStart = 0;
+	int64_t m_PredictionUs = 0;
+	int64_t m_MaxPredictionUs = 0;
+	int64_t m_ExtraTickUs = 0;
+	int64_t m_MaxExtraTickUs = 0;
+	int64_t m_SampleUs = 0;
+	int64_t m_MaxSampleUs = 0;
+	int m_PredictionCalls = 0;
+	int m_ExtraTicks = 0;
+	int m_SampleCalls = 0;
+	int m_HazardChecks = 0;
+	int m_TileReads = 0;
+	int m_TileCacheHits = 0;
+	int m_FallbackHazard = 0;
+	int m_FallbackInvalid = 0;
+	bool m_HasPreviousRenderPos = false;
+	vec2 m_PreviousRenderPos{};
+	float m_MaxFrameDelta = 0.0f;
+	float m_MaxPredictionDifference = 0.0f;
+	int m_HookState = -1;
+
+	void AddPrediction(int64_t Now, int64_t ElapsedUs, int64_t ExtraUs, int ExtraTicks)
+	{
+		if(m_WindowStart == 0)
+			m_WindowStart = Now;
+		ElapsedUs = std::max<int64_t>(ElapsedUs, 0);
+		ExtraUs = std::max<int64_t>(ExtraUs, 0);
+		++m_PredictionCalls;
+		m_PredictionUs += ElapsedUs;
+		m_MaxPredictionUs = std::max(m_MaxPredictionUs, ElapsedUs);
+		m_ExtraTicks += std::max(ExtraTicks, 0);
+		m_ExtraTickUs += ExtraUs;
+		m_MaxExtraTickUs = std::max(m_MaxExtraTickUs, ExtraUs);
+	}
+
+	void AddSample(int64_t Now, int64_t ElapsedUs, int HazardChecks, int TileReads, int TileCacheHits, int Reason)
+	{
+		if(m_WindowStart == 0)
+			m_WindowStart = Now;
+		ElapsedUs = std::max<int64_t>(ElapsedUs, 0);
+		++m_SampleCalls;
+		m_SampleUs += ElapsedUs;
+		m_MaxSampleUs = std::max(m_MaxSampleUs, ElapsedUs);
+		m_HazardChecks += std::max(HazardChecks, 0);
+		m_TileReads += std::max(TileReads, 0);
+		m_TileCacheHits += std::max(TileCacheHits, 0);
+		if(Reason == 1)
+			++m_FallbackHazard;
+		else if(Reason == 2)
+			++m_FallbackInvalid;
+	}
+
+	void AddFrame(int64_t Now, vec2 RenderPos, vec2 RegularPos, int HookState)
+	{
+		if(m_WindowStart == 0)
+			m_WindowStart = Now;
+		if(std::isfinite(RenderPos.x) && std::isfinite(RenderPos.y) &&
+			std::isfinite(RegularPos.x) && std::isfinite(RegularPos.y))
+		{
+			if(m_HasPreviousRenderPos)
+				m_MaxFrameDelta = std::max(m_MaxFrameDelta, distance(m_PreviousRenderPos, RenderPos));
+			m_MaxPredictionDifference = std::max(m_MaxPredictionDifference, distance(RenderPos, RegularPos));
+			m_PreviousRenderPos = RenderPos;
+			m_HasPreviousRenderPos = true;
+		}
+		m_HookState = HookState;
+	}
+
+	void BreakFrameSequence()
+	{
+		m_HasPreviousRenderPos = false;
+		m_HookState = -1;
+	}
+
+	bool ReadyToLog(int64_t Now, int64_t Frequency) const
+	{
+		return m_WindowStart != 0 && Frequency > 0 && Now >= m_WindowStart && Now - m_WindowStart >= Frequency;
+	}
+
+	void ResetWindow(int64_t Now)
+	{
+		const bool HasPreviousRenderPos = m_HasPreviousRenderPos;
+		const vec2 PreviousRenderPos = m_PreviousRenderPos;
+		*this = {};
+		m_WindowStart = Now;
+		m_HasPreviousRenderPos = HasPreviousRenderPos;
+		m_PreviousRenderPos = PreviousRenderPos;
+	}
+};
+
 inline vec2 TaterPlusSafeVisualPos(vec2 Base, const CTaterPlusVisualSample *pSamples, size_t Count, int FirstTick)
 {
 	vec2 Safe = Base;
-	for(size_t i = 0; i < Count; ++i)
+	for(size_t SampleIndex = 0; SampleIndex < Count; ++SampleIndex)
 	{
-		const auto &Sample = pSamples[i];
-		if(Sample.m_Tick != FirstTick + static_cast<int>(i) ||
+		const auto &Sample = pSamples[SampleIndex];
+		if(Sample.m_Tick != FirstTick + static_cast<int>(SampleIndex) ||
 			!std::isfinite(Sample.m_Pos.x) || !std::isfinite(Sample.m_Pos.y))
 			return Base;
 		if(Sample.m_PathBlocked || TaterPlusHazardTile(Sample.m_GameTile) || TaterPlusHazardTile(Sample.m_FrontTile))
@@ -179,15 +315,22 @@ inline vec2 TaterPlusSafeVisualPos(vec2 Base, const CTaterPlusVisualSample *pSam
 
 // 与碰撞层的逐像素路径采样一致；限制跳变长度，传送或失效样本不作直线外推。
 template<typename F>
-inline bool TaterPlusSegmentSafe(vec2 From, vec2 To, F &&IsHazard)
+inline bool TaterPlusSegmentSafe(vec2 From, vec2 To, F &&IsHazard, vec2 *pLastSafe)
 {
+	if(pLastSafe)
+		*pLastSafe = From;
 	const float Distance = distance(From, To);
 	if(!std::isfinite(Distance) || Distance > 256.0f)
 		return false;
 	const int Steps = std::max(1, static_cast<int>(std::ceil(Distance)));
-	for(int i = 0; i <= Steps; ++i)
-		if(IsHazard(mix(From, To, static_cast<float>(i) / Steps)))
+	for(int Step = 0; Step <= Steps; ++Step)
+	{
+		const vec2 Pos = mix(From, To, static_cast<float>(Step) / Steps);
+		if(IsHazard(Pos))
 			return false;
+		if(pLastSafe)
+			*pLastSafe = Pos;
+	}
 	return true;
 }
 

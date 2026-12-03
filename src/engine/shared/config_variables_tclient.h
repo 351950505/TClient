@@ -122,14 +122,15 @@ MACRO_CONFIG_INT(TcInputLinearVisual, tc_input_linear_visual, 0, 0, 1, CFGFLAG_C
 MACRO_CONFIG_INT(TcHookPullVisual, tc_hook_pull_visual, 100, 50, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Local hook pull visual intensity in percent (100 = vanilla). Purely visual lead/lag while your hook is attached; does not change server physics.")
 // 快速输入模式：0=Tater(原版) 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F（对齐 MeowClient-Next alpha）
 // 8=Best 9=Saiko 10=Delta 11=Cloud（2026-10-29 自 BestClient 移植，见 交接摘要 §172）
-// 15=Fast (JuKKi) 16=NovaPilot 17=Tater+；4 为历史空位永不用，旧模式编号不变。
-MACRO_CONFIG_INT(TcFastInputMode, tc_fast_input_mode, 0, 0, 17, CFGFLAG_CLIENT | CFGFLAG_SAVE, "快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+")
+// 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+；4 为历史空位永不用，旧模式编号不变。
+MACRO_CONFIG_INT(TcFastInputMode, tc_fast_input_mode, 0, 0, 18, CFGFLAG_CLIENT | CFGFLAG_SAVE, "快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+")
 // Tater+ 使用独立设置；不改写原版 Tater 的量或开关。
 MACRO_CONFIG_INT(TcTaterPlusInput, tc_tater_plus_input, 40, 1, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Tater+ prediction amount in milliseconds")
 MACRO_CONFIG_INT(TcTaterPlusInputOthers, tc_tater_plus_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Apply Tater+ fast input to other tees")
 MACRO_CONFIG_INT(TcTaterPlusRepredictHook, tc_tater_plus_repredict_hook, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Repredict Tater+ hook direction changes (requires Sub-Tick aiming disabled)")
 // Temporary diagnostics are opt-in for this session only, never saved.
 MACRO_CONFIG_INT(TcFastInputDiag, tc_fast_input_diag, 0, 0, 1, CFGFLAG_CLIENT, "Log temporary fast-input diagnostics")
+MACRO_CONFIG_INT(TcSnapshotTimingDiag, tc_snapshot_timing_diag, 0, 0, 1, CFGFLAG_CLIENT, "Log temporary snapshot timing diagnostics")
 // 各模式的量均先换算为 tick，不是秒；Tater/Ancient/Hook 的毫秒值除以 20。
 // Meow 是原生 float ticks（对齐 alpha 的 meow_input，0.0f~5.0f，默认 0.0f）；
 // Snow/Next/Salatik 用百分之一 tick 兼容整数配置；F 用千分之一 tick。
@@ -137,6 +138,9 @@ MACRO_CONFIG_FLOAT(TcMeowInput, meow_input, 0.0f, 0.0f, 5.0f, CFGFLAG_CLIENT | C
 // 旧版整数键 tc_meow_input（百分之一 tick）不在此声明，避免与原生 meow_input 混淆；
 // CGameClient 手动注册 tc_meow_input 别名做迁移。
 MACRO_CONFIG_INT(TcMeowInputOthers, tc_meow_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Meow 应用到其他玩家")
+// Meow+ 使用独立参数，默认不启用，且不参与旧 Meow 整数键迁移。
+MACRO_CONFIG_FLOAT(TcMeowPlusInput, tc_meow_plus_input, 0.0f, 0.0f, 5.0f, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Meow+ 预测量（tick，0.0~5.0）")
+MACRO_CONFIG_INT(TcMeowPlusInputOthers, tc_meow_plus_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Meow+ 应用到其他玩家")
 MACRO_CONFIG_INT(TcSnowInput, tc_snow_input, 0, 0, 500, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Snow 预测量（百分之一 tick，0~500）")
 MACRO_CONFIG_INT(TcSnowInputHookAmount, tc_snow_input_hook_amount, 37, 1, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Snow 钩子预测量（毫秒，1~100）")
 MACRO_CONFIG_INT(TcSnowInputHookAmountEnabled, tc_snow_input_hook_amount_enabled, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Snow 钩子交互时使用独立毫秒值")

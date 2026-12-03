@@ -1089,11 +1089,11 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 
 	// 快速输入模式选择（照 alpha 客户端顺序：Tater/Ancient/Next/Meow/Snow/Salatik/F，对应 mode 0/6/3/1/2/5/7；
 	// 8~11 = BestClient 四模式 Best/Saiko/Delta/Cloud，接在 F 后；12~14 = Light/Azure/BCL-Ancient；
-	// 15/16 = Fast (JuKKi)/NovaPilot；17 = Tater+ 追加在末尾；mode 4 历史空位不出现）
+	// 15/16 = Fast (JuKKi)/NovaPilot；17=Tater+、18=Meow+ 追加在末尾；mode 4 历史空位不出现）
 	{
-		static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17};
+		static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
 		static std::vector<const char *> s_vModeNames;
-		s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+")};
+		s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+"), TCLocalize("Meow+")};
 		static CUi::SDropDownState s_ModeDropDownState;
 		static CScrollRegion s_ModeDropDownScrollRegion;
 		s_ModeDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_ModeDropDownScrollRegion;
@@ -1133,6 +1133,10 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		case 1: // Meow：原生 float tick，0.0~5.0
 			Column.HSplitTop(LineSize, &Button, &Column);
 			DoSliderFloat(&g_Config.m_TcMeowInput, &g_Config.m_TcMeowInput, &Button, TCLocalize("Fast Input Amount"), 0.0f, 5.0f, 0.05f, " tick");
+			break;
+		case 18: // Meow+：独立原生 float tick，0.0~5.0
+			Column.HSplitTop(LineSize, &Button, &Column);
+			DoSliderFloat(&g_Config.m_TcMeowPlusInput, &g_Config.m_TcMeowPlusInput, &Button, TCLocalize("Fast Input Amount"), 0.0f, 5.0f, 0.05f, " tick");
 			break;
 		case 2: // Snow：Fast Input Amount（/100）+ Hook Amount(ms) + others
 			Column.HSplitTop(LineSize, &Button, &Column);
@@ -1255,6 +1259,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		{
 		case 0: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcFastInputOthers, TCLocalize("Fast Input others"), &g_Config.m_TcFastInputOthers, &Column, LineSize); break;
 		case 1: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcMeowInputOthers, TCLocalize("Extra tick other tees"), &g_Config.m_TcMeowInputOthers, &Column, LineSize); break;
+		case 18: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcMeowPlusInputOthers, TCLocalize("Extra tick other tees"), &g_Config.m_TcMeowPlusInputOthers, &Column, LineSize); break;
 		case 2: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcSnowInputOthers, TCLocalize("Snow Input others"), &g_Config.m_TcSnowInputOthers, &Column, LineSize); break;
 		case 3: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNextInputOthers, TCLocalize("Next others"), &g_Config.m_TcNextInputOthers, &Column, LineSize); break;
 		case 5: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcSalatikInputOthers, TCLocalize("Salatik input others"), &g_Config.m_TcSalatikInputOthers, &Column, LineSize); break;

@@ -407,8 +407,8 @@ public:
 class CPacketChunkUnpacker
 {
 public:
-	void FeedPacket(const NETADDR &Addr, const CNetPacketConstruct &Packet, CNetConnection *pConnection, int ClientId);
-	bool UnpackNextChunk(CNetChunk *pChunk);
+	void FeedPacket(const NETADDR &Addr, const CNetPacketConstruct &Packet, CNetConnection *pConnection, int ClientId, int64_t ReceiveTimeNs = 0);
+	bool UnpackNextChunk(CNetChunk *pChunk, int64_t *pReceiveTimeNs = nullptr);
 	void Reset();
 
 private:
@@ -419,6 +419,7 @@ private:
 	// offset of the next chunk header in m_Data.m_aChunkData
 	int m_CurrentOffset;
 	int m_ClientId;
+	int64_t m_ReceiveTimeNs = 0;
 	CNetPacketConstruct m_Data;
 };
 
@@ -630,7 +631,7 @@ public:
 	void Connect7(const NETADDR *pAddr, int NumAddrs);
 
 	// communication
-	int Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Sixup);
+	int Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Sixup, int64_t *pReceiveTimeNs = nullptr);
 	int Send(CNetChunk *pChunk);
 
 	// pumping

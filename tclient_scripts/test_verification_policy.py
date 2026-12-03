@@ -201,6 +201,10 @@ class VerificationPolicyTests(unittest.TestCase):
     def test_test_wiring_changes_select_foundation_and_matching_feature_tests(self):
         cases = (
             ("scripts/test_input.js", set(FOUNDATION_IDS) | {"input"}),
+			("tclient_scripts/test_input_pipeline.py",
+			 set(FOUNDATION_IDS) | {"smoke", "native", "build", "runtime", "input"}),
+			("tclient_scripts/input_pipeline_fixture.cpp.in",
+			 set(FOUNDATION_IDS) | {"smoke", "native", "build", "runtime", "input"}),
             ("tclient_scripts/test_verification_policy.py", set(FOUNDATION_IDS)),
             ("tclient_scripts/verification_policy.py", set(FOUNDATION_IDS)),
             ("tclient_scripts/catalog.json", set(FOUNDATION_IDS)),

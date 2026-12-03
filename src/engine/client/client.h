@@ -8,6 +8,7 @@
 #include "jitter_buffer.h"
 #include "link_probe.h"
 #include "smooth_time.h"
+#include "snapshot_timing.h"
 
 #include <base/hash.h>
 #include <base/types.h>
@@ -145,6 +146,9 @@ class CClient : public IClient, public CDemoPlayer::IListener
 
 	// [SNAPSHOT-GAP] 下行快照 tick 连续性（每个连接独立，避免主/假人两路 tick 互相干扰）
 	CSnapshotGapTracker m_aSnapshotGapTrackers[NUM_DUMMIES];
+	CSnapshotTimingTracker m_aSnapshotTimingTrackers[NUM_DUMMIES];
+	bool m_SnapshotTimingEnabled = false;
+	int m_SnapshotTimingConnection = -1;
 
 	char m_aTimeoutCodes[NUM_DUMMIES][32] = {"", ""};
 	bool m_aDidPostConnect[NUM_DUMMIES] = {false, false};
@@ -418,7 +422,7 @@ public:
 	bool PreprocessConnlessPacket7(CNetChunk *pPacket);
 	void ProcessConnlessPacket(CNetChunk *pPacket);
 	void ProcessServerInfo(int Type, NETADDR *pFrom, const void *pData, int DataSize);
-	void ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy);
+	void ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy, int64_t ReceiveTimeNs);
 
 	int UnpackAndValidateSnapshot(CSnapshot *pFrom, CSnapshotBuffer *pTo);
 

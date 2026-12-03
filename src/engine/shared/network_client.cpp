@@ -74,12 +74,15 @@ void CNetClient::ResetErrorString()
 	m_Connection.ResetErrorString();
 }
 
-int CNetClient::Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Sixup)
+int CNetClient::Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Sixup, int64_t *pReceiveTimeNs)
 {
+	if(pReceiveTimeNs)
+		*pReceiveTimeNs = 0;
+
 	while(true)
 	{
 		// Unpack next chunk from stored packet if available
-		if(m_PacketChunkUnpacker.UnpackNextChunk(pChunk))
+		if(m_PacketChunkUnpacker.UnpackNextChunk(pChunk, pReceiveTimeNs))
 		{
 			// Only return the pending packet if the peer is still
 			// available, the caller might have dropped them in
@@ -97,7 +100,12 @@ int CNetClient::Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Six
 		// TODO: empty the recvinfo
 		NETADDR Addr;
 		unsigned char *pData;
+		if(pReceiveTimeNs)
+			*pReceiveTimeNs = 0;
 		int Bytes = net_udp_recv(m_Socket, &Addr, &pData);
+		// net_udp_recv may serve a buffered datagram. This is local dequeue time,
+		// not kernel/NIC arrival time. All chunks from this datagram share it.
+		const int64_t ReceiveTimeNs = Bytes > 0 && pReceiveTimeNs ? time_get_nanoseconds().count() : 0;
 
 		// no more packets for now
 		if(Bytes <= 0)
@@ -127,6 +135,8 @@ int CNetClient::Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Six
 					pChunk->m_Flags |= NETSENDFLAG_EXTENDED;
 					mem_copy(pChunk->m_aExtraData, m_RecvBuffer.m_aExtraData, sizeof(pChunk->m_aExtraData));
 				}
+				if(pReceiveTimeNs)
+					*pReceiveTimeNs = ReceiveTimeNs;
 				return 1;
 			}
 			else
@@ -147,7 +157,7 @@ int CNetClient::Recv(CNetChunk *pChunk, SECURITY_TOKEN *pResponseToken, bool Six
 						m_RecvBuffer.m_DataSize > 0 &&
 						m_RecvBuffer.m_NumChunks > 0)
 					{
-						m_PacketChunkUnpacker.FeedPacket(Addr, m_RecvBuffer, &m_Connection, 0);
+						m_PacketChunkUnpacker.FeedPacket(Addr, m_RecvBuffer, &m_Connection, 0, ReceiveTimeNs);
 					}
 				}
 			}

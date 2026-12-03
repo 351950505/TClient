@@ -3,6 +3,8 @@
 
 #include "gameclient.h"
 
+#include "antiping_smoothing.h"
+
 // Light、Azure、BestClient-Light Ancient 的适配基于 BestProject Team（2026）的 MIT 源码。
 // 来源提交：787896f08e34532ad243372f8f8443800be5e58f；许可见 data/tclient/licenses/BestClient-Light-MIT.txt。
 
@@ -1876,6 +1878,7 @@ void CGameClient::OnSnapshotReceived(int Conn, int Tick, const CSnapshot *pSnaps
 
 void CGameClient::OnNewSnapshot(bool DummySwapped)
 {
+	m_LastSnapshotUpdatePredictionNs = 0;
 	auto &&Evolve = [this](CNetObj_Character *pCharacter, int Tick) {
 		CWorldCore TempWorld;
 		CCharacterCore TempCore = CCharacterCore();
@@ -2671,7 +2674,13 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	TcAutoMarginCollectSample();
 	m_IsDummySwapping = 0;
 	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
+	{
+		const bool SnapshotTimingEnabled = g_Config.m_TcSnapshotTimingDiag != 0;
+		const int64_t StartNs = SnapshotTimingEnabled ? time_get_nanoseconds().count() : 0;
 		UpdatePrediction();
+		if(SnapshotTimingEnabled)
+			m_LastSnapshotUpdatePredictionNs = time_get_nanoseconds().count() - StartNs;
+	}
 }
 
 std::function<bool(int, int, int, int)> CGameClient::GetScoreComparator(bool TimeScore, bool ReceivedMillisecondFinishTimes, bool Race7)
@@ -2824,13 +2833,30 @@ void CGameClient::ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld)
 
 void CGameClient::OnPredict()
 {
+	const bool CollectTaterPlusPerf = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17 && m_Snap.m_LocalClientId >= 0;
+	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	const int64_t PerfFrequency = CollectTaterPlusPerf ? time_freq() : 0;
+	const int64_t PredictionStart = CollectTaterPlusPerf ? time_get() : 0;
+	int64_t ExtraTickUs = 0;
+	int ExtraTicks = 0;
+	const auto RecordPrediction = [&]() {
+		if(!CollectTaterPlusPerf)
+			return;
+		const int64_t Now = time_get();
+		m_aTaterPlusPerfStats[PerfConnection].AddPrediction(Now,
+			FastInput::ElapsedMicroseconds(PredictionStart, Now, PerfFrequency), ExtraTickUs, ExtraTicks);
+	};
+
 	// store the previous values so we can detect prediction errors
 	CCharacterCore BeforePrevChar = m_PredictedPrevChar;
 	CCharacterCore BeforeChar = m_PredictedChar;
 
 	// we can't predict without our own id or own character
 	if(m_Snap.m_LocalClientId == -1 || !m_Snap.m_aCharacters[m_Snap.m_LocalClientId].m_Active)
+	{
+		RecordPrediction();
 		return;
+	}
 
 	// don't predict anything if we are paused
 	if(m_Snap.m_pGameInfoObj && m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_PAUSED)
@@ -2845,6 +2871,7 @@ void CGameClient::OnPredict()
 			m_PredictedPrevChar.Read(m_Snap.m_pLocalPrevCharacter);
 			m_PredictedPrevChar.m_ActiveWeapon = m_Snap.m_pLocalPrevCharacter->m_Weapon;
 		}
+		RecordPrediction();
 		return;
 	}
 
@@ -2883,7 +2910,10 @@ void CGameClient::OnPredict()
 
 	CCharacter *pLocalChar = m_PredictedWorld.GetCharacterById(m_Snap.m_LocalClientId);
 	if(!pLocalChar)
+	{
+		RecordPrediction();
 		return;
+	}
 	CCharacter *pDummyChar = nullptr;
 	if(PredictDummy())
 		pDummyChar = m_PredictedWorld.GetCharacterById(m_aLocalIds[!g_Config.m_ClDummy]);
@@ -2907,6 +2937,8 @@ void CGameClient::OnPredict()
 
 	for(int Tick = Client()->GameTick(g_Config.m_ClDummy) + 1; Tick <= FinalTickSelf; Tick++)
 	{
+		const bool MeasureExtraTick = CollectTaterPlusPerf && Tick > FinalTickRegular;
+		const int64_t ExtraTickStart = MeasureExtraTick ? time_get() : 0;
 		// fetch the previous characters
 		if(Tick == FinalTickSelf)
 		{
@@ -3065,6 +3097,13 @@ void CGameClient::OnPredict()
 		if(Tick == FinalTickRegular &&
 			TClientPrediction::ShouldCopyRegularPredictedWorld(FastInputTicks, g_Config.m_TcAntiPingImproved))
 			m_RegularPredictedWorld.CopyWorldClean(&m_PredictedWorld);
+
+		if(MeasureExtraTick)
+		{
+			const int64_t Now = time_get();
+			ExtraTickUs += FastInput::ElapsedMicroseconds(ExtraTickStart, Now, PerfFrequency);
+			++ExtraTicks;
+		}
 	}
 
 	if(FastInputTicks > 0)
@@ -3113,22 +3152,63 @@ void CGameClient::OnPredict()
 	}
 
 	// detect mispredictions of other players and make corrections smoother when possible
-	if(!SnapshotInputMode && g_Config.m_ClAntiPingSmooth &&
+	if(!SnapshotInputMode && FastInputMode() != 17 && FastInputMode() != 18 && g_Config.m_ClAntiPingSmooth &&
 		Predict() && AntiPingPlayers() &&
-		m_NewTick && m_PredictedTick >= MIN_TICK &&
-		absolute(m_PredictedTick - Client()->PredGameTick(g_Config.m_ClDummy)) <= 1 &&
-		absolute(Client()->GameTick(g_Config.m_ClDummy) - Client()->PrevGameTick(g_Config.m_ClDummy)) <= 2)
+		m_NewTick && m_PredictedTick >= MIN_TICK)
 	{
-		int PredTime = std::clamp(Client()->GetPredictionTime(), 0, 800);
-		float SmoothPace = 4 - 1.5f * PredTime / 800.f; // smoothing pace (a lower value will make the smoothing quicker)
-		int64_t Len = 1000 * PredTime * SmoothPace;
+		const int PredTime = std::clamp(Client()->GetPredictionTime(), 0, 800);
+		const int64_t Len = AntiPingSmoothing::WindowLength(PredTime, time_freq());
+		const int64_t SmoothResetTime = time_get() - time_freq();
+		const int SnapshotTickGap = Client()->GameTick(g_Config.m_ClDummy) - Client()->PrevGameTick(g_Config.m_ClDummy);
+		const bool PredictionContinuous = absolute(m_PredictedTick - Client()->PredGameTick(g_Config.m_ClDummy)) <= 1;
+		const auto TouchesTeleport = [this](vec2 Pos) {
+			const CTeleTile *pTiles = Collision()->TeleLayer();
+			return pTiles && AntiPingSmoothing::IsCharacterTeleportTile(pTiles[Collision()->GetPureMapIndex(Pos)].m_Type);
+		};
 
 		for(int i = 0; i < MAX_CLIENTS; i++)
 		{
-			if(!m_Snap.m_aCharacters[i].m_Active || i == m_Snap.m_LocalClientId || !m_aLastActive[i])
+			if(i == m_Snap.m_LocalClientId || i == m_aLocalIds[!g_Config.m_ClDummy])
 				continue;
-			vec2 NewPos = m_aClients[i].m_Predicted.m_Pos; // TClient
-			vec2 PredErr = (m_aLastPos[i] - NewPos) / (float)std::min(Client()->GetPredictionTime(), 200);
+
+			const auto &Character = m_Snap.m_aCharacters[i];
+			auto ResetSmooth = [&]() {
+				for(int Axis = 0; Axis < 2; Axis++)
+				{
+					m_aClients[i].m_aSmoothStart[Axis] = SmoothResetTime;
+					m_aClients[i].m_aSmoothLen[Axis] = 1;
+				}
+			};
+			if(!PredictionContinuous || !Character.m_Active || !m_aLastActive[i])
+			{
+				ResetSmooth();
+				continue;
+			}
+
+			const auto &Cur = Character.m_ExtendedData;
+			const auto *pPrev = Character.m_pPrevExtendedData;
+			const bool FreezeStateStable = AntiPingSmoothing::HasStableFreezeState(Character.m_HasExtendedData, pPrev != nullptr,
+				Cur.m_FreezeEnd, pPrev ? pPrev->m_FreezeEnd : 0, (Cur.m_Flags & CHARACTERFLAG_MOVEMENTS_DISABLED) != 0,
+				pPrev && (pPrev->m_Flags & CHARACTERFLAG_MOVEMENTS_DISABLED) != 0);
+			const bool CheckpointStable = AntiPingSmoothing::HasStableTeleportCheckpoint(Character.m_HasExtendedData, pPrev != nullptr,
+				Cur.m_TeleCheckpoint, pPrev ? pPrev->m_TeleCheckpoint : -1);
+			const bool HookStateStable = Character.m_Prev.m_HookState == Character.m_Cur.m_HookState &&
+						     Character.m_Prev.m_HookedPlayer == Character.m_Cur.m_HookedPlayer;
+			const vec2 PreviousSnapshotPos(Character.m_Prev.m_X, Character.m_Prev.m_Y);
+			const vec2 CurrentSnapshotPos(Character.m_Cur.m_X, Character.m_Cur.m_Y);
+			const vec2 NewPos = m_aClients[i].m_Predicted.m_Pos;
+			const float CorrectionDistance = distance(m_aLastPos[i], NewPos);
+			const float SnapshotStep = distance(PreviousSnapshotPos, CurrentSnapshotPos);
+			if(!AntiPingSmoothing::CanSmoothCorrection(Character.m_Active, m_aLastActive[i], FreezeStateStable,
+				   HookStateStable, CheckpointStable, SnapshotTickGap, CorrectionDistance, SnapshotStep) ||
+				TouchesTeleport(PreviousSnapshotPos) || TouchesTeleport(CurrentSnapshotPos))
+			{
+				ResetSmooth();
+				continue;
+			}
+
+			const int CorrectionTime = std::max(1, std::min(PredTime, 200));
+			vec2 PredErr = (m_aLastPos[i] - NewPos) / (float)CorrectionTime;
 			if(in_range(length(PredErr), 0.05f, 5.f))
 			{
 				vec2 PredPos = mix(m_aClients[i].m_PrevPredicted.m_Pos, m_aClients[i].m_Predicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
@@ -3161,11 +3241,11 @@ void CGameClient::OnPredict()
 						aMixAmount[j] = aMixAmount[j ^ 1];
 				for(int j = 0; j < 2; j++)
 				{
-					// don't smooth for longer than 700ms, or more than 300ms longer along one axis than the other axis
+					// Keep corrections short and avoid one axis lagging far behind the other.
 					int64_t Remaining = std::min({
 						(1.f - aMixAmount[j]) * Len,
-						time_freq() * 0.700f,
-						(1.f - aMixAmount[j ^ 1]) * Len + time_freq() * 0.300f,
+						time_freq() * 0.250f,
+						(1.f - aMixAmount[j ^ 1]) * Len + time_freq() * 0.100f,
 					});
 					int64_t Start = time_get() - (Len - Remaining);
 					if(!in_range(Start + Len, m_aClients[i].m_aSmoothStart[j], m_aClients[i].m_aSmoothStart[j] + Len))
@@ -3438,6 +3518,8 @@ void CGameClient::OnPredict()
 
 	if(m_NewPredictedTick)
 		m_Ghost.OnNewPredictedSnapshot();
+
+	RecordPrediction();
 }
 
 void CGameClient::OnActivateEditor()
@@ -4408,9 +4490,18 @@ void CGameClient::UpdateSpectatorCursor()
 
 void CGameClient::UpdateRenderedCharacters()
 {
-	if(!g_Config.m_TcFastInputDiag || !g_Config.m_TcFastInput || (FastInputMode() != 0 && FastInputMode() != 17))
+	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || (FastInputMode() != 0 && FastInputMode() != 17))
 		for(auto &State : m_aTaterDiagState)
 			State = {};
+	const bool TaterPlusPerfEnabled = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17 && m_Snap.m_LocalClientId >= 0;
+	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	if(!TaterPlusPerfEnabled)
+		for(auto &State : m_aTaterPlusPerfStats)
+			State = {};
+	else
+		for(int Connection = 0; Connection < NUM_DUMMIES; Connection++)
+			if(Connection != PerfConnection)
+				m_aTaterPlusPerfStats[Connection] = {};
 	const bool SnapshotInputMode = IsSnapshotInputMode();
 	const bool SnapshotInputOthers = SnapshotInputMode && GetFastInputOtherTicks() > 0;
 	if(SnapshotInputMode)
@@ -4427,7 +4518,11 @@ void CGameClient::UpdateRenderedCharacters()
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
 		if(!m_Snap.m_aCharacters[i].m_Active)
+		{
+			if(i == m_Snap.m_LocalClientId && TaterPlusPerfEnabled)
+				m_aTaterPlusPerfStats[PerfConnection].BreakFrameSequence();
 			continue;
+		}
 		m_aClients[i].m_RenderCur = m_Snap.m_aCharacters[i].m_Cur;
 		m_aClients[i].m_RenderPrev = m_Snap.m_aCharacters[i].m_Prev;
 		m_aClients[i].m_IsPredicted = false;
@@ -4486,7 +4581,7 @@ void CGameClient::UpdateRenderedCharacters()
 
 					const bool SnowAffected = (FastInputMode() == 2 || FastInputMode() == 12) && IsSnowHookAffected(i);
 					const bool LightHookLinked = FastInputMode() == 12 && IsSnowHookAffected(i);
-					const bool IndependentSmooth = (FastInputMode() == 1 || FastInputMode() == 5) && FastInputActive(i, false);
+					const bool IndependentSmooth = (FastInputMode() == 1 || FastInputMode() == 18 || FastInputMode() == 5) && FastInputActive(i, false);
 					if(FastInputImmediateOthers())
 						Pos = GetFastInputPos(i);
 					else if(g_Config.m_TcAntiPingImproved && !LightHookLinked && (SnapshotInputMode ? SnapshotInputOthers : (m_aClients[i].m_ValidAntipingSmooth || IndependentSmooth)))
@@ -4536,9 +4631,32 @@ void CGameClient::UpdateRenderedCharacters()
 				TcTaterInputDiag(i, Reason, Client()->PredGameTick(g_Config.m_ClDummy), Base, Pos, Pos);
 			}
 		}
+		if(i == m_Snap.m_LocalClientId && TaterPlusPerfEnabled)
+		{
+			const auto &Data = m_aClients[i];
+			const vec2 RegularPos = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
+			m_aTaterPlusPerfStats[PerfConnection].AddFrame(time_get(), Pos, RegularPos, m_Snap.m_aCharacters[i].m_Cur.m_HookState);
+		}
 		m_aClients[i].m_RenderPos = Pos;
 		if(Predict() && i == m_Snap.m_LocalClientId)
 			m_LocalCharacterPos = Pos;
+	}
+
+	if(TaterPlusPerfEnabled)
+	{
+		const int64_t Now = time_get();
+		const int64_t Frequency = time_freq();
+		auto &Stats = m_aTaterPlusPerfStats[PerfConnection];
+		if(Stats.ReadyToLog(Now, Frequency))
+		{
+			log_info("tater-diag", "[DEBUG-TATER-PERF] predict_calls=%d predict_us=%lld predict_max_us=%lld extra_ticks=%d extra_us=%lld extra_max_us=%lld sample_calls=%d sample_us=%lld sample_max_us=%lld scans=%d tile_reads=%d tile_cache_hits=%d fallback_hazard=%d fallback_invalid=%d frame_delta_max=%.2f prediction_delta_max=%.2f hook=%d",
+				Stats.m_PredictionCalls, static_cast<long long>(Stats.m_PredictionUs), static_cast<long long>(Stats.m_MaxPredictionUs),
+				Stats.m_ExtraTicks, static_cast<long long>(Stats.m_ExtraTickUs), static_cast<long long>(Stats.m_MaxExtraTickUs),
+				Stats.m_SampleCalls, static_cast<long long>(Stats.m_SampleUs), static_cast<long long>(Stats.m_MaxSampleUs),
+				Stats.m_HazardChecks, Stats.m_TileReads, Stats.m_TileCacheHits, Stats.m_FallbackHazard, Stats.m_FallbackInvalid,
+				Stats.m_MaxFrameDelta, Stats.m_MaxPredictionDifference, Stats.m_HookState);
+			Stats.ResetWindow(Now);
+		}
 	}
 }
 
@@ -4700,7 +4818,7 @@ vec2 CGameClient::GetSmoothPos(int ClientId)
 		else
 			ApplyFastInputOffset(ClientId, Tick, Intra);
 	};
-	if(Active && (Mode == 1 || Mode == 5 || Mode == 6 || Mode == 8))
+	if(Active && (Mode == 1 || Mode == 18 || Mode == 5 || Mode == 6 || Mode == 8))
 	{
 		int Tick = Client()->PredGameTick(g_Config.m_ClDummy);
 		float Intra = Client()->PredIntraGameTick(g_Config.m_ClDummy);
@@ -4750,7 +4868,7 @@ vec2 CGameClient::GetFastInputPos(int ClientId)
 	const bool Local = IsFastInputLocal(ClientId);
 	const bool LightAncientActive = Mode == 14 && FastInputActive(ClientId, !Local);
 	const float LightAncientAmount = LightAncientActive ? GetAncientInputAmount(ClientId) : 0.0f;
-	if(FastInputActive(ClientId, false) && (Mode == 1 || Mode == 5))
+	if(FastInputActive(ClientId, false) && (Mode == 1 || Mode == 18 || Mode == 5))
 		return GetSmoothPos(ClientId);
 	if(FastInputActive(ClientId, !IsFastInputLocal(ClientId)) && Mode == 7)
 		return GetFInputPos(ClientId);
@@ -4883,7 +5001,7 @@ vec2 CGameClient::GetFreezePos(int ClientId)
 
 	// 冻结补偿只调整基础时间线，不能丢弃所选快速输入的偏移。
 	// Meow 不依赖普通 AntiPing 平滑窗口；Best/Saiko/Delta/Cloud 也必须参与采样。
-	if(Active && (Mode == 1 || (Mode >= 8 && Mode <= 11)))
+	if(Active && (Mode == 1 || Mode == 18 || (Mode >= 8 && Mode <= 11)))
 	{
 		int Tick;
 		float Intra;
@@ -4919,13 +5037,13 @@ vec2 CGameClient::GetFreezePos(int ClientId)
 		}
 	}
 
-	if(Active && (Mode == 1 || Mode == 2 || Mode == 5))
+	if(Active && (Mode == 1 || Mode == 18 || Mode == 2 || Mode == 5))
 	{
 		// 仅 Meow 用逐轴时间窗；Snow、Salatik 每个轴都重新取得冻结时间。
-		const int64_t Now = Mode == 1 ? time_get() : 0;
+		const int64_t Now = (Mode == 1 || Mode == 18) ? time_get() : 0;
 		for(int Axis = 0; Axis < 2; Axis++)
 		{
-			if(Mode == 1)
+			if(Mode == 1 || Mode == 18)
 			{
 				const int64_t Len = std::clamp(Data.m_aSmoothLen[Axis], (int64_t)1, time_freq());
 				const int64_t TimePassed = Now - Data.m_aSmoothStart[Axis];
@@ -5176,6 +5294,8 @@ bool CGameClient::FastInputActive(int ClientId, bool Others) const
 		return Others ? g_Config.m_TcFastInputOthers : true;
 	case 1: // Meow
 		return g_Config.m_TcMeowInput > 0 && (Others ? g_Config.m_TcMeowInputOthers : true);
+	case 18: // Meow+：参数和 Meow 完全分离。
+		return g_Config.m_TcMeowPlusInput > 0 && (!Others || g_Config.m_TcMeowPlusInputOthers != 0);
 	case 2: // Snow
 		return g_Config.m_TcSnowInput > 0 && (Others ? g_Config.m_TcSnowInputOthers : true);
 	case 3: // Next
@@ -5260,6 +5380,8 @@ int CGameClient::GetFastInputPredictionTicks() const
 		return FastInput::PredictionTicks(g_Config.m_TcFastInputAmount / 20.0f);
 	case 1:
 		return static_cast<int>(std::ceil(g_Config.m_TcMeowInput));
+	case 18:
+		return static_cast<int>(std::ceil(g_Config.m_TcMeowPlusInput));
 	case 2:
 		return IsSnowHookActive() ? GetSnowHookTicks() : static_cast<int>(std::ceil(g_Config.m_TcSnowInput / 100.0f));
 	case 3:
@@ -5348,6 +5470,9 @@ void CGameClient::ApplyFastInputOffset(int ClientId, int &Tick, float &Intra)
 	case 1:
 		FastInput::OffsetAbsolute(g_Config.m_TcMeowInput, Tick, Intra);
 		break;
+	case 18:
+		FastInput::OffsetAbsolute(g_Config.m_TcMeowPlusInput, Tick, Intra);
+		break;
 	case 2:
 		if(IsSnowHookActive() && (SnowAffected || FastInputActive(ClientId, true)))
 			FastInput::OffsetMillis(g_Config.m_TcSnowInputHookAmountEnabled ? g_Config.m_TcSnowInputHookAmount : (g_Config.m_TcSnowInput + 2) / 5, Tick, Intra);
@@ -5426,7 +5551,7 @@ bool CGameClient::ReadFastInputPos(int ClientId, int Tick, float Intra, int Uppe
 	const int Cur = Tick % 200;
 	const int Mode = FastInputMode();
 	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 17));
-	const bool StrictSlots = (Mode == 1 && FastInputActive(ClientId, false)) || AuthorityStrictSlots;
+	const bool StrictSlots = ((Mode == 1 || Mode == 18) && FastInputActive(ClientId, false)) || AuthorityStrictSlots;
 	if(StrictSlots)
 	{
 		if(Data.m_aPredTick[Prev] != Tick - 1 || Data.m_aPredTick[Cur] != Tick || Tick > UpperTick)
@@ -5610,6 +5735,21 @@ void CGameClient::TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base
 
 vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos)
 {
+	const bool CollectPerf = ClientId == m_Snap.m_LocalClientId && g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17;
+	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	const int64_t PerfFrequency = CollectPerf ? time_freq() : 0;
+	const int64_t SampleStart = CollectPerf ? time_get() : 0;
+	int HazardChecks = 0;
+	int TileReads = 0;
+	int TileCacheHits = 0;
+	const auto RecordSample = [&](int Reason) {
+		if(!CollectPerf)
+			return;
+		const int64_t Now = time_get();
+		m_aTaterPlusPerfStats[PerfConnection].AddSample(Now,
+			FastInput::ElapsedMicroseconds(SampleStart, Now, PerfFrequency), HazardChecks, TileReads, TileCacheHits, Reason);
+	};
+
 	const int UpperTick = Client()->PredGameTick(g_Config.m_ClDummy) +
 		(IsFastInputLocal(ClientId) ? GetFastInputPredictionTicks() : GetFastInputOtherTicks());
 	int TargetTick = BaseTick;
@@ -5617,6 +5757,7 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 	ApplyFastInputOffset(ClientId, TargetTick, TargetIntra);
 	const auto &Data = m_aClients[ClientId];
 	const auto Fallback = [&](int Reason, vec2 Candidate) {
+		RecordSample(Reason);
 		TcTaterInputDiag(ClientId, Reason, TargetTick, BasePos, Candidate, BasePos);
 		return BasePos;
 	};
@@ -5629,10 +5770,28 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 			return Fallback(2, BasePos);
 	const vec2 RegularPos = BasePos;
 	BasePos = mix(Data.m_aPredPos[(BaseTick - 1) % 200], Data.m_aPredPos[BaseTick % 200], BaseIntra);
+	FastInput::CTaterPlusTileCache TileCache;
+	const auto ReadTiles = [&](int Index, int &GameTile, int &FrontTile) {
+		if(TileCache.TryGet(Index, GameTile, FrontTile))
+		{
+			if(CollectPerf)
+				++TileCacheHits;
+			return;
+		}
+		if(CollectPerf)
+			TileReads += 2;
+		GameTile = Collision()->GetTileIndex(Index);
+		FrontTile = Collision()->GetFrontTileIndex(Index);
+		TileCache.Store(Index, GameTile, FrontTile);
+	};
 	const auto IsHazard = [&](vec2 Pos) {
+		if(CollectPerf)
+			++HazardChecks;
 		const int Index = Collision()->GetPureMapIndex(Pos);
-		if(FastInput::TaterPlusHazardTile(Collision()->GetTileIndex(Index)) ||
-			FastInput::TaterPlusHazardTile(Collision()->GetFrontTileIndex(Index)))
+		int GameTile;
+		int FrontTile;
+		ReadTiles(Index, GameTile, FrontTile);
+		if(FastInput::TaterPlusHazardTile(GameTile) || FastInput::TaterPlusHazardTile(FrontTile))
 			return true;
 		// 死亡砖也检查与预测角色相同的四角，冻结砖仍按中心路径。
 		constexpr float Offset = CCharacterCore::PhysicalSize() / 3.0f;
@@ -5640,7 +5799,8 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 			for(const float Y : {-Offset, Offset})
 			{
 				const int Corner = Collision()->GetPureMapIndex(Pos + vec2(X, Y));
-				if(Collision()->GetTileIndex(Corner) == TILE_DEATH || Collision()->GetFrontTileIndex(Corner) == TILE_DEATH)
+				ReadTiles(Corner, GameTile, FrontTile);
+				if(GameTile == TILE_DEATH || FrontTile == TILE_DEATH)
 					return true;
 			}
 		return false;
@@ -5648,6 +5808,7 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 	// 普通时间线已经进水时不伪装成仍在岸上；新模式只约束额外提前量。
 	if(IsHazard(RegularPos))
 	{
+		RecordSample(1);
 		TcTaterInputDiag(ClientId, 1, TargetTick, RegularPos, BasePos, RegularPos);
 		return RegularPos;
 	}
@@ -5661,16 +5822,19 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 	for(int Tick = BaseTick; Tick <= TargetTick; ++Tick)
 	{
 		Candidate = Tick == TargetTick ? mix(Data.m_aPredPos[(Tick - 1) % 200], Data.m_aPredPos[Tick % 200], TargetIntra) : Data.m_aPredPos[Tick % 200];
-		if(!FastInput::TaterPlusSegmentSafe(Previous, Candidate, IsHazard))
+		vec2 LastSafeSegmentPos = Previous;
+		if(!FastInput::TaterPlusSegmentSafe(Previous, Candidate, IsHazard, &LastSafeSegmentPos))
 		{
-			Reason = 1;
-			aSamples[Count++] = {Candidate, Tick, TILE_AIR, TILE_AIR, true};
+			const float SegmentDistance = distance(Previous, Candidate);
+			Reason = std::isfinite(SegmentDistance) && SegmentDistance <= 256.0f ? 1 : 2;
+			aSamples[Count++] = {LastSafeSegmentPos, Tick, TILE_AIR, TILE_AIR};
 			break;
 		}
 		aSamples[Count++] = {Candidate, Tick, TILE_AIR, TILE_AIR};
 		Previous = Candidate;
 	}
 	const vec2 Pos = FastInput::TaterPlusSafeVisualPos(BasePos, aSamples, Count, BaseTick);
+	RecordSample(Reason);
 	TcTaterInputDiag(ClientId, Reason, TargetTick, BasePos, Candidate, Pos);
 	return Pos;
 }

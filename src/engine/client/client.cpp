@@ -2046,7 +2046,7 @@ static CServerCapabilities GetServerCapabilities(int Version, int Flags, bool Si
 	return Result;
 }
 
-void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
+void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy, int64_t ReceiveTimeNs)
 {
 	CUnpacker Unpacker;
 	Unpacker.Reset(pPacket->m_pData, pPacket->m_DataSize);
@@ -2614,6 +2614,13 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 				if((NumParts < CSnapshot::MAX_PARTS && m_aSnapshotParts[Conn] == (((uint64_t)(1) << NumParts) - 1)) ||
 					(NumParts == CSnapshot::MAX_PARTS && m_aSnapshotParts[Conn] == std::numeric_limits<uint64_t>::max()))
 				{
+					const bool CollectSnapshotTiming = m_SnapshotTimingEnabled && Conn == m_SnapshotTimingConnection;
+					const int64_t SnapshotDecodeStartNs = CollectSnapshotTiming ? time_get_nanoseconds().count() : 0;
+					const auto RecordSnapshotDecode = [&]() {
+						if(CollectSnapshotTiming)
+							m_aSnapshotTimingTrackers[Conn].RecordSnapshotDecode(time_get_nanoseconds().count() - SnapshotDecodeStartNs);
+					};
+
 					CSnapshotDeltaBuffer TmpBuffer2;
 					CSnapshotBuffer TmpBuffer3;
 
@@ -2638,6 +2645,7 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 							// ack snapshot
 							m_aAckGameTick[Conn] = -1;
 							SendInput();
+							RecordSnapshotDecode();
 							return;
 						}
 					}
@@ -2651,7 +2659,10 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 						int IntSize = CVariableInt::Decompress(m_aaSnapshotIncomingData[Conn], m_aSnapshotIncomingDataSize[Conn], TmpBuffer2.m_aData, sizeof(TmpBuffer2.m_aData));
 
 						if(IntSize < 0) // failure during decompression
+						{
+							RecordSnapshotDecode();
 							return;
+						}
 
 						pDeltaData = TmpBuffer2.m_aData;
 						DeltaSize = IntSize;
@@ -2662,11 +2673,13 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 					if(SnapSize < 0)
 					{
 						dbg_msg("client", "delta unpack failed. error=%d", SnapSize);
+						RecordSnapshotDecode();
 						return;
 					}
 					if(!TmpBuffer3.AsSnapshot()->IsValid(SnapSize))
 					{
 						dbg_msg("client", "snapshot invalid. SnapSize=%d, DeltaSize=%d", SnapSize, DeltaSize);
+						RecordSnapshotDecode();
 						return;
 					}
 
@@ -2683,6 +2696,7 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 							SendInput();
 							m_SnapCrcErrors = 0;
 						}
+						RecordSnapshotDecode();
 						return;
 					}
 					else
@@ -2717,12 +2731,16 @@ void CClient::ProcessServerPacket(CNetChunk *pPacket, int Conn, bool Dummy)
 					if(AltSnapSize < 0)
 					{
 						dbg_msg("client", "unpack snapshot and validate failed. error=%d", AltSnapSize);
+						RecordSnapshotDecode();
 						return;
 					}
 
+					RecordSnapshotDecode();
 					// add new
 					const int64_t SnapshotTime = time_get();
 					m_aSnapshotStorage[Conn].Add(GameTick, SnapshotTime, SnapSize, TmpBuffer3.AsSnapshot(), AltSnapSize, AltSnapBuffer.AsSnapshot());
+					if(CollectSnapshotTiming)
+						m_aSnapshotTimingTrackers[Conn].RecordValidatedSnapshot(ReceiveTimeNs, GameTick);
 					GameClient()->OnSnapshotReceived(Conn, GameTick, AltSnapBuffer.AsSnapshot());
 					// [SNAPSHOT-GAP] only fully verified snapshots count, so CRC/unpack
 					// failures returned above never look like downstream packet loss.
@@ -3213,8 +3231,12 @@ void CClient::PumpNetwork()
 	SECURITY_TOKEN ResponseToken;
 	for(int Conn = 0; Conn < NUM_CONNS; Conn++)
 	{
-		while(m_aNetClient[Conn].Recv(&Packet, &ResponseToken, IsSixup()))
+		const bool TrackReceiveTime = m_SnapshotTimingEnabled && Conn == m_SnapshotTimingConnection;
+		int64_t ReceiveTimeNs = 0;
+		while(m_aNetClient[Conn].Recv(&Packet, &ResponseToken, IsSixup(), TrackReceiveTime ? &ReceiveTimeNs : nullptr))
 		{
+			if(TrackReceiveTime)
+				m_aSnapshotTimingTrackers[Conn].RecordNetworkChunk();
 			if(Packet.m_ClientId == -1)
 			{
 				if(ResponseToken != NET_SECURITY_TOKEN_UNKNOWN && !PreprocessConnlessPacket7(&Packet))
@@ -3225,7 +3247,7 @@ void CClient::PumpNetwork()
 			}
 			if(Conn == CONN_MAIN || Conn == CONN_DUMMY)
 			{
-				ProcessServerPacket(&Packet, Conn, g_Config.m_ClDummy ^ Conn);
+				ProcessServerPacket(&Packet, Conn, g_Config.m_ClDummy ^ Conn, ReceiveTimeNs);
 			}
 		}
 	}
@@ -3312,6 +3334,23 @@ float CClient::DownlinkLossPercent() const
 
 void CClient::Update()
 {
+	const bool SnapshotTimingEnabled = g_Config.m_TcSnapshotTimingDiag != 0 && State() == IClient::STATE_ONLINE;
+	const int SnapshotTimingConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	if(SnapshotTimingEnabled != m_SnapshotTimingEnabled || SnapshotTimingConnection != m_SnapshotTimingConnection)
+	{
+		const int64_t NowNs = SnapshotTimingEnabled ? time_get_nanoseconds().count() : 0;
+		for(auto &SnapshotTimingTracker : m_aSnapshotTimingTrackers)
+			SnapshotTimingTracker.Reset(NowNs);
+		m_SnapshotTimingEnabled = SnapshotTimingEnabled;
+		m_SnapshotTimingConnection = SnapshotTimingConnection;
+	}
+	if(SnapshotTimingEnabled)
+	{
+		const int64_t FrameStartNs = time_get_nanoseconds().count();
+		m_aSnapshotTimingTrackers[SnapshotTimingConnection].BeginFrame();
+		m_aSnapshotTimingTrackers[SnapshotTimingConnection].RecordFrameStart(FrameStartNs);
+	}
+
 	const int64_t FrameNow = time_get();
 	const int64_t Frequency = time_freq();
 	m_LinkProbeTracker.OnFrame(FrameNow, Frequency);
@@ -3322,7 +3361,10 @@ void CClient::Update()
 		else
 			JitterBuffer.Reset();
 	}
+	const int64_t PumpNetworkStartNs = SnapshotTimingEnabled ? time_get_nanoseconds().count() : 0;
 	PumpNetwork();
+	if(SnapshotTimingEnabled)
+		m_aSnapshotTimingTrackers[SnapshotTimingConnection].RecordPumpNetwork(time_get_nanoseconds().count() - PumpNetworkStartNs);
 
 	// [DUP-UPSTREAM] 独立探针 + 自适应复制份数
 	const bool MainOnline = State() == IClient::STATE_ONLINE && m_aNetClient[CONN_MAIN].State() == NETSTATE_ONLINE;
@@ -3488,6 +3530,18 @@ void CClient::Update()
 	}
 	else if(State() == IClient::STATE_ONLINE)
 	{
+		// Packet handling can switch the active dummy during PumpNetwork.
+		const bool TimeActiveConnection = SnapshotTimingEnabled && g_Config.m_ClDummy == SnapshotTimingConnection;
+		const auto OnNewSnapshotTimed = [&](bool DummySwapped) {
+			const int64_t StartNs = TimeActiveConnection ? time_get_nanoseconds().count() : 0;
+			GameClient()->OnNewSnapshot(DummySwapped);
+			if(TimeActiveConnection)
+			{
+				m_aSnapshotTimingTrackers[SnapshotTimingConnection].RecordSnapshotApply(time_get_nanoseconds().count() - StartNs);
+				m_aSnapshotTimingTrackers[SnapshotTimingConnection].RecordUpdatePrediction(GameClient()->LastSnapshotUpdatePredictionNs());
+			}
+		};
+
 		if(m_LastDummy != (bool)g_Config.m_ClDummy)
 		{
 			// Invalidate references to !m_ClDummy snapshots
@@ -3526,7 +3580,7 @@ void CClient::Update()
 			if(m_LastDummy != (bool)g_Config.m_ClDummy && m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV])
 			{
 				// Load snapshot for m_ClDummy
-				GameClient()->OnNewSnapshot(true);
+				OnNewSnapshotTimed(true);
 				Repredict = true;
 			}
 
@@ -3545,7 +3599,7 @@ void CClient::Update()
 				m_aCurGameTick[g_Config.m_ClDummy] = m_aapSnapshots[g_Config.m_ClDummy][SNAP_CURRENT]->m_Tick;
 				m_aPrevGameTick[g_Config.m_ClDummy] = m_aapSnapshots[g_Config.m_ClDummy][SNAP_PREV]->m_Tick;
 
-				GameClient()->OnNewSnapshot(false);
+				OnNewSnapshotTimed(false);
 				Repredict = true;
 			}
 
@@ -3589,7 +3643,12 @@ void CClient::Update()
 			if(Repredict)
 			{
 				if(m_aPredTick[g_Config.m_ClDummy] > m_aCurGameTick[g_Config.m_ClDummy] && m_aPredTick[g_Config.m_ClDummy] < m_aCurGameTick[g_Config.m_ClDummy] + MaxLatencyTicks())
+				{
+					const int64_t StartNs = TimeActiveConnection ? time_get_nanoseconds().count() : 0;
 					GameClient()->OnPredict();
+					if(TimeActiveConnection)
+						m_aSnapshotTimingTrackers[SnapshotTimingConnection].RecordRepredict(time_get_nanoseconds().count() - StartNs);
+				}
 			}
 
 			// fetch server info if we don't have it
@@ -3624,6 +3683,50 @@ void CClient::Update()
 				}
 				m_CurrentServerCurrentPingTime = NowPing;
 				m_CurrentServerNextPingTime = NowPing + 600 * Freq; // ping every 10 minutes
+			}
+		}
+
+		if(SnapshotTimingEnabled)
+		{
+			CSnapshotTimingSummary Summary;
+			if(m_aSnapshotTimingTrackers[SnapshotTimingConnection].EndFrame(time_get_nanoseconds().count(), &Summary))
+			{
+				const CSnapshotDequeueGapFrame &Gap = Summary.m_WidestGapFrame;
+				const CSnapshotGapTracker &TickGaps = m_aSnapshotGapTrackers[SnapshotTimingConnection];
+				const int64_t GapNow = time_get();
+				const int RecentGapTicks = TickGaps.RecentLossPercent(GapNow) < 0.0f ? -1 : TickGaps.RecentLossTicks(GapNow);
+				dbg_msg("snapshot-timing", "conn=%d source=app-dequeue cause=ambiguous window=%lldms validated=%d dequeue_intervals=%d avg=%lldus max=%lldus max_gap_frame(start_interval=%lldus chunks=%d validated=%d pump_all=%lldus ticks=%d..%d tick_delta=%d) est_gap_ticks_10s=%d(-1=unknown) decode=%d avg=%lldus max=%lldus apply=%d avg=%lldus max=%lldus update_pred=%d avg=%lldus max=%lldus predict=%d avg=%lldus max=%lldus frame_interval=%d avg=%lldus max=%lldus pump_network=%d avg=%lldus max=%lldus net_chunks_max=%d frame_max=%d/%d/%d/%d",
+					SnapshotTimingConnection,
+					static_cast<long long>(Summary.m_WindowDurationMs),
+					Summary.m_ValidatedSnapshots,
+					Summary.m_DequeueIntervals,
+					static_cast<long long>(Summary.m_AvgDequeueIntervalUs),
+					static_cast<long long>(Summary.m_MaxDequeueIntervalUs),
+					static_cast<long long>(Gap.m_FrameIntervalUs), Gap.m_Chunks, Gap.m_Snapshots, static_cast<long long>(Gap.m_PumpUs),
+					Gap.m_FromTick, Gap.m_ToTick, Gap.m_FromTick < 0 ? -1 : Gap.m_ToTick - Gap.m_FromTick, RecentGapTicks,
+					Summary.m_DecodeSamples,
+					static_cast<long long>(Summary.m_AvgDecodeUs),
+					static_cast<long long>(Summary.m_MaxDecodeUs),
+					Summary.m_SnapshotApplySamples,
+					static_cast<long long>(Summary.m_AvgSnapshotApplyUs),
+					static_cast<long long>(Summary.m_MaxSnapshotApplyUs),
+					Summary.m_UpdatePredictionSamples,
+					static_cast<long long>(Summary.m_AvgUpdatePredictionUs),
+					static_cast<long long>(Summary.m_MaxUpdatePredictionUs),
+					Summary.m_RepredictSamples,
+					static_cast<long long>(Summary.m_AvgRepredictUs),
+					static_cast<long long>(Summary.m_MaxRepredictUs),
+					Summary.m_FrameIntervalSamples,
+					static_cast<long long>(Summary.m_AvgFrameIntervalUs),
+					static_cast<long long>(Summary.m_MaxFrameIntervalUs),
+					Summary.m_PumpNetworkSamples,
+					static_cast<long long>(Summary.m_AvgPumpNetworkUs),
+					static_cast<long long>(Summary.m_MaxPumpNetworkUs),
+					Summary.m_MaxNetworkChunksPerFrame,
+					Summary.m_MaxSnapshotsPerFrame,
+					Summary.m_MaxSnapshotApplyPerFrame,
+					Summary.m_MaxUpdatePredictionPerFrame,
+					Summary.m_MaxRepredictPerFrame);
 			}
 		}
 

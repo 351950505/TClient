@@ -110,6 +110,12 @@ SUITES = [
         "groups": ["runtime", "input"], "quick": False,
         "evidence": "检查生产预测调用接线；复制策略由原生 testrunner 用例执行", "timeout": 30,
     },
+    {
+        "id": "input-pipeline", "type": "built-fixture", "target": "tclient-input-pipeline",
+        "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
+        "groups": ["runtime", "input", "build"], "quick": False,
+        "evidence": "真实 CGameClient 函数体连续帧夹具（当前源码树 MSVC；非完整客户端/在线实测）", "timeout": 120,
+    },
 ]
 
 COVERAGE_GAPS = [

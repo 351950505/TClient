@@ -40,13 +40,14 @@ void CNetChunk::AssertSizeSanity() const
 	}
 }
 
-void CPacketChunkUnpacker::FeedPacket(const NETADDR &Addr, const CNetPacketConstruct &Packet, CNetConnection *pConnection, int ClientId)
+void CPacketChunkUnpacker::FeedPacket(const NETADDR &Addr, const CNetPacketConstruct &Packet, CNetConnection *pConnection, int ClientId, int64_t ReceiveTimeNs)
 {
 	dbg_assert(!m_Valid, "Chunk unpacker is already unpacking");
 	m_Valid = true;
 	m_Addr = Addr;
 	m_pConnection = pConnection;
 	m_ClientId = ClientId;
+	m_ReceiveTimeNs = ReceiveTimeNs;
 	m_CurrentChunk = 0;
 	m_CurrentOffset = 0;
 	m_Data = Packet;
@@ -54,8 +55,10 @@ void CPacketChunkUnpacker::FeedPacket(const NETADDR &Addr, const CNetPacketConst
 		"Invalid packet for chunk unpacker: flags=%d size=%d chunks=%d", m_Data.m_Flags, m_Data.m_DataSize, m_Data.m_NumChunks);
 }
 
-bool CPacketChunkUnpacker::UnpackNextChunk(CNetChunk *pChunk)
+bool CPacketChunkUnpacker::UnpackNextChunk(CNetChunk *pChunk, int64_t *pReceiveTimeNs)
 {
+	if(pReceiveTimeNs)
+		*pReceiveTimeNs = 0;
 	if(!m_Valid)
 	{
 		return false;
@@ -122,6 +125,8 @@ bool CPacketChunkUnpacker::UnpackNextChunk(CNetChunk *pChunk)
 		pChunk->m_Flags = Header.m_Flags;
 		pChunk->m_DataSize = Header.m_Size;
 		pChunk->m_pData = pData;
+		if(pReceiveTimeNs)
+			*pReceiveTimeNs = m_ReceiveTimeNs;
 		return true;
 	}
 }
@@ -129,6 +134,7 @@ bool CPacketChunkUnpacker::UnpackNextChunk(CNetChunk *pChunk)
 void CPacketChunkUnpacker::Reset()
 {
 	m_Valid = false;
+	m_ReceiveTimeNs = 0;
 }
 
 bool CNetBase::IsValidConnectionOrientedPacket(const CNetPacketConstruct *pPacket)

@@ -1,0 +1,577 @@
+#include <game/client/fastinput.h>
+#include <iostream>
+#include <string>
+#include <iterator>
+#include <algorithm>
+
+constexpr int MAX_CLIENTS = 4;
+constexpr int NUM_DUMMIES = 2;
+
+struct CCharacterCore
+{
+	static constexpr float PhysicalSize() { return 28.0f; }
+};
+
+constexpr int HOOK_FLYING = 1;
+constexpr int HOOK_GRABBED = 5;
+
+struct
+{
+@CONFIG_FIELDS@
+} g_Config;
+
+long long time_get() { return 100; }
+long long time_freq() { return 1000; }
+void log_info(const char *, const char *, ...) {}
+
+template<typename T>
+bool in_range(T Value, T Low, T High)
+{
+	return Value >= Low && Value <= High;
+}
+
+constexpr int WEAPON_NINJA = 5;
+constexpr int WEAPON_GUN = 1;
+
+struct NetChar
+{
+	int m_X = 0;
+	int m_Y = 0;
+	int m_Angle = 0;
+	int m_Weapon = 0;
+	int m_AttackTick = 0;
+	int m_HookState = 0;
+};
+
+struct Core
+{
+	void Write(NetChar *pCharacter) const
+	{
+		pCharacter->m_X = static_cast<int>(m_Pos.x);
+		pCharacter->m_Y = static_cast<int>(m_Pos.y);
+	}
+
+	int m_ActiveWeapon = 0;
+	vec2 m_Pos = vec2(0, 0);
+	vec2 m_Vel = vec2(0, 0);
+	int m_FreezeEnd = 0;
+	int m_HookState = 0;
+	int HookedPlayer() const { return -1; }
+};
+
+struct CCharacter
+{
+	bool m_NinjaJetpack = false;
+	int m_FreezeAccumulation = 0;
+	int m_AliveAccumulation = 0;
+	int m_FreezeTime = 0;
+	Core m_Core;
+	Core *Core() { return &m_Core; }
+	bool IsInterfering() const { return true; }
+	int GetAttackTick() const { return 0; }
+};
+
+struct World
+{
+	CCharacter m_Character;
+	CCharacter *GetCharacterById(int) { return &m_Character; }
+};
+
+struct FakeClient
+{
+	bool m_IsLocalFrozen = false;
+	int m_PredictedTick = 100;
+	int m_FreezeTick = 98;
+	float m_IntraTick = 0.25f;
+	int PredGameTick(int) const { return m_PredictedTick; }
+	float PredIntraGameTick(int) const { return m_IntraTick; }
+	float IntraGameTick(int) const { return m_IntraTick; }
+	int PrevGameTick(int) const { return 90; }
+	int GameTickSpeed() const { return 50; }
+	void GetSmoothFreezeTick(int *pTick, float *pIntra, float)
+	{
+		*pTick = m_FreezeTick;
+		*pIntra = m_IntraTick;
+	}
+	void GetSmoothTick(int *pTick, float *pIntra, float)
+	{
+		*pTick = m_PredictedTick;
+		*pIntra = m_IntraTick;
+	}
+};
+
+class CGameClient
+{
+public:
+	struct CClientData
+	{
+		bool m_IsPredicted = false;
+		bool m_IsPredictedLocal = false;
+		bool m_ValidAntipingSmooth = false;
+		int m_FreezeEnd = 0;
+		NetChar m_RenderCur;
+		NetChar m_RenderPrev;
+		vec2 m_RenderPos = vec2(0, 0);
+		vec2 m_PrevImprovedPredPos = vec2(0, 0);
+		vec2 m_ImprovedPredPos = vec2(0, 0);
+		Core m_PrevPredicted;
+		Core m_Predicted;
+		Core m_PrevRegularPredicted;
+		Core m_RegularPredicted;
+		vec2 m_aPredPos[200]{};
+		int m_aPredTick[200]{};
+		long long m_aSmoothLen[2]{};
+		long long m_aSmoothStart[2]{};
+	};
+
+	CClientData m_aClients[MAX_CLIENTS];
+	struct
+	{
+		int m_LocalClientId = 0;
+		struct
+		{
+			bool m_Active = false;
+			NetChar m_Cur;
+			NetChar m_Prev;
+		} m_aCharacters[MAX_CLIENTS];
+	} m_Snap;
+	vec2 m_LocalCharacterPos = vec2(0, 0);
+	int m_aLocalIds[2]{0, 1};
+	bool m_aReceivedPreInput[2]{};
+	int m_aTcNovaPilotLatencySamples[16]{};
+	int m_TcNovaPilotLatencySampleCount = 0;
+	int m_SmoothTick = 0;
+	float m_SmoothIntraTick = 0;
+	bool Predict() const { return true; }
+	int AntiPingPlayers() const { return 1; }
+	bool AntiPingGunfire() const { return false; }
+	bool IsOtherTeam(int) const { return false; }
+	vec2 ApplyAncientInputPost(int, vec2 Pos) { return Pos; }
+	FakeClient m_Client;
+	FakeClient *m_pClient = &m_Client;
+	FakeClient *Client() const { return const_cast<FakeClient *>(&m_Client); }
+	World m_PredictedWorld;
+	World m_ExtraPredictedWorld;
+	FastInput::CTaterDiagState m_aTaterDiagState[2];
+	FastInput::CTaterPlusPerfStats m_aTaterPlusPerfStats[2];
+	int m_DiagReason = 0;
+	void TcTaterInputDiag(int, int Reason, int, vec2, vec2, vec2) { m_DiagReason = Reason; }
+	struct CCollision
+	{
+		int m_GameTile = 0;
+		int m_FrontTile = 0;
+		int m_HazardIndex = -1;
+		int m_HazardGame = 0;
+		int m_HazardFront = 0;
+		int GetPureMapIndex(vec2 Pos) const { return static_cast<int>(std::floor((Pos.x + 64.0f) / 32.0f)); }
+		int GetTileIndex(int Index) const { return Index == m_HazardIndex ? m_HazardGame : m_GameTile; }
+		int GetFrontTileIndex(int Index) const { return Index == m_HazardIndex ? m_HazardFront : m_FrontTile; }
+	} m_Collision;
+	const CCollision *Collision() const { return &m_Collision; }
+	bool PredictDummy() const { return false; }
+	bool IsSnowHookActive() const { return false; }
+	bool IsSnowHookAffected(int) const { return false; }
+	bool TcLightUseHookLogic() const { return false; }
+	bool TcLightIsHookLinkedClient(int) const { return false; }
+	int TcLightHookTickOffset() const { return 1; }
+	int GetSnowHookTicks() const { return 1; }
+	bool FastInputImmediateOthers() const { return false; }
+	float GetAncientInputAmount(int) { return 1; }
+	vec2 GetFInputPos(int) { return vec2(0, 0); }
+	vec2 TcBclAncientSamplePos(int, float, bool, int, float) const { return vec2(0, 0); }
+
+@METHOD_DECLARATIONS@
+};
+
+@METHOD_BODIES@
+
+int g_Failures = 0;
+int g_Cases = 0;
+
+void check(bool Condition, const char *pName)
+{
+	++g_Cases;
+	if(!Condition)
+	{
+		++g_Failures;
+		std::cout << "FAIL " << pName << "\n";
+	}
+}
+
+void init(CGameClient &Client, int Mode)
+{
+	g_Config = {};
+	g_Config.m_TcFastInput = 1;
+	g_Config.m_TcFastInputMode = Mode;
+	g_Config.m_TcJukkiInput = 1000;
+	g_Config.m_TcNovapilotInput = 100;
+	g_Config.m_TcFastInputAmount = 20;
+	g_Config.m_TcTaterPlusInput = 40;
+	g_Config.m_TcUnfreezeLagDelayTicks = 25;
+	for(auto &ClientData : Client.m_aClients)
+	{
+		ClientData.m_PrevPredicted.m_Pos = vec2(-10, 0);
+		ClientData.m_Predicted.m_Pos = vec2(0, 0);
+		ClientData.m_PrevRegularPredicted.m_Pos = vec2(-10, 0);
+		ClientData.m_RegularPredicted.m_Pos = vec2(0, 0);
+		for(int Tick = 90; Tick <= 110; Tick++)
+		{
+			ClientData.m_aPredTick[Tick % 200] = Tick;
+			ClientData.m_aPredPos[Tick % 200] = vec2(static_cast<float>(Tick - 100) * 10, 0);
+		}
+	}
+}
+
+void checkTaterPlusEdgeSequence(bool FreezeAdjustedClock)
+{
+	CGameClient Client;
+	init(Client, 17);
+	g_Config.m_TcTaterPlusInput = 40;
+	g_Config.m_TcRemoveAnti = FreezeAdjustedClock;
+	Client.m_Collision.m_HazardIndex = 3;
+	Client.m_Collision.m_HazardGame = TILE_FREEZE;
+	CGameClient::CClientData &ClientData = Client.m_aClients[0];
+	Client.m_Client.m_PredictedTick = 100;
+	Client.m_Client.m_FreezeTick = 99;
+	ClientData.m_PrevRegularPredicted.m_Pos = vec2(30.25f, 0);
+	ClientData.m_RegularPredicted.m_Pos = vec2(30.25f, 0);
+
+	if(FreezeAdjustedClock)
+	{
+		ClientData.m_aPredPos[98] = vec2(30.25f, 0);
+		ClientData.m_aPredPos[99] = vec2(30.25f, 0);
+		ClientData.m_aPredPos[100] = vec2(32.25f, 0);
+		ClientData.m_aPredPos[101] = vec2(36.25f, 0);
+	}
+	else
+	{
+		ClientData.m_aPredPos[99] = vec2(30.25f, 0);
+		ClientData.m_aPredPos[100] = vec2(30.25f, 0);
+		ClientData.m_aPredPos[101] = vec2(32.25f, 0);
+		ClientData.m_aPredPos[102] = vec2(36.25f, 0);
+	}
+
+	const vec2 Before = FreezeAdjustedClock ? Client.GetFreezePos(0) : Client.GetFastInputPos(0);
+	Client.m_Client.m_PredictedTick = 101;
+	Client.m_Client.m_FreezeTick = 100;
+	ClientData.m_PrevRegularPredicted.m_Pos = vec2(30, 0);
+	ClientData.m_RegularPredicted.m_Pos = vec2(30, 0);
+	ClientData.m_aPredPos[100] = vec2(29, 0);
+	ClientData.m_aPredPos[101] = vec2(30, 0);
+	ClientData.m_aPredPos[102] = vec2(30, 0);
+	ClientData.m_aPredPos[103] = vec2(30, 0);
+	const vec2 After = FreezeAdjustedClock ? Client.GetFreezePos(0) : Client.GetFastInputPos(0);
+
+	if(FreezeAdjustedClock)
+	{
+		check(std::fabs(Before.x - 31.25f) < 0.001f, "freeze clock reaches last safe sub-tick");
+		check(Before.x < 32.0f && After.x < 32.0f, "freeze clock frames stay out of freeze");
+		check(std::fabs(After.x - Before.x) < 10.0f, "freeze clock avoids a full-tick rewind");
+	}
+	else
+	{
+		check(std::fabs(Before.x - 31.25f) < 0.001f, "ordinary clock reaches last safe sub-tick");
+		check(Before.x < 32.0f && After.x < 32.0f, "ordinary clock frames stay out of freeze");
+		check(std::fabs(After.x - Before.x) < 10.0f, "ordinary clock avoids a full-tick rewind");
+	}
+}
+
+int main()
+{
+	{
+		CGameClient Client;
+		init(Client, 17);
+		check(Client.GetFastInputPredictionTicks() == 2, "Tater+ default horizon two ticks");
+		check(Client.GetFastInputPos(0) == vec2(12.5f, 0), "Tater+ shows two ticks ahead");
+		check(Client.GetFastInputPos(2) == vec2(-7.5f, 0), "Tater+ others default off");
+		g_Config.m_TcFastInputMode = 0;
+		check(Client.GetFastInputPredictionTicks() == 1 && Client.GetFastInputPos(0) == vec2(2.5f, 0), "original Tater keeps 20ms");
+		g_Config.m_TcTaterPlusInput = 100;
+		check(Client.GetFastInputPos(0) == vec2(2.5f, 0), "Tater+ parameter never changes Tater");
+	}
+	{
+		CGameClient Client;
+		init(Client, 18);
+		g_Config.m_TcMeowInput = 1.0f;
+		g_Config.m_TcMeowPlusInput = 2.0f;
+		g_Config.m_TcFastInputAmount = 40;
+		check(Client.FastInputActive(0, false), "Meow+ is active with its own amount");
+		check(Client.GetFastInputPredictionTicks() == 2, "Meow+ allocates its own prediction horizon");
+		check(Client.GetFastInputPos(0) == vec2(12.5f, 0), "Meow+ displays its own two-tick sample");
+		g_Config.m_TcMeowInput = 0.0f;
+		g_Config.m_TcFastInputAmount = 0;
+		check(Client.FastInputActive(0, false) && Client.GetFastInputPos(0) == vec2(12.5f, 0), "Meow+ ignores original Meow and Tater amounts");
+	}
+	{
+		CGameClient Client;
+		init(Client, 1);
+		g_Config.m_TcMeowInput = 1.0f;
+		g_Config.m_TcMeowPlusInput = 3.0f;
+		check(Client.GetFastInputPos(0) == vec2(2.5f, 0), "original Meow uses its original amount");
+		g_Config.m_TcMeowPlusInput = 0.0f;
+		check(Client.GetFastInputPos(0) == vec2(2.5f, 0), "Meow+ amount does not change original Meow");
+	}
+	{
+		CGameClient Client;
+		init(Client, 18);
+		g_Config.m_TcMeowPlusInput = 2.0f;
+		check(!Client.FastInputActive(2, true) && Client.GetFastInputOtherTicks() == 0, "Meow+ others remain off by default");
+		check(Client.GetFastInputPos(2) == vec2(-7.5f, 0), "Meow+ others default does not shift remote display");
+		g_Config.m_TcMeowPlusInputOthers = 1;
+		check(Client.FastInputActive(2, true) && Client.GetFastInputOtherTicks() == 2, "Meow+ others switch is independent");
+		check(Client.GetFastInputPos(2) == vec2(12.5f, 0), "Meow+ others switch enables remote display sample");
+	}
+	{
+		CGameClient Client;
+		init(Client, 4);
+		check(!Client.FastInputActive(0, false) && Client.GetFastInputPredictionTicks() == 0, "reserved mode 4 stays inactive");
+	}
+	for(int Tile : {TILE_FREEZE, TILE_DFREEZE, TILE_LFREEZE, TILE_DEATH})
+	{
+		for(int FrontLayer : {0, 1})
+		{
+			CGameClient Client;
+			init(Client, 17);
+			g_Config.m_TcTaterPlusInput = 100;
+			Client.m_Collision.m_HazardIndex = 3;
+			if(FrontLayer)
+				Client.m_Collision.m_HazardFront = Tile;
+			else
+				Client.m_Collision.m_HazardGame = Tile;
+			const vec2 Position = Client.GetFastInputPos(0);
+			check(Position == vec2(Tile == TILE_DEATH ? 22.0f : 31.0f, 0), "future hazard stops at last safe sub-tick");
+			check(Client.m_DiagReason == 1, "hazard fallback is diagnosable");
+		}
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		Client.m_aClients[0].m_aPredTick[101] = 0;
+		Client.m_aClients[0].m_Predicted.m_Pos = vec2(999, 0);
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "missing sample uses regular rather than future core");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcTaterPlusInput = 80;
+		Client.m_Collision.m_HazardIndex = 3;
+		Client.m_Collision.m_HazardGame = TILE_FREEZE;
+		Client.m_aClients[0].m_aPredPos[101] = vec2(96, 0);
+		check(Client.GetFastInputPos(0) == vec2(31, 0), "safe endpoint cannot skip intervening freeze tile");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		Client.m_Collision.m_GameTile = TILE_FREEZE;
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "already frozen baseline is not moved onto a fake bank");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		Client.m_aClients[0].m_PrevRegularPredicted.m_Pos = vec2(35, 0);
+		Client.m_aClients[0].m_RegularPredicted.m_Pos = vec2(45, 0);
+		Client.m_Collision.m_HazardIndex = 3;
+		Client.m_Collision.m_HazardGame = TILE_FREEZE;
+		g_Config.m_TcRemoveAnti = 1;
+		check(Client.GetFreezePos(0) == vec2(37.5f, 0), "confirmed regular freeze cannot rewind onto a safe bank");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcRemoveAnti = 1;
+		check(Client.GetFreezePos(0) == vec2(-7.5f, 0), "Tater+ retains adjusted freeze clock and its own offset");
+		g_Config.m_TcTaterPlusInputOthers = 1;
+		check(Client.GetFastInputOtherTicks() == 2 && Client.GetFastInputPos(2) == vec2(12.5f, 0), "Tater+ independent others switch");
+	}
+	for(int Amount : {1, 19, 20, 21, 40, 99, 100})
+	{
+		for(float Intra : {0.0f, 0.25f, 0.99f})
+		{
+			CGameClient Client;
+			init(Client, 17);
+			Client.m_Client.m_IntraTick = Intra;
+			g_Config.m_TcTaterPlusInput = Amount;
+			int Tick = 100;
+			float OffsetIntra = Intra;
+			Client.ApplyFastInputOffset(0, Tick, OffsetIntra);
+			check(Tick <= 100 + Client.GetFastInputPredictionTicks(), "Tater+ offset fits allocated horizon");
+			check(FastInput::FinitePos(Client.GetFastInputPos(0)), "Tater+ finite fractional offset");
+		}
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcTaterPlusInput = 40;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		Client.m_Snap.m_aCharacters[0].m_Cur.m_HookState = HOOK_GRABBED;
+		g_Config.m_TcHookPullVisual = 200;
+		Client.UpdateRenderedCharacters();
+		check(Client.m_aClients[0].m_RenderPos == vec2(12.5f, 0) && Client.m_LocalCharacterPos == vec2(12.5f, 0), "Tater+ safe sample is not enlarged by hook visual scaling");
+	}
+	for(int Mode : {17, 18})
+	{
+		CGameClient Client;
+		init(Client, Mode);
+		if(Mode == 17)
+			g_Config.m_TcTaterPlusInput = 40;
+		else
+			g_Config.m_TcMeowPlusInput = 2.0f;
+		g_Config.m_TcHookPullVisual = 100;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		for(int HookState : {HOOK_FLYING, HOOK_GRABBED, 0})
+		{
+			Client.m_Snap.m_aCharacters[0].m_Cur.m_HookState = HookState;
+			Client.UpdateRenderedCharacters();
+			check(FastInput::FinitePos(Client.m_aClients[0].m_RenderPos), "new-mode hook transition keeps a finite rendered position");
+			check(Client.m_aClients[0].m_RenderPos == vec2(12.5f, 0), "hook launch, grab and release do not add a mode-specific position spike");
+		}
+
+		g_Config.m_TcRemoveAnti = 1;
+		Client.m_Client.m_FreezeTick = 98;
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 10;
+		Client.m_PredictedWorld.m_Character.m_FreezeAccumulation = 10;
+		const vec2 Frozen = Client.GetFreezePos(0);
+		check(FastInput::FinitePos(Frozen), "new-mode frozen prediction remains finite");
+
+		Client.m_Client.m_FreezeTick = 100;
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+		Client.m_PredictedWorld.m_Character.m_FreezeAccumulation = 0;
+		Client.m_ExtraPredictedWorld.m_Character.m_AliveAccumulation = 0;
+		const vec2 Unfrozen = Client.GetFreezePos(0);
+		check(FastInput::FinitePos(Unfrozen), "new-mode thawed prediction remains finite");
+		check(Unfrozen == Client.GetFastInputPos(0), "new-mode thaw returns to its current fast-input sample");
+	}
+	for(int Mode : {15, 16})
+	{
+		for(int Others : {0, 1})
+		{
+			for(int Enabled : {0, 1})
+			{
+				CGameClient Client;
+				init(Client, Mode);
+				g_Config.m_TcFastInput = Enabled;
+				g_Config.m_TcJukkiInputOthers = Others;
+				g_Config.m_TcNovapilotInputOthers = Others;
+				check(Client.FastInputActive(0, false) == static_cast<bool>(Enabled), "activation local");
+				check(Client.FastInputActive(2, true) == static_cast<bool>(Enabled && Others), "activation remote");
+				check(Client.GetFastInputPredictionTicks() == Enabled, "local horizon");
+				check(Client.GetFastInputOtherTicks() == (Enabled && Others), "remote horizon");
+				int Tick = 100;
+				float Intra = 0.25f;
+				Client.ApplyFastInputOffset(0, Tick, Intra);
+				check(Tick == 100 + Enabled && Intra == 0.25f, "local offset exactly once");
+				Tick = 100;
+				Client.ApplyFastInputOffset(2, Tick, Intra);
+				check(Tick == 100 + (Enabled && Others), "remote offset gate");
+				vec2 Position = Client.GetFastInputPos(0);
+				check(Position == vec2(Enabled ? 2.5f : -7.5f, 0), "actual local sample");
+				Position = Client.GetFastInputPos(2);
+				check(Position == vec2(Enabled && Others ? 2.5f : -7.5f, 0), "actual remote sample");
+			}
+		}
+	}
+	{
+		CGameClient Client;
+		init(Client, 15);
+		Client.m_aClients[0].m_aPredTick[101] = 0;
+		Client.m_aClients[0].m_aPredPos[101] = vec2(999, 0);
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "JuKKi stale current slot falls back");
+	}
+	{
+		CGameClient Client;
+		init(Client, 16);
+		g_Config.m_TcNovapilotClamp = 1;
+		Client.m_Collision.m_GameTile = TILE_FREEZE;
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "Nova local game freeze clamp");
+		Client.m_Collision.m_GameTile = 0;
+		Client.m_Collision.m_FrontTile = TILE_DFREEZE;
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "Nova local front freeze clamp");
+		g_Config.m_TcRemoveAnti = 1;
+		check(Client.GetFreezePos(0) == vec2(-7.5f, 0), "Nova freeze compensation retains clamp");
+		g_Config.m_TcNovapilotClamp = 0;
+		check(Client.GetFreezePos(0) == vec2(-17.5f, 0), "Nova freeze compensation retains adjusted clock");
+	}
+	{
+		CGameClient Client;
+		init(Client, 16);
+		Client.m_aClients[0].m_aPredTick[101] = 0;
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "Nova stale current slot falls back");
+		g_Config.m_TcFastInputMode = 4;
+		check(!Client.FastInputActive(0, false) && Client.GetFastInputPredictionTicks() == 0, "reserved mode stays inactive");
+	}
+	for(int Mode : {15, 16})
+	{
+		for(int Amount : {0, 1, 50, 100, 300, 1000, 5000})
+		{
+			for(int Others : {0, 1})
+			{
+				for(float Intra : {0.0f, 0.25f, 0.99f})
+				{
+					CGameClient Client;
+					init(Client, Mode);
+					Client.m_Client.m_IntraTick = Intra;
+					g_Config.m_TcJukkiInput = std::min(Amount, 5000);
+					g_Config.m_TcNovapilotInput = std::min(Amount, 300);
+					g_Config.m_TcJukkiInputOthers = Others;
+					g_Config.m_TcNovapilotInputOthers = Others;
+					for(int ClientId : {0, 2})
+					{
+						const bool Active = Client.FastInputActive(ClientId, ClientId != 0);
+						int Tick = 100;
+						float OffsetIntra = Intra;
+						Client.ApplyFastInputOffset(ClientId, Tick, OffsetIntra);
+						const int PredictionTicks = ClientId == 0 ? Client.GetFastInputPredictionTicks() : Client.GetFastInputOtherTicks();
+					check(Tick <= 100 + PredictionTicks, "sample offset never exceeds allocated horizon");
+					check(Active || Tick == 100, "inactive offset stays unchanged");
+					check(FastInput::FinitePos(Client.GetFastInputPos(ClientId)), "finite normal sample matrix");
+					g_Config.m_TcRemoveAnti = 1;
+					check(FastInput::FinitePos(Client.GetFreezePos(ClientId)), "finite freeze sample matrix");
+					}
+				}
+			}
+		}
+	}
+	{
+		CGameClient Client;
+		init(Client, 16);
+		g_Config.m_TcNovapilotCurved = 1;
+		g_Config.m_TcRemoveAnti = 1;
+		g_Config.m_TcNovapilotInputOthers = 0;
+		Client.m_aClients[2].m_aPredPos[96] = vec2(-200, 0);
+		Client.m_aClients[2].m_aPredPos[99] = vec2(-10, 0);
+		check(Client.GetFreezePos(2) == vec2(-27.5f, 0), "disabled Nova others retain linear freeze compensation");
+	}
+	for(int Mode : {15, 16})
+	{
+		for(int Others : {0, 1})
+		{
+			for(int FreezeAdjustedClock : {0, 1})
+			{
+				for(int Intensity : {50, 100, 200})
+				{
+					CGameClient Client;
+					init(Client, Mode);
+					g_Config.m_TcJukkiInputOthers = Others;
+					g_Config.m_TcNovapilotInputOthers = Others;
+					g_Config.m_TcRemoveAnti = FreezeAdjustedClock;
+					g_Config.m_TcHookPullVisual = Intensity;
+					for(int ClientId : {0, 2})
+					{
+						Client.m_Snap.m_aCharacters[ClientId].m_Active = true;
+						Client.m_Snap.m_aCharacters[ClientId].m_Cur.m_HookState = HOOK_GRABBED;
+					}
+					Client.UpdateRenderedCharacters();
+					const float ExpectedLocal = FreezeAdjustedClock ? -17.5f : 2.5f * (Intensity / 100.0f);
+					const vec2 ExpectedRemote = vec2(Others ? 2.5f : (FreezeAdjustedClock ? -27.5f : -7.5f), 0);
+					check(std::fabs(Client.m_aClients[0].m_RenderPos.x - ExpectedLocal) < 0.001f, "final local renderer applies intensity once");
+					check(Client.m_LocalCharacterPos == Client.m_aClients[0].m_RenderPos, "local camera and tee position agree");
+					check(Client.m_aClients[2].m_RenderPos == ExpectedRemote, "final remote renderer respects others gate");
+				}
+			}
+		}
+	}
+	checkTaterPlusEdgeSequence(false);
+	checkTaterPlusEdgeSequence(true);
+	std::cout << "cases=" << g_Cases << " failures=" << g_Failures << "\n";
+	return g_Failures ? 1 : 0;
+}

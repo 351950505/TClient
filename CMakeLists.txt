@@ -2778,6 +2778,7 @@ if(CLIENT)
     sixup_translate_system.cpp
     jitter_buffer.h
     snapshot_delta_tick.h
+    snapshot_timing.h
     smooth_time.cpp
     smooth_time.h
     sound.cpp
@@ -2798,6 +2799,7 @@ if(CLIENT)
     # tidy-alphabetical-start
     animstate.cpp
     animstate.h
+    antiping_smoothing.h
     component.cpp
     component.h
     components/background.cpp
@@ -3788,6 +3790,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     sound_wavpack_test.cpp
     str_test.cpp
     swap_endian_test.cpp
+    tclient_antiping_smoothing_test.cpp
     tclient_auto_session_log_test.cpp
     tclient_checkbox_help_test.cpp
     tclient_console_filter_test.cpp
@@ -3854,6 +3857,24 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
   )
   target_link_libraries(${TARGET_TESTRUNNER} ${PNG_LIBRARIES} ${GTEST_LIBRARIES} ${LIBS_SERVER})
   target_include_directories(${TARGET_TESTRUNNER} SYSTEM PRIVATE ${GTEST_INCLUDE_DIRS})
+
+  if(MSVC AND NOT TCLIENT_RELEASE_MIRRORS)
+    set(input_fixture_dir "${PROJECT_BINARY_DIR}/input-pipeline")
+    set(input_fixture_cpp "${input_fixture_dir}/$<CONFIG>/input_actual_calls.cpp")
+    # Regenerate the fixture on every candidate test build, even in an incremental cache.
+    add_custom_target(generate-input-pipeline
+      COMMAND "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tclient_scripts/test_input_pipeline.py" --generate "${input_fixture_cpp}"
+      BYPRODUCTS "${input_fixture_cpp}"
+      VERBATIM
+    )
+    add_executable(tclient-input-pipeline EXCLUDE_FROM_ALL "${input_fixture_cpp}")
+    target_compile_features(tclient-input-pipeline PRIVATE cxx_std_20)
+    target_compile_options(tclient-input-pipeline PRIVATE /utf-8 /EHsc)
+    target_include_directories(tclient-input-pipeline PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    set_target_properties(tclient-input-pipeline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${input_fixture_dir}/bin")
+    add_dependencies(tclient-input-pipeline generate-input-pipeline)
+    add_dependencies(${TARGET_TESTRUNNER} tclient-input-pipeline)
+  endif()
 
   list(APPEND TARGETS_OWN ${TARGET_TESTRUNNER})
   list(APPEND TARGETS_LINK ${TARGET_TESTRUNNER})

@@ -7,6 +7,9 @@
 Tater+
 == Tater+
 
+Meow+
+== Meow+
+
 Tater+ input others
 == Tater+ 套用到其他玩家
 

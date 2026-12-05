@@ -1,0 +1,362 @@
+#include <game/client/components/tclient/map_progress.h>
+#include <array>
+#include <cctype>
+#include <cmath>
+#include <cstring>
+#include <deque>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+
+// 只替代地图存储、碰撞查询和快照外围；进度算法与生命周期函数取自生产源码。
+int str_comp(const char *pLeft, const char *pRight) { return std::strcmp(pLeft, pRight); }
+int str_copy(char *pDestination, const char *pSource, int Size)
+{
+	const int Length = std::min(static_cast<int>(std::strlen(pSource)), Size - 1);
+	std::memcpy(pDestination, pSource, Length);
+	pDestination[Length] = '\0';
+	return Length;
+}
+const char *str_find_nocase(const char *pText, const char *pNeedle)
+{
+	for(const char *pStart = pText; *pStart != '\0'; ++pStart)
+	{
+		const char *pLeft = pStart;
+		const char *pRight = pNeedle;
+		while(*pLeft != '\0' && *pRight != '\0' && std::tolower(static_cast<unsigned char>(*pLeft)) == std::tolower(static_cast<unsigned char>(*pRight)))
+		{
+			++pLeft;
+			++pRight;
+		}
+		if(*pRight == '\0')
+			return pStart;
+	}
+	return nullptr;
+}
+
+constexpr int NUM_DUMMIES = 2;
+constexpr int NETOBJTYPE_CHARACTER = 1;
+constexpr int GAMESTATEFLAG_RACETIME = 1;
+class IClient
+{
+public:
+	@CLIENT_STATES@
+	int m_State = STATE_LOADING;
+	bool m_DummyConnected = false;
+	bool m_CharacterPresent = true;
+	int State() const { return m_State; }
+	bool DummyConnected() const { return m_DummyConnected; }
+	const void *SnapFindItem(int, int, int ClientId) const { return m_CharacterPresent && ClientId == 0 ? this : nullptr; }
+	static constexpr int SNAP_CURRENT = 0;
+};
+class IMap
+{
+public:
+	bool m_Loaded = true;
+	unsigned m_Crc = 7;
+	std::string m_Name = "progress-lifecycle";
+	int m_Reads = 0;
+	bool IsLoaded() const { return m_Loaded; }
+	unsigned Crc() const { return m_Crc; }
+	const char *BaseName() const { return m_Name.c_str(); }
+	int NumData() const { return 1; }
+	int NumItems() const { return 0; }
+	void GetType(int, int *pStart, int *pCount) { ++m_Reads; *pStart = 0; *pCount = 0; }
+	const void *GetItem(int) { ++m_Reads; return nullptr; }
+	const char *GetDataString(int) { ++m_Reads; return nullptr; }
+	int GetDataSize(int) { ++m_Reads; return 0; }
+	const void *GetData(int) { ++m_Reads; return nullptr; }
+};
+class CLayers
+{
+public:
+	IMap *m_pMap = nullptr;
+	IMap *Map() const { return m_pMap; }
+	int NumGroups() const { return 0; }
+	int NumLayers() const { return 0; }
+	const CMapItemGroup *GetGroup(int) const { return nullptr; }
+	const CMapItemLayer *GetLayer(int) const { return nullptr; }
+};
+class CFixtureCollision
+{
+public:
+	std::array<CTile, 5> m_aTiles{};
+	CFixtureCollision()
+	{
+		m_aTiles.front().m_Index = TILE_START;
+		m_aTiles.back().m_Index = TILE_FINISH;
+	}
+	int GetWidth() const { return static_cast<int>(m_aTiles.size()); }
+	int GetHeight() const { return 1; }
+	const CTile *GameLayer() const { return m_aTiles.data(); }
+	const CTile *FrontLayer() const { return nullptr; }
+	const CTeleTile *TeleLayer() const { return nullptr; }
+	int GetTileIndex(int Index) const { return m_aTiles.at(Index).m_Index; }
+	int GetFrontTileIndex(int) const { return TILE_AIR; }
+	int IsTimeCheckpoint(int) const { return -1; }
+	int IsFrontTimeCheckpoint(int) const { return -1; }
+	int IsTeleCheckpoint(int) const { return -1; }
+	int GetMoveRestrictions(void *, void *, vec2, float, int) const { return 0; }
+	vec2 GetPos(int Index) const { return vec2(Index * 32.0f + 16.0f, 16.0f); }
+	int GetPureMapIndex(vec2 Position) const { return static_cast<int>(Position.x / 32.0f); }
+	std::vector<int> GetMapIndices(vec2, vec2, int) const { return {}; }
+};
+class CFixtureConfig
+{
+public:
+	int m_TcMapProgress = 1;
+	int m_ClDummy = 0;
+	int m_ClPredictionMargin = 0;
+} g_Config;
+class CTClient;
+class CGameClient
+{
+public:
+	class CGameInfo
+	{
+	public:
+		char m_aGameType[16] = "Gores";
+	} m_GameInfo;
+	class CClientData
+	{
+	public:
+		bool m_Active = true;
+		bool m_SpecCharPresent = false;
+		vec2 m_SpecChar = vec2(0, 0);
+	};
+	class CGameInfoObject
+	{
+	public:
+		int m_GameStateFlags = GAMESTATEFLAG_RACETIME;
+		int m_WarmupTimer = 100;
+	} m_GameInfoObject;
+	class CSnapshot
+	{
+	public:
+		class CSpecInfo
+		{
+		public:
+			bool m_Active = false;
+			int m_SpectatorId = -1;
+		} m_SpecInfo;
+		class CCharacter
+		{
+		public:
+			class CPosition
+			{
+			public:
+				int m_X = 16;
+				int m_Y = 16;
+			} m_Cur;
+			bool m_HasExtendedData = true;
+			class CExtendedData
+			{
+			public:
+				int m_TeleCheckpoint = 0;
+			} m_ExtendedData;
+		};
+		std::array<CCharacter, MAX_CLIENTS> m_aCharacters{};
+		CGameInfoObject *m_pGameInfoObj = nullptr;
+	} m_Snap;
+	class CCamera
+	{
+	public:
+		vec2 m_Center = vec2(80, 16);
+	} m_Camera;
+	class CAutoMargin
+	{
+	public:
+		void Restore(int &) {}
+	} m_TcAutoMarginState;
+	std::array<CClientData, MAX_CLIENTS> m_aClients{};
+	std::array<int, NUM_DUMMIES> m_aLocalIds{0, -1};
+	std::vector<CTClient *> m_vpAll;
+	IMap m_Map;
+	IClient m_Client;
+	CFixtureCollision m_Collision;
+	CLayers m_Layers;
+	CGameClient()
+	{
+		m_Layers.m_pMap = &m_Map;
+		m_Snap.m_pGameInfoObj = &m_GameInfoObject;
+	}
+	IMap *Map() { return &m_Map; }
+	void OnReset() {}
+	void OnStateChange(int NewState, int OldState);
+};
+class CTClient
+{
+public:
+	using CCollision = CFixtureCollision;
+	CGameClient *m_pGame = nullptr;
+	bool m_ForcedAspectQueued = false;
+	std::array<std::deque<vec2>, NUM_DUMMIES> m_aAirRescuePositions;
+	CGameClient *GameClient() const { return m_pGame; }
+	IClient *Client() const { return &m_pGame->m_Client; }
+	const CCollision *Collision() const { return &m_pGame->m_Collision; }
+	const CLayers *Layers() const { return &m_pGame->m_Layers; }
+	void QueueForcedAspectUpdate() { m_ForcedAspectQueued = true; }
+	void ApplyForcedAspect() {}
+	void ResetDrownBoard() {}
+	@PROGRESS_FIELDS@
+	@PROGRESS_SLOTS@
+	@METHOD_DECLARATIONS@
+};
+namespace
+{
+	bool IsMapProgressTeleportInput(int Type)
+	{
+		return Type == TILE_TELEIN || Type == TILE_TELEINEVIL || Type == TILE_TELECHECKIN || Type == TILE_TELECHECKINEVIL;
+	}
+}
+@METHOD_BODIES@
+@GAME_STATE_DISPATCH@
+
+void Require(bool Condition, const char *pMessage)
+{
+	if(!Condition)
+		throw std::runtime_error(pMessage);
+}
+class CScenario
+{
+public:
+	CGameClient m_Game;
+	CTClient m_Component;
+	CScenario()
+	{
+		g_Config = {};
+		m_Component.m_pGame = &m_Game;
+		m_Game.m_vpAll.push_back(&m_Component);
+	}
+	void Enter(int NewState)
+	{
+		const int OldState = m_Game.m_Client.m_State;
+		m_Game.m_Client.m_State = NewState;
+		m_Game.OnStateChange(NewState, OldState);
+	}
+	TClientMapProgress::SEstimate At(int Index)
+	{
+		m_Game.m_Snap.m_aCharacters[0].m_Cur.m_X = Index * 32 + 16;
+		m_Component.UpdateMapProgress(true);
+		for(int Step = 0; Step < 32; ++Step)
+			m_Component.OnUpdate();
+		return m_Component.MapProgressEstimate(-1);
+	}
+};
+int main()
+{
+	int Cases = 0;
+	int Failures = 0;
+	const auto Run = [&](const char *pName, auto Test) {
+		++Cases;
+		try { Test(); }
+		catch(const std::exception &Error)
+		{
+			++Failures;
+			std::cout << "FAIL " << pName << ": " << Error.what() << '\n';
+		}
+	};
+	Run("loaded map computes finish percentage without state callback", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		Scenario.m_Game.m_Client.m_State = IClient::STATE_ONLINE;
+		Require(Scenario.At(0).m_Valid, "start estimate is unavailable");
+		const auto Half = Scenario.At(2);
+		Require(Half.m_Valid && std::abs(Half.m_Progress - 0.5f) < 0.001f, "five-tile route must show 50 percent at its midpoint");
+	});
+	Run("entering online retains loaded map finish percentage", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		Scenario.Enter(IClient::STATE_ONLINE);
+		Require(Scenario.At(0).m_Valid, "online transition makes finish percentage unavailable");
+		const auto Half = Scenario.At(2);
+		Require(Half.m_Valid && std::abs(Half.m_Progress - 0.5f) < 0.001f, "online route must show 50 percent at its midpoint");
+	});
+	Run("demo playback loads progress after switching state", [] {
+		CScenario Scenario;
+		Scenario.Enter(IClient::STATE_DEMOPLAYBACK);
+		Scenario.m_Component.OnMapLoad();
+		Require(Scenario.At(0).m_Valid, "demo transition makes finish percentage unavailable");
+		const auto Half = Scenario.At(2);
+		Require(Half.m_Valid && std::abs(Half.m_Progress - 0.5f) < 0.001f, "demo route must show 50 percent at its midpoint");
+	});
+	Run("reconnect and map changes rebuild progress without cold online reads", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		for(int Map = 0; Map < 3; ++Map)
+		{
+			if(Map != 0)
+			{
+				Scenario.Enter(IClient::STATE_OFFLINE);
+				Scenario.Enter(IClient::STATE_LOADING);
+				++Scenario.m_Game.m_Map.m_Crc;
+				Scenario.m_Game.m_Map.m_Name = "progress-map-" + std::to_string(Map);
+				Scenario.m_Component.OnMapLoad();
+			}
+			const int ReadsAtLoad = Scenario.m_Game.m_Map.m_Reads;
+			Scenario.Enter(IClient::STATE_ONLINE);
+			Require(Scenario.At(0).m_Valid, "new map start estimate is unavailable");
+			const auto Half = Scenario.At(2);
+			Require(Half.m_Valid && std::abs(Half.m_Progress - 0.5f) < 0.001f, "new map midpoint must show 50 percent");
+			Require(Scenario.m_Game.m_Map.m_Reads == ReadsAtLoad, "online progress cold-loads map data");
+		}
+	});
+	Run("freeview uses loaded route without a running race clock", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		Scenario.m_Game.m_Snap.m_SpecInfo.m_Active = true;
+		Scenario.m_Game.m_GameInfoObject.m_GameStateFlags = 0;
+		Scenario.Enter(IClient::STATE_ONLINE);
+		const auto Half = Scenario.At(2);
+		Require(Half.m_Valid && std::abs(Half.m_Progress - 0.5f) < 0.001f, "freeview midpoint must show 50 percent without a timer");
+	});
+	Run("leaving online clears prepared data until the next map load", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		Scenario.Enter(IClient::STATE_ONLINE);
+		Require(Scenario.At(0).m_Valid, "online estimate is unavailable");
+		Scenario.Enter(IClient::STATE_OFFLINE);
+		Scenario.m_Game.m_Client.m_State = IClient::STATE_ONLINE;
+		const int ReadsBefore = Scenario.m_Game.m_Map.m_Reads;
+		Require(!Scenario.At(0).m_Valid, "stale map preparation survived leaving online");
+		Require(Scenario.m_Game.m_Map.m_Reads == ReadsBefore, "unprepared updates must not cold-load map data");
+		Scenario.m_Component.OnMapLoad();
+		Require(Scenario.At(0).m_Valid, "next map load did not recover the estimate");
+	});
+	Run("enabling after map load uses preparation while disabled", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		g_Config.m_TcMapProgress = 0;
+		Scenario.m_Component.OnMapLoad();
+		const int ReadsAtLoad = Scenario.m_Game.m_Map.m_Reads;
+		Scenario.Enter(IClient::STATE_ONLINE);
+		Require(!Scenario.At(0).m_Valid, "disabled progress became visible");
+		g_Config.m_TcMapProgress = 1;
+		Require(Scenario.At(0).m_Valid, "enabling after loading lost prepared data");
+		Require(Scenario.m_Game.m_Map.m_Reads == ReadsAtLoad, "enabling progress cold-loads map data");
+	});
+	Run("non Gores and stopped race clocks remain gated", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		Scenario.Enter(IClient::STATE_ONLINE);
+		str_copy(Scenario.m_Game.m_GameInfo.m_aGameType, "DDRace");
+		Require(!Scenario.At(0).m_Valid, "progress leaked outside Gores");
+		str_copy(Scenario.m_Game.m_GameInfo.m_aGameType, "Gores");
+		Scenario.m_Game.m_GameInfoObject.m_GameStateFlags = 0;
+		Require(!Scenario.At(0).m_Valid, "local progress ignored the race-clock gate");
+		Scenario.m_Game.m_GameInfoObject.m_GameStateFlags = GAMESTATEFLAG_RACETIME;
+		Require(Scenario.At(0).m_Valid, "running clock did not restore local progress");
+	});
+	Run("unprepared map and changed identity stay unknown without online loading", [] {
+		CScenario Scenario;
+		Scenario.m_Component.OnMapLoad();
+		Scenario.Enter(IClient::STATE_ONLINE);
+		Require(Scenario.At(0).m_Valid, "online estimate is unavailable");
+		++Scenario.m_Game.m_Map.m_Crc;
+		const int ReadsBefore = Scenario.m_Game.m_Map.m_Reads;
+		Require(!Scenario.At(2).m_Valid, "changed map identity reused stale preparation");
+		Require(Scenario.m_Game.m_Map.m_Reads == ReadsBefore, "identity failure retried map loading online");
+	});
+	std::cout << "cases=" << Cases << " failures=" << Failures << '\n';
+	return Failures == 0 ? 0 : 1;
+}

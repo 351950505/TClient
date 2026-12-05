@@ -3,6 +3,10 @@
 #include <string>
 #include <iterator>
 #include <algorithm>
+#include <chrono>
+#include <cstdarg>
+#include <cstdio>
+#include <vector>
 
 constexpr int MAX_CLIENTS = 4;
 constexpr int NUM_DUMMIES = 2;
@@ -22,7 +26,26 @@ struct
 
 long long time_get() { return 100; }
 long long time_freq() { return 1000; }
-void log_info(const char *, const char *, ...) {}
+int64_t g_Nanoseconds = 1000000000;
+int g_NanosecondReads = 0;
+std::chrono::nanoseconds time_get_nanoseconds()
+{
+	++g_NanosecondReads;
+	g_Nanoseconds += 25000;
+	return std::chrono::nanoseconds(g_Nanoseconds);
+}
+std::vector<std::string> g_vFrameLogs;
+void log_info(const char *, const char *pFormat, ...)
+{
+	if(std::string(pFormat).find("[DEBUG-TATER-FRAME]") != 0)
+		return;
+	char aBuffer[2048];
+	va_list Args;
+	va_start(Args, pFormat);
+	vsnprintf(aBuffer, sizeof(aBuffer), pFormat, Args);
+	va_end(Args);
+	g_vFrameLogs.emplace_back(aBuffer);
+}
 
 template<typename T>
 bool in_range(T Value, T Low, T High)
@@ -55,6 +78,8 @@ struct Core
 	vec2 m_Pos = vec2(0, 0);
 	vec2 m_Vel = vec2(0, 0);
 	int m_FreezeEnd = 0;
+	bool m_DeepFrozen = false;
+	bool m_LiveFrozen = false;
 	int m_HookState = 0;
 	int HookedPlayer() const { return -1; }
 };
@@ -74,11 +99,38 @@ struct CCharacter
 struct World
 {
 	CCharacter m_Character;
-	CCharacter *GetCharacterById(int) { return &m_Character; }
+	bool m_Present = true;
+	CCharacter *GetCharacterById(int) { return m_Present ? &m_Character : nullptr; }
+};
+
+class IClient
+{
+public:
+	enum { STATE_OFFLINE, STATE_ONLINE };
+};
+
+class IEngineGraphics
+{
+public:
+	bool m_Active = true;
+	bool m_Open = true;
+	int WindowActive() const { return m_Active; }
+	int WindowOpen() const { return m_Open; }
+};
+
+class CFakeKernel
+{
+public:
+	IEngineGraphics m_Graphics;
+	template<typename T>
+	T *RequestInterface() { return &m_Graphics; }
 };
 
 struct FakeClient
 {
+	int m_State = IClient::STATE_ONLINE;
+	int State() const { return m_State; }
+	int GameTick(int) const { return 90; }
 	bool m_IsLocalFrozen = false;
 	int m_PredictedTick = 100;
 	int m_FreezeTick = 98;
@@ -109,6 +161,10 @@ public:
 		bool m_IsPredictedLocal = false;
 		bool m_ValidAntipingSmooth = false;
 		int m_FreezeEnd = 0;
+		bool m_DeepFrozen = false;
+		bool m_LiveFrozen = false;
+		bool m_Paused = false;
+		bool m_Spec = false;
 		NetChar m_RenderCur;
 		NetChar m_RenderPrev;
 		vec2 m_RenderPos = vec2(0, 0);
@@ -131,6 +187,7 @@ public:
 		struct
 		{
 			bool m_Active = false;
+			bool m_HasExtendedData = true;
 			NetChar m_Cur;
 			NetChar m_Prev;
 		} m_aCharacters[MAX_CLIENTS];
@@ -142,7 +199,12 @@ public:
 	int m_TcNovaPilotLatencySampleCount = 0;
 	int m_SmoothTick = 0;
 	float m_SmoothIntraTick = 0;
-	bool Predict() const { return true; }
+	bool m_Predict = true;
+	bool Predict() const { return m_Predict; }
+	bool m_WorldPaused = false;
+	bool IsWorldPaused() const { return m_WorldPaused; }
+	CFakeKernel m_Kernel;
+	CFakeKernel *Kernel() { return &m_Kernel; }
 	int AntiPingPlayers() const { return 1; }
 	bool AntiPingGunfire() const { return false; }
 	bool IsOtherTeam(int) const { return false; }
@@ -154,6 +216,7 @@ public:
 	World m_ExtraPredictedWorld;
 	FastInput::CTaterDiagState m_aTaterDiagState[2];
 	FastInput::CTaterPlusPerfStats m_aTaterPlusPerfStats[2];
+	FastInput::CTaterPlusFrameLogLimiter m_TaterPlusFrameLogLimiter;
 	int m_DiagReason = 0;
 	void TcTaterInputDiag(int, int Reason, int, vec2, vec2, vec2) { m_DiagReason = Reason; }
 	struct CCollision
@@ -205,6 +268,10 @@ void init(CGameClient &Client, int Mode)
 	g_Config.m_TcFastInputMode = Mode;
 	g_Config.m_TcJukkiInput = 1000;
 	g_Config.m_TcNovapilotInput = 100;
+	g_Config.m_TcNovapilotPlusInput = 100;
+	g_Config.m_TcNovapilotPlusJitter = 1;
+	g_Config.m_TcNovapilotPlusCurved = 1;
+	g_Config.m_TcNovapilotPlusClamp = 1;
 	g_Config.m_TcFastInputAmount = 20;
 	g_Config.m_TcTaterPlusInput = 40;
 	g_Config.m_TcUnfreezeLagDelayTicks = 25;
@@ -408,6 +475,141 @@ int main()
 		Client.UpdateRenderedCharacters();
 		check(Client.m_aClients[0].m_RenderPos == vec2(12.5f, 0) && Client.m_LocalCharacterPos == vec2(12.5f, 0), "Tater+ safe sample is not enlarged by hook visual scaling");
 	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcFastInputDiag = 1;
+		g_Config.m_TcTaterPlusInput = 20;
+		Client.GetFastInputPos(0);
+		check(Client.m_aTaterPlusPerfStats[0].m_SampleCalls == 1, "Tater+ diagnostic records actual sampler call");
+		check(Client.m_aTaterPlusPerfStats[0].m_SampleUs == 25, "Tater+ sampler measures uncached elapsed time within one client tick");
+		g_Config.m_TcFastInputDiag = 0;
+		const int Reads = g_NanosecondReads;
+		Client.GetFastInputPos(0);
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		Client.UpdateRenderedCharacters();
+		check(g_NanosecondReads == Reads, "disabled Tater+ diagnostic does not read the work or frame clock");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcFastInputDiag = 1;
+		g_Config.m_TcTaterPlusInput = 20;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		g_vFrameLogs.clear();
+		Client.UpdateRenderedCharacters();
+		const vec2 Before = Client.m_aClients[0].m_RenderPos;
+		check(g_vFrameLogs.empty(), "first rendered diagnostic frame only establishes a baseline");
+		Client.m_aTaterPlusPerfStats[0].AddPrediction(100, 120, 30, 1);
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 124;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 1, "real render path logs predicted freeze entry");
+		if(!g_vFrameLogs.empty())
+		{
+			const auto &Log = g_vFrameLogs.back();
+			check(Log.find("prediction_us=120 extra_us=30 sample_us=25") != std::string::npos, "frame log separates prediction subset and actual sample work");
+			check(Log.find("pred_change=1 snap_change=0") != std::string::npos, "frame log distinguishes prediction from snapshot freeze");
+		}
+		Client.m_aClients[0].m_FreezeEnd = 91;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 2, "snapshot freeze uses game tick rather than prediction tick");
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+		Client.m_aClients[0].m_FreezeEnd = 90;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 3 && g_vFrameLogs.back().find("pred_change=-1 snap_change=-1") != std::string::npos, "expired snapshot freeze and predicted thaw log distinct edges");
+		check(Client.m_aClients[0].m_RenderPos == Before, "diagnostic does not change sampled position");
+		Client.m_PredictedWorld.m_Character.m_Core.m_DeepFrozen = true;
+		Client.m_aClients[0].m_DeepFrozen = true;
+		Client.m_aClients[0].m_FreezeEnd = -1;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 4, "deep freeze counts even with zero countdown");
+		Client.m_PredictedWorld.m_Character.m_Core.m_DeepFrozen = false;
+		Client.m_aClients[0].m_DeepFrozen = false;
+		Client.m_aClients[0].m_FreezeEnd = 0;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 4, "production frame logs obey rolling output limit");
+	}
+	for(int Boundary = 0; Boundary < 14; ++Boundary)
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcFastInputDiag = 1;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		g_vFrameLogs.clear();
+		Client.UpdateRenderedCharacters();
+		auto SetInterrupted = [&](bool Interrupted) {
+			switch(Boundary)
+			{
+			case 0: Client.m_Kernel.m_Graphics.m_Active = !Interrupted; break;
+			case 1: Client.m_Kernel.m_Graphics.m_Open = !Interrupted; break;
+			case 2: Client.m_Client.m_State = Interrupted ? IClient::STATE_OFFLINE : IClient::STATE_ONLINE; break;
+			case 3: Client.m_WorldPaused = Interrupted; break;
+			case 4: Client.m_aClients[0].m_Paused = Interrupted; break;
+			case 5: Client.m_aClients[0].m_Spec = Interrupted; break;
+			case 6: Client.m_Snap.m_aCharacters[0].m_Active = !Interrupted; break;
+			case 7: Client.m_Snap.m_aCharacters[0].m_HasExtendedData = !Interrupted; break;
+			case 8: Client.m_PredictedWorld.m_Present = !Interrupted; break;
+			case 9: Client.m_Predict = !Interrupted; break;
+			case 10: g_Config.m_ClDummy = Interrupted ? 1 : 0; break;
+			case 11: Client.m_Snap.m_LocalClientId = Interrupted ? -1 : 0; break;
+			case 12: g_Config.m_TcFastInputMode = Interrupted ? 16 : 17; break;
+			case 13: g_Config.m_TcFastInputDiag = !Interrupted; break;
+			}
+		};
+		SetInterrupted(true);
+		// 模拟后台仅更新不渲染；数据缺失则走真实渲染分支。
+		if(Boundary >= 7 && Boundary <= 9)
+			Client.UpdateRenderedCharacters();
+		else
+			Client.TcTaterPlusUpdateDiagState();
+		SetInterrupted(false);
+		// 同轮后续快照恢复有效状态，仍不能重新接上已断开的旧帧。
+		Client.TcTaterPlusUpdateDiagState();
+		g_Nanoseconds += 2000000000;
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 10;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.empty(), "inactive or unknown interval does not become a false stall or freeze edge");
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 1 && g_vFrameLogs.back().find("pred_change=-1") != std::string::npos, "valid post-resume frames detect thaw normally");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcFastInputDiag = 1;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		g_vFrameLogs.clear();
+		Client.UpdateRenderedCharacters();
+		Client.m_PredictedWorld.m_Character.m_Core.m_LiveFrozen = true;
+		Client.m_aClients[0].m_LiveFrozen = true;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 1 && g_vFrameLogs.back().find("pred_change=1 snap_change=1") != std::string::npos, "live freeze is not mistaken for an unfrozen zero countdown");
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcFastInputDiag = 1;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		Client.m_Snap.m_aCharacters[1].m_Active = true;
+		g_vFrameLogs.clear();
+		for(int Connection = 0; Connection < 2; ++Connection)
+		{
+			g_Config.m_ClDummy = Connection;
+			Client.m_Snap.m_LocalClientId = Connection;
+			Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+			Client.TcTaterPlusUpdateDiagState();
+			Client.UpdateRenderedCharacters();
+			for(int Edge = 0; Edge < 4; ++Edge)
+			{
+				Client.m_PredictedWorld.m_Character.m_FreezeTime = Edge % 2 == 0 ? 10 : 0;
+				Client.UpdateRenderedCharacters();
+			}
+		}
+		check(g_vFrameLogs.size() == 4, "connection switches share one rolling frame-log budget");
+		g_Nanoseconds += 1000000000;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 5, "stable long frame logs after the shared budget expires");
+	}
 	for(int Mode : {17, 18})
 	{
 		CGameClient Client;
@@ -441,7 +643,7 @@ int main()
 		check(FastInput::FinitePos(Unfrozen), "new-mode thawed prediction remains finite");
 		check(Unfrozen == Client.GetFastInputPos(0), "new-mode thaw returns to its current fast-input sample");
 	}
-	for(int Mode : {15, 16})
+	for(int Mode : {15, 16, 19})
 	{
 		for(int Others : {0, 1})
 		{
@@ -452,6 +654,7 @@ int main()
 				g_Config.m_TcFastInput = Enabled;
 				g_Config.m_TcJukkiInputOthers = Others;
 				g_Config.m_TcNovapilotInputOthers = Others;
+				g_Config.m_TcNovapilotPlusInputOthers = Others;
 				check(Client.FastInputActive(0, false) == static_cast<bool>(Enabled), "activation local");
 				check(Client.FastInputActive(2, true) == static_cast<bool>(Enabled && Others), "activation remote");
 				check(Client.GetFastInputPredictionTicks() == Enabled, "local horizon");
@@ -491,15 +694,136 @@ int main()
 		g_Config.m_TcNovapilotClamp = 0;
 		check(Client.GetFreezePos(0) == vec2(-17.5f, 0), "Nova freeze compensation retains adjusted clock");
 	}
-	{
-		CGameClient Client;
-		init(Client, 16);
-		Client.m_aClients[0].m_aPredTick[101] = 0;
-		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "Nova stale current slot falls back");
-		g_Config.m_TcFastInputMode = 4;
-		check(!Client.FastInputActive(0, false) && Client.GetFastInputPredictionTicks() == 0, "reserved mode stays inactive");
-	}
-	for(int Mode : {15, 16})
+		{
+			CGameClient Client;
+			init(Client, 16);
+			Client.m_aClients[0].m_aPredTick[101] = 0;
+			check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "Nova stale current slot falls back");
+			g_Config.m_TcFastInputMode = 4;
+			check(!Client.FastInputActive(0, false) && Client.GetFastInputPredictionTicks() == 0, "reserved mode stays inactive");
+		}
+		{
+			CGameClient Client;
+			init(Client, 19);
+			vec2 Pos;
+			Client.m_aClients[0].m_aPredTick[101] = 0;
+			check(!Client.ReadFastInputPos(0, 101, 0.5f, 102, Pos, 0), "NovaPilot+ rejects stale current slot");
+			check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "NovaPilot+ stale current slot falls back");
+			Client.m_aClients[0].m_aPredTick[101] = 101;
+			check(!Client.ReadFastInputPos(0, 101, 0.5f, 100, Pos, 0), "NovaPilot+ rejects tick beyond prediction horizon");
+		}
+		{
+			CGameClient Client;
+			init(Client, 18);
+			g_Config.m_TcMeowPlusInput = 0;
+			g_Config.m_TcMeowPlusInputOthers = 0;
+			Client.m_aClients[2].m_aPredTick[101] = 0;
+			vec2 Pos;
+			check(Client.ReadFastInputPos(2, 101, 0.5f, 102, Pos, 0) && Pos == vec2(5, 0),
+				"Meow+ inactive remote keeps tolerant prediction slots");
+		}
+		{
+			CGameClient Client;
+			init(Client, 19);
+			g_Config.m_TcNovapilotInput = 300;
+			g_Config.m_TcNovapilotPlusInput = 50;
+			g_Config.m_TcNovapilotPlusJitter = 0;
+			g_Config.m_TcNovapilotPlusCurved = 0;
+			g_Config.m_TcNovapilotPlusClamp = 0;
+			int Tick = 100;
+			float Intra = 0.25f;
+			Client.ApplyFastInputOffset(0, Tick, Intra);
+			check(Tick == 100 && Intra == 0.75f, "NovaPilot+ uses its own configured amount");
+			check(Client.GetFastInputPredictionTicks() == 1 && Client.GetFastInputPos(0) == vec2(-2.5f, 0), "NovaPilot+ sample follows its own amount");
+		}
+		{
+			CGameClient Client;
+			init(Client, 16);
+			g_Config.m_TcNovapilotInput = 100;
+			g_Config.m_TcNovapilotJitter = 0;
+			g_Config.m_TcNovapilotPlusInput = 250;
+			g_Config.m_TcNovapilotPlusJitter = 0;
+			g_Config.m_TcNovapilotPlusCurved = 0;
+			g_Config.m_TcNovapilotPlusClamp = 0;
+			check(Client.GetFastInputPos(0) == vec2(2.5f, 0), "NovaPilot+ settings do not alter NovaPilot");
+		}
+		{
+			CGameClient Client;
+			init(Client, 19);
+			g_Config.m_TcNovapilotInput = 300;
+			g_Config.m_TcNovapilotInputOthers = 1;
+			g_Config.m_TcNovapilotPlusInput = 100;
+			g_Config.m_TcNovapilotPlusInputOthers = 0;
+			g_Config.m_TcNovapilotPlusJitter = 0;
+			g_Config.m_TcNovapilotPlusCurved = 0;
+			g_Config.m_TcNovapilotPlusClamp = 0;
+			check(Client.GetFastInputPos(2) == vec2(-7.5f, 0), "NovaPilot+ others switch defaults off independently");
+			g_Config.m_TcNovapilotPlusInputOthers = 1;
+			check(Client.GetFastInputPos(2) == vec2(2.5f, 0), "NovaPilot+ others switch enables remote sampling");
+		}
+		{
+			CGameClient Client;
+			init(Client, 19);
+			g_Config.m_TcNovapilotPlusInput = 100;
+			g_Config.m_TcNovapilotPlusJitter = 0;
+			g_Config.m_TcNovapilotClamp = 0;
+			g_Config.m_TcNovapilotPlusClamp = 1;
+			Client.m_Collision.m_GameTile = TILE_FREEZE;
+			check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "NovaPilot+ applies its own freeze clamp");
+			g_Config.m_TcRemoveAnti = 1;
+			check(Client.GetFreezePos(0) == vec2(-7.5f, 0), "NovaPilot+ freeze-adjusted sampling keeps its own clamp");
+			g_Config.m_TcRemoveAnti = 0;
+			g_Config.m_TcNovapilotPlusClamp = 0;
+			check(Client.GetFastInputPos(0) == vec2(2.5f, 0), "NovaPilot+ clamp can be disabled independently");
+		}
+		{
+			CGameClient Client;
+			init(Client, 19);
+			Client.m_Client.m_IntraTick = 0.5f;
+			g_Config.m_TcNovapilotInput = 1;
+			g_Config.m_TcNovapilotCurved = 0;
+			g_Config.m_TcNovapilotPlusInput = 1;
+			g_Config.m_TcNovapilotPlusJitter = 0;
+			g_Config.m_TcNovapilotPlusCurved = 1;
+			g_Config.m_TcNovapilotPlusClamp = 0;
+			Client.m_aClients[0].m_aPredPos[98] = vec2(-20, 0);
+			Client.m_aClients[0].m_aPredPos[99] = vec2(-10, 0);
+			Client.m_aClients[0].m_aPredPos[100] = vec2(0, 0);
+			Client.m_aClients[0].m_aPredPos[101] = vec2(30, 0);
+			check(std::fabs(Client.GetFastInputPos(0).x - (-6.17449f)) < 0.001f, "NovaPilot+ curved rendering uses its independent toggle");
+		}
+		{
+			CGameClient Client;
+			init(Client, 19);
+			Client.m_aTcNovaPilotLatencySamples[0] = 0;
+			Client.m_aTcNovaPilotLatencySamples[1] = 100;
+			Client.m_aTcNovaPilotLatencySamples[2] = 0;
+			Client.m_aTcNovaPilotLatencySamples[3] = 100;
+			Client.m_aTcNovaPilotLatencySamples[4] = 0;
+			Client.m_TcNovaPilotLatencySampleCount = 5;
+			g_Config.m_TcNovapilotInput = 100;
+			g_Config.m_TcNovapilotJitter = 0;
+			g_Config.m_TcNovapilotPlusInput = 100;
+			g_Config.m_TcNovapilotPlusJitter = 1;
+			check(Client.GetFastInputPredictionTicks() == 2, "NovaPilot+ jitter uses its independent toggle");
+		}
+		{
+			CGameClient Client;
+			init(Client, 16);
+			Client.m_aTcNovaPilotLatencySamples[0] = 0;
+			Client.m_aTcNovaPilotLatencySamples[1] = 100;
+			Client.m_aTcNovaPilotLatencySamples[2] = 0;
+			Client.m_aTcNovaPilotLatencySamples[3] = 100;
+			Client.m_aTcNovaPilotLatencySamples[4] = 0;
+			Client.m_TcNovaPilotLatencySampleCount = 5;
+			g_Config.m_TcNovapilotInput = 100;
+			g_Config.m_TcNovapilotJitter = 0;
+			g_Config.m_TcNovapilotPlusInput = 100;
+			g_Config.m_TcNovapilotPlusJitter = 1;
+			check(Client.GetFastInputPredictionTicks() == 1, "NovaPilot+ jitter does not change NovaPilot");
+		}
+
+	for(int Mode : {15, 16, 19})
 	{
 		for(int Amount : {0, 1, 50, 100, 300, 1000, 5000})
 		{
@@ -512,8 +836,10 @@ int main()
 					Client.m_Client.m_IntraTick = Intra;
 					g_Config.m_TcJukkiInput = std::min(Amount, 5000);
 					g_Config.m_TcNovapilotInput = std::min(Amount, 300);
+					g_Config.m_TcNovapilotPlusInput = std::min(Amount, 300);
 					g_Config.m_TcJukkiInputOthers = Others;
 					g_Config.m_TcNovapilotInputOthers = Others;
+					g_Config.m_TcNovapilotPlusInputOthers = Others;
 					for(int ClientId : {0, 2})
 					{
 						const bool Active = Client.FastInputActive(ClientId, ClientId != 0);
@@ -541,7 +867,7 @@ int main()
 		Client.m_aClients[2].m_aPredPos[99] = vec2(-10, 0);
 		check(Client.GetFreezePos(2) == vec2(-27.5f, 0), "disabled Nova others retain linear freeze compensation");
 	}
-	for(int Mode : {15, 16})
+	for(int Mode : {15, 16, 19})
 	{
 		for(int Others : {0, 1})
 		{
@@ -551,9 +877,12 @@ int main()
 				{
 					CGameClient Client;
 					init(Client, Mode);
-					g_Config.m_TcJukkiInputOthers = Others;
-					g_Config.m_TcNovapilotInputOthers = Others;
-					g_Config.m_TcRemoveAnti = FreezeAdjustedClock;
+						g_Config.m_TcJukkiInputOthers = Others;
+						g_Config.m_TcNovapilotInputOthers = Others;
+						g_Config.m_TcNovapilotPlusInput = 100;
+						g_Config.m_TcNovapilotPlusInputOthers = Others;
+						g_Config.m_TcRemoveAnti = FreezeAdjustedClock;
+
 					g_Config.m_TcHookPullVisual = Intensity;
 					for(int ClientId : {0, 2})
 					{

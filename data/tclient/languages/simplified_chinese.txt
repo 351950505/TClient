@@ -2347,6 +2347,12 @@ Fast (JuKKi)
 NovaPilot
 == NovaPilot（新星领航）
 
+NovaPilot+
+== NovaPilot+（新星领航增强版）
+
+NovaPilot+ input others
+== NovaPilot+ 应用到其他玩家
+
 Tater+
 == Tater+
 
@@ -2361,6 +2367,18 @@ Visual protection does not change server rules.
 
 Apply Tater+ prediction to other players without changing the original Tater settings.
 == 让其他玩家也使用 Tater+ 提前显示位置；不会改动原版 Tater 设置。
+
+Reject NovaPilot+ positions on freeze tiles or outside its plausible range.
+== 在冻结地块或超出合理范围时，拒绝 NovaPilot+ 的预测位置。
+
+Use curved interpolation for NovaPilot+ movement rendering when applicable.
+== 在适用时使用曲线插值渲染 NovaPilot+ 的移动位置。
+
+Apply NovaPilot+ prediction to other players.
+== 让其他玩家也使用 NovaPilot+ 预测位置。
+
+Adjust NovaPilot+ prediction using variation in recent timing samples.
+== 根据近期延迟波动调整 NovaPilot+ 预测量。
 
 Re-predict Tater+ when hook direction changes mid-tick; unavailable with Sub-Tick aiming.
 == 仅限 Tater+ 且关闭细分帧瞄准时生效；刚出钩就转向，会按新方向重算钩子。

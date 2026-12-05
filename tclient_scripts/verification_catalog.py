@@ -116,6 +116,12 @@ SUITES = [
         "groups": ["runtime", "input", "build"], "quick": False,
         "evidence": "真实 CGameClient 函数体连续帧夹具（当前源码树 MSVC；非完整客户端/在线实测）", "timeout": 120,
     },
+    {
+        "id": "map-progress-pipeline", "type": "built-fixture", "target": "tclient-map-progress-pipeline",
+        "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
+        "groups": ["runtime", "ui", "build"], "quick": False,
+        "evidence": "真实终点进度加载/状态分发/更新/读数函数夹具（地图与快照外围替身；非客户端实机）", "timeout": 120,
+    },
 ]
 
 COVERAGE_GAPS = [

@@ -412,6 +412,7 @@ namespace TClientMapProgress
 		int m_TeleCheckpoint = -1;
 		int m_CheckOutputNumber = 0;
 		int m_Stage = -2;
+		int m_TargetIndex = -1;
 		uint64_t m_Revision = 0;
 
 		bool Allowed(const CMap &Map, int Index) const
@@ -462,7 +463,7 @@ namespace TClientMapProgress
 
 	public:
 		uint64_t Revision() const { return m_Revision; }
-		bool Matches(int TeleCheckpoint, int Stage) const { return m_TeleCheckpoint == TeleCheckpoint && m_Stage == Stage; }
+		bool Matches(int TeleCheckpoint, int Stage, int TargetIndex = -1) const { return m_TeleCheckpoint == TeleCheckpoint && m_Stage == Stage && m_TargetIndex == TargetIndex; }
 		bool Failed() const { return m_Failed; }
 		bool Complete() const { return !m_Failed && m_Queue.empty() && m_apPending[0] == nullptr && m_apPending[1] == nullptr; }
 		bool Settled(int Index) const { return Index >= 0 && Index < (int)m_vLabels.size() && m_vLabels[(size_t)Index].m_Settled; }
@@ -470,7 +471,7 @@ namespace TClientMapProgress
 		SRouteCost Cost(int Index) const { return Settled(Index) ? m_vLabels[(size_t)Index].m_Cost : SRouteCost{}; }
 		int Next(int Index) const { return Settled(Index) ? m_vLabels[(size_t)Index].m_Next : -1; }
 
-		void Start(const CMap &Map, int TeleCheckpoint, int Stage = -1)
+		void Start(const CMap &Map, int TeleCheckpoint, int Stage = -1, int TargetIndex = -1)
 		{
 			++m_Revision;
 			m_vLabels.clear();
@@ -485,6 +486,7 @@ namespace TClientMapProgress
 			m_TeleportVisitLimit = 0;
 			m_TeleCheckpoint = TeleCheckpoint;
 			m_Stage = Stage;
+			m_TargetIndex = TargetIndex;
 			if(Map.m_Width <= 0 || Map.Size() <= 0 || Map.Size() % Map.m_Width != 0 ||
 				!IsMapSizeWithinProgressBudget(Map.m_Width, Map.Size() / Map.m_Width))
 			{
@@ -504,7 +506,7 @@ namespace TClientMapProgress
 				--m_CheckOutputNumber;
 			for(const int Index : Map.Targets(Stage))
 			{
-				if(!Allowed(Map, Index))
+				if((TargetIndex >= 0 && Index != TargetIndex) || !Allowed(Map, Index))
 					continue;
 				auto &Label = m_vLabels[(size_t)Index];
 				Label.m_Cost = {0, 0, 0};
@@ -673,8 +675,26 @@ inline SEstimate EstimateDistance(int RemainingDistance, int StartDistance)
 
 class CPlayer
 {
+	class CSegmentLength
+	{
+	public:
+		int m_ObservedSource = -1;
+		int m_Source = -1;
+		int m_Target = -1;
+		int m_Length = 0;
+		int64_t m_Prefix = 0;
+	};
 	CField m_Global;
 	CField m_Segment;
+	std::array<CSegmentLength, NUM_TIME_CHECKPOINTS + 1> m_aSegmentLengths;
+	int m_LengthStage = 0;
+	int m_LengthCursor = -1;
+	int m_LengthSteps = 0;
+	int m_LengthStartIndex = -2;
+	int64_t m_TotalLength = 0;
+	bool m_LengthNeedsStart = true;
+	bool m_LengthsReady = false;
+	bool m_LengthsRejected = false;
 	SEstimate m_Estimate;
 	int m_Stage = -1;
 	int m_StartIndex = -1;
@@ -694,8 +714,84 @@ class CPlayer
 	bool m_Finished = false;
 	std::optional<int> m_RaceClockId;
 
+	void ResetSegmentLengths()
+	{
+		for(auto &Segment : m_aSegmentLengths)
+		{
+			const int ObservedSource = Segment.m_ObservedSource;
+			Segment = {};
+			Segment.m_ObservedSource = ObservedSource;
+		}
+		m_LengthStage = 0;
+		m_LengthCursor = -1;
+		m_LengthSteps = 0;
+		m_TotalLength = 0;
+		m_LengthNeedsStart = true;
+		m_LengthsReady = false;
+		m_LengthsRejected = false;
+	}
+
+	void StepSegmentLengths(const CMap &Map, int Budget)
+	{
+		if(Budget <= 0 || m_LengthsReady || m_LengthsRejected)
+			return;
+		if(m_LengthNeedsStart)
+		{
+			const int Target = m_LengthStage < Map.CheckpointCount() ? m_aSegmentLengths[(size_t)m_LengthStage + 1].m_ObservedSource : -1;
+			m_Segment.Start(Map, m_TeleCheckpoint, m_LengthStage, Target);
+			m_LengthNeedsStart = false;
+			return;
+		}
+		if(!m_Segment.Complete())
+		{
+			m_Segment.Step(Map, Budget);
+			return;
+		}
+		auto &Segment = m_aSegmentLengths[(size_t)m_LengthStage];
+		if(m_LengthCursor < 0)
+		{
+			const int Preferred = m_LengthStage == 0 ? m_StartIndex : m_aSegmentLengths[(size_t)m_LengthStage - 1].m_Target;
+			const int Source = m_Segment.Source(Map.Sources(m_LengthStage), Preferred);
+			const int Length = m_Segment.Length(Source);
+			if(Length <= 0 || (m_LengthStage > 0 && Source != Preferred))
+			{
+				m_LengthsRejected = true;
+				return;
+			}
+			Segment.m_Source = Source;
+			Segment.m_Length = Length;
+			Segment.m_Prefix = m_TotalLength;
+			m_LengthCursor = Source;
+			m_LengthSteps = 0;
+		}
+		// 串联同一条参考路线的 CP 端点；找端点也占分段预算，不另做整图遍历。
+		while(Budget-- > 0)
+		{
+			if(!m_Segment.Settled(m_LengthCursor) || m_LengthSteps++ >= Map.Size())
+			{
+				m_LengthsRejected = true;
+				return;
+			}
+			const int Next = m_Segment.Next(m_LengthCursor);
+			if(Next < 0)
+			{
+				Segment.m_Target = m_LengthCursor;
+				m_TotalLength += Segment.m_Length;
+				++m_LengthStage;
+				m_LengthCursor = -1;
+				m_LengthNeedsStart = true;
+				m_LengthsReady = m_LengthStage > Map.CheckpointCount();
+				return;
+			}
+			m_LengthCursor = Next;
+		}
+	}
+
 	void ResetRunState()
 	{
+		m_aSegmentLengths = {};
+		ResetSegmentLengths();
+		m_LengthStartIndex = -2;
 		m_Estimate = {};
 		m_Stage = -1;
 		m_StartIndex = -1;
@@ -729,7 +825,7 @@ public:
 	bool ObserveRaceClock(int RaceClockId)
 	{
 		// RACETIME carries the negated start tick; a stopped clock alone is not a new run.
-		const bool Restarted = m_Finished && m_RaceClockId != RaceClockId;
+		const bool Restarted = m_RaceClockId && *m_RaceClockId != RaceClockId;
 		if(Restarted)
 			ResetRunState();
 		m_RaceClockId = RaceClockId;
@@ -779,11 +875,18 @@ public:
 		}
 		if(Tile.m_Start)
 			m_PendingStartIndex = Index;
-		if(Tile.m_TimeCheckpoint >= 0 && Tile.m_TimeCheckpoint != m_PreviousTimeCheckpoint)
+		if(Tile.m_TimeCheckpoint >= 0 && Tile.m_TimeCheckpoint < NUM_TIME_CHECKPOINTS && Tile.m_TimeCheckpoint != m_PreviousTimeCheckpoint)
 		{
 			m_Stage = Tile.m_TimeCheckpoint + 1;
 			m_SourceIndex = Index;
 			m_PendingDirection = true;
+			auto &Segment = m_aSegmentLengths[(size_t)m_Stage];
+			if(Segment.m_ObservedSource != Index)
+			{
+				Segment.m_ObservedSource = Index;
+				if(Segment.m_Source != Index || m_aSegmentLengths[(size_t)m_Stage - 1].m_Target != Index)
+					ResetSegmentLengths();
+			}
 		}
 		m_PreviousTimeCheckpoint = Tile.m_TimeCheckpoint;
 		m_OnStart = Tile.m_Start;
@@ -829,14 +932,16 @@ public:
 				m_Stage = 0;
 			}
 		TeleCheckpoint = std::clamp(TeleCheckpoint, 0, 255);
-		if(m_TeleCheckpoint != TeleCheckpoint)
+		if(m_TeleCheckpoint != TeleCheckpoint || m_LengthStartIndex != m_StartIndex)
 		{
+			ResetSegmentLengths();
 			m_TeleCheckpoint = TeleCheckpoint;
+			m_LengthStartIndex = m_StartIndex;
 			m_Estimate = {};
 		}
 		if(!m_Global.Matches(TeleCheckpoint, -1))
 			m_Global.Start(Map, TeleCheckpoint);
-		const bool UseSegments = UseTimeCheckpoints && !m_SegmentsRejected && Map.CheckpointCount() > 0 && m_Stage >= 0 && m_Stage <= Map.CheckpointCount();
+		const bool UseSegments = UseTimeCheckpoints && !m_SegmentsRejected && !m_LengthsRejected && Map.CheckpointCount() > 0 && m_Stage >= 0 && m_Stage <= Map.CheckpointCount();
 		const int GlobalBudget = UseSegments ? Budget / 2 : Budget;
 		m_Global.Step(Map, GlobalBudget);
 		if(m_Global.Failed())
@@ -845,17 +950,21 @@ public:
 			return;
 		}
 		m_UseSegmentForRoute = false;
-		if(UseSegments)
+		if(UseSegments && !m_LengthsReady)
+			StepSegmentLengths(Map, Budget - GlobalBudget);
+		else if(UseSegments)
 		{
-			if(!m_Segment.Matches(TeleCheckpoint, m_Stage))
-				m_Segment.Start(Map, TeleCheckpoint, m_Stage);
+			const auto &Segment = m_aSegmentLengths[(size_t)m_Stage];
+			if(!m_Segment.Matches(TeleCheckpoint, m_Stage, Segment.m_Target))
+				m_Segment.Start(Map, TeleCheckpoint, m_Stage, Segment.m_Target);
 			m_Segment.Step(Map, Budget - GlobalBudget);
 			if(m_Segment.Failed())
 			{
 				m_Estimate = {};
 				return;
 			}
-			const int Source = m_Segment.Source(Map.Sources(m_Stage), m_SourceIndex);
+			const int Preferred = m_SourceIndex >= 0 ? m_SourceIndex : Segment.m_Source;
+			const int Source = m_Segment.Source(Map.Sources(m_Stage), Preferred);
 			const int SourceLength = m_Segment.Length(Source);
 			const int CurrentLength = m_Segment.Length(Index);
 			if(m_Segment.Complete() && SourceLength <= 0)
@@ -868,14 +977,15 @@ public:
 					if(m_Stage > 0 && m_Segment.Cost(Source) < m_Segment.Cost(Index))
 					{
 						// 刚穿回计时 CP 的前一侧：切回上一段，避免把历史最高 CP 当进度。
-						m_Estimate = {true, (float)m_Stage / (Map.CheckpointCount() + 1)};
+						m_Estimate = {true, (float)((double)Segment.m_Prefix / m_TotalLength)};
 						--m_Stage;
 						m_SourceIndex = -1;
 						return;
 					}
 				}
-				const float Fraction = 1.0f - (float)CurrentLength / SourceLength;
-				m_Estimate = {true, std::clamp((m_Stage + Fraction) / (Map.CheckpointCount() + 1), 0.0f, 1.0f)};
+				const double Fraction = 1.0 - (double)CurrentLength / SourceLength;
+				const double Progress = (Segment.m_Prefix + Segment.m_Length * Fraction) / m_TotalLength;
+				m_Estimate = {true, (float)std::clamp(Progress, 0.0, 1.0)};
 				m_UseSegmentForRoute = true;
 				return;
 			}

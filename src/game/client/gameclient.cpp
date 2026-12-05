@@ -520,6 +520,8 @@ void CGameClient::OnInit()
 
 void CGameClient::OnUpdate()
 {
+	// 后台可能跳过渲染，在更新阶段先断开诊断帧序列。
+	TcTaterPlusUpdateDiagState();
 	// 自动余量默认关闭，仅在线且本地信息有效时评估。
 	TcAutoMarginUpdate();
 
@@ -579,6 +581,8 @@ void CGameClient::OnInput(const IInput::CEvent &Event)
 
 void CGameClient::OnDummySwap()
 {
+	for(auto &Stats : m_aTaterPlusPerfStats)
+		Stats.BreakFrameSequence();
 	if(g_Config.m_ClDummyResetOnSwitch)
 	{
 		int PlayerOrDummy = (g_Config.m_ClDummyResetOnSwitch == 2) ? g_Config.m_ClDummy : (!g_Config.m_ClDummy);
@@ -745,6 +749,8 @@ void CGameClient::OnReset()
 	m_TcNovaPilotLatencySampleCount = 0;
 	for(auto &State : m_aTaterDiagState)
 		State = {};
+	for(auto &Stats : m_aTaterPlusPerfStats)
+		Stats = {};
 	m_TcAutoMarginState.Restore(g_Config.m_ClPredictionMargin);
 
 	for(auto &State : m_aAncientInputState)
@@ -2672,6 +2678,8 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 	UpdateLocalTuning();
 	// TClient: 自动余量/NovaPilot jitter 的本地延迟样本采集（每快照一次，m_pLocalInfo 已填充）。
 	TcAutoMarginCollectSample();
+	// 同轮可能连续应用多张快照，不能遗漏中间的死亡、暂停或数据缺失。
+	TcTaterPlusUpdateDiagState();
 	m_IsDummySwapping = 0;
 	if(Client()->State() != IClient::STATE_DEMOPLAYBACK)
 	{
@@ -2835,16 +2843,16 @@ void CGameClient::OnPredict()
 {
 	const bool CollectTaterPlusPerf = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17 && m_Snap.m_LocalClientId >= 0;
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
-	const int64_t PerfFrequency = CollectTaterPlusPerf ? time_freq() : 0;
-	const int64_t PredictionStart = CollectTaterPlusPerf ? time_get() : 0;
+	constexpr int64_t PerfFrequency = 1000000000;
+	const int64_t PredictionStart = CollectTaterPlusPerf ? time_get_nanoseconds().count() : 0;
 	int64_t ExtraTickUs = 0;
 	int ExtraTicks = 0;
 	const auto RecordPrediction = [&]() {
 		if(!CollectTaterPlusPerf)
 			return;
-		const int64_t Now = time_get();
-		m_aTaterPlusPerfStats[PerfConnection].AddPrediction(Now,
-			FastInput::ElapsedMicroseconds(PredictionStart, Now, PerfFrequency), ExtraTickUs, ExtraTicks);
+		const int64_t End = time_get_nanoseconds().count();
+		m_aTaterPlusPerfStats[PerfConnection].AddPrediction(time_get(),
+			FastInput::ElapsedMicroseconds(PredictionStart, End, PerfFrequency), ExtraTickUs, ExtraTicks);
 	};
 
 	// store the previous values so we can detect prediction errors
@@ -2938,7 +2946,7 @@ void CGameClient::OnPredict()
 	for(int Tick = Client()->GameTick(g_Config.m_ClDummy) + 1; Tick <= FinalTickSelf; Tick++)
 	{
 		const bool MeasureExtraTick = CollectTaterPlusPerf && Tick > FinalTickRegular;
-		const int64_t ExtraTickStart = MeasureExtraTick ? time_get() : 0;
+		const int64_t ExtraTickStart = MeasureExtraTick ? time_get_nanoseconds().count() : 0;
 		// fetch the previous characters
 		if(Tick == FinalTickSelf)
 		{
@@ -3100,7 +3108,7 @@ void CGameClient::OnPredict()
 
 		if(MeasureExtraTick)
 		{
-			const int64_t Now = time_get();
+			const int64_t Now = time_get_nanoseconds().count();
 			ExtraTickUs += FastInput::ElapsedMicroseconds(ExtraTickStart, Now, PerfFrequency);
 			++ExtraTicks;
 		}
@@ -4488,20 +4496,34 @@ void CGameClient::UpdateSpectatorCursor()
 	m_CursorInfo.m_WorldTarget = m_CursorInfo.m_Position + (m_CursorInfo.m_Target - TargetCameraOffset) * Zoom + TargetCameraOffset;
 }
 
+bool CGameClient::TcTaterPlusUpdateDiagState()
+{
+	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || FastInputMode() != 17)
+	{
+		for(auto &Stats : m_aTaterPlusPerfStats)
+			Stats = {};
+		return false;
+	}
+	const int LocalId = m_Snap.m_LocalClientId;
+	const int Connection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	auto *pGraphics = Kernel()->RequestInterface<IEngineGraphics>();
+	const bool Active = LocalId >= 0 && LocalId < MAX_CLIENTS &&
+		Client()->State() == IClient::STATE_ONLINE && pGraphics->WindowActive() != 0 && pGraphics->WindowOpen() != 0 &&
+		!IsWorldPaused() && !m_aClients[LocalId].m_Paused && !m_aClients[LocalId].m_Spec && Predict() &&
+		m_Snap.m_aCharacters[LocalId].m_Active && m_Snap.m_aCharacters[LocalId].m_HasExtendedData;
+	for(int i = 0; i < NUM_DUMMIES; ++i)
+		if(!Active || i != Connection)
+			m_aTaterPlusPerfStats[i].BreakFrameSequence();
+	return Active;
+}
+
 void CGameClient::UpdateRenderedCharacters()
 {
 	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || (FastInputMode() != 0 && FastInputMode() != 17))
 		for(auto &State : m_aTaterDiagState)
 			State = {};
-	const bool TaterPlusPerfEnabled = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17 && m_Snap.m_LocalClientId >= 0;
+	const bool TaterPlusPerfEnabled = TcTaterPlusUpdateDiagState();
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
-	if(!TaterPlusPerfEnabled)
-		for(auto &State : m_aTaterPlusPerfStats)
-			State = {};
-	else
-		for(int Connection = 0; Connection < NUM_DUMMIES; Connection++)
-			if(Connection != PerfConnection)
-				m_aTaterPlusPerfStats[Connection] = {};
 	const bool SnapshotInputMode = IsSnapshotInputMode();
 	const bool SnapshotInputOthers = SnapshotInputMode && GetFastInputOtherTicks() > 0;
 	if(SnapshotInputMode)
@@ -4635,7 +4657,25 @@ void CGameClient::UpdateRenderedCharacters()
 		{
 			const auto &Data = m_aClients[i];
 			const vec2 RegularPos = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
-			m_aTaterPlusPerfStats[PerfConnection].AddFrame(time_get(), Pos, RegularPos, m_Snap.m_aCharacters[i].m_Cur.m_HookState);
+			auto &Stats = m_aTaterPlusPerfStats[PerfConnection];
+			if(pChar && Data.m_IsPredicted && m_Snap.m_aCharacters[i].m_HasExtendedData)
+			{
+				const bool PredFrozen = pChar->m_FreezeTime > 0 || pChar->Core()->m_DeepFrozen || pChar->Core()->m_LiveFrozen;
+				const bool SnapFrozen = Data.m_DeepFrozen || Data.m_LiveFrozen ||
+					(Data.m_FreezeEnd > 0 && Data.m_FreezeEnd > Client()->GameTick(PerfConnection));
+				// 相邻本地角色渲染采样点间隔；包含主循环等待，不是 GPU 耗时。
+				const auto Frame = Stats.m_FrameDiag.AddFrame(time_get_nanoseconds().count(), PredFrozen, SnapFrozen, m_TaterPlusFrameLogLimiter);
+				if(Frame.m_ShouldLog)
+					log_info("tater-diag", "[DEBUG-TATER-FRAME] connection=%d interval_us=%lld prediction_us=%lld extra_us=%lld sample_us=%lld pred_change=%d snap_change=%d pred_frozen=%d snap_frozen=%d freeze_ticks=%d freeze_end=%d pred_deep=%d pred_live=%d snap_deep=%d snap_live=%d game_tick=%d pred_tick=%d freeze_adjusted=%d",
+						PerfConnection, static_cast<long long>(Frame.m_IntervalUs), static_cast<long long>(Frame.m_PredictionUs),
+						static_cast<long long>(Frame.m_ExtraUs), static_cast<long long>(Frame.m_SampleUs),
+						Frame.m_PredFreezeChange, Frame.m_SnapFreezeChange, PredFrozen, SnapFrozen, pChar->m_FreezeTime, Data.m_FreezeEnd,
+						pChar->Core()->m_DeepFrozen, pChar->Core()->m_LiveFrozen, Data.m_DeepFrozen, Data.m_LiveFrozen,
+						Client()->GameTick(PerfConnection), Client()->PredGameTick(PerfConnection), g_Config.m_TcRemoveAnti);
+			}
+			else
+				Stats.BreakFrameSequence();
+			Stats.AddFrame(time_get(), Pos, RegularPos, m_Snap.m_aCharacters[i].m_Cur.m_HookState);
 		}
 		m_aClients[i].m_RenderPos = Pos;
 		if(Predict() && i == m_Snap.m_LocalClientId)
@@ -4888,13 +4928,14 @@ vec2 CGameClient::GetFastInputPos(int ClientId)
 		Pos = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Intra);
 		return TcTaterPlusSamplePos(ClientId, Tick, Intra, Pos);
 	}
-	if(Mode == 16)
-	{
-		// 偏移后严格槽采样；曲线和位置钳制分别受开关控制。
-		ApplyFastInputOffset(ClientId, Tick, Intra);
-		TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos);
-		return Pos;
-	}
+		if(Mode == 16 || Mode == 19)
+		{
+			// 偏移后严格槽采样；曲线和位置钳制按所选 NovaPilot 模式的独立开关控制。
+			ApplyFastInputOffset(ClientId, Tick, Intra);
+			TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos);
+			return Pos;
+		}
+
 	if(LightAncientActive)
 		FastInput::OffsetTicks(LightAncientAmount * std::max(1, Client()->GameTickSpeed()) / 1000.0f, Tick, Intra);
 	else
@@ -4957,7 +4998,8 @@ vec2 CGameClient::GetFreezePos(int ClientId)
 		if(Mode == 14 && Local)
 			return TcBclAncientSamplePos(ClientId, GetAncientInputAmount(ClientId), true, Tick, Intra);
 		ApplyFastInputOffset(ClientId, Tick, Intra);
-		if(Mode == 16 && FastInputActive(ClientId, !Local))
+			if((Mode == 16 || Mode == 19) && FastInputActive(ClientId, !Local))
+
 		{
 			TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos);
 			return Pos;
@@ -5323,9 +5365,12 @@ bool CGameClient::FastInputActive(int ClientId, bool Others) const
 		return g_Config.m_TcLightAncientInput > 0 && (!Others || (g_Config.m_TcLightAncientInputOthers && g_Config.m_TcLightAncientInputOthersAmount > 0));
 	case 15: // Fast (JuKKi)：本机量>0，他人按开关（Nova 0x14020f290/0x1402103f0）
 		return g_Config.m_TcJukkiInput > 0 && (Others ? g_Config.m_TcJukkiInputOthers : true);
-	case 16: // NovaPilot：本机量>0，他人按开关（Nova nc_novapilot_input_others）
-		return g_Config.m_TcNovapilotInput > 0 && (Others ? g_Config.m_TcNovapilotInputOthers : true);
-	case 17: // Tater+：独立参数，不读取原 Tater 的量和 others 开关。
+		case 16: // NovaPilot：本机量>0，他人按开关（Nova nc_novapilot_input_others）
+			return g_Config.m_TcNovapilotInput > 0 && (Others ? g_Config.m_TcNovapilotInputOthers : true);
+		case 19: // NovaPilot+：复用 NovaPilot 算法，参数与原模式完全独立。
+			return g_Config.m_TcNovapilotPlusInput > 0 && (Others ? g_Config.m_TcNovapilotPlusInputOthers : true);
+		case 17: // Tater+：独立参数，不读取原 Tater 的量和 others 开关。
+
 		return g_Config.m_TcTaterPlusInput > 0 && (!Others || g_Config.m_TcTaterPlusInputOthers);
 	default:
 		return false;
@@ -5337,8 +5382,8 @@ bool CGameClient::IsSnapshotInputMode() const
 	if(m_Snap.m_LocalClientId < 0 || !FastInputActive(m_Snap.m_LocalClientId, false))
 		return false;
 	const int Mode = FastInputMode();
-	// mode 16 NovaPilot 走严格槽读取 + Catmull-Rom/钳制渲染管线。
-	return (Mode >= 11 && Mode <= 14) || Mode == 16;
+	// NovaPilot / NovaPilot+ 走严格槽读取 + Catmull-Rom/钳制渲染管线。
+	return (Mode >= 11 && Mode <= 14) || Mode == 16 || Mode == 19;
 }
 
 bool CGameClient::FastInputImmediateOthers() const
@@ -5354,7 +5399,7 @@ int CGameClient::SnapshotInputMaxTick(int ClientId) const
 		return BaseTick;
 	if(FastInputMode() == 12)
 		return BaseTick + (TcLightUseHookLogic() ? TcLightHookTickOffset() : static_cast<int>(std::ceil(g_Config.m_TcLightInput / 100.0f)));
-	if(FastInputMode() == 16)
+	if(FastInputMode() == 16 || FastInputMode() == 19)
 		return BaseTick + static_cast<int>(std::ceil(TcNovaPilotTickOffset()));
 	return BaseTick + (IsFastInputLocal(ClientId) ? GetFastInputPredictionTicks() : GetFastInputOtherTicks());
 }
@@ -5410,10 +5455,12 @@ int CGameClient::GetFastInputPredictionTicks() const
 	case 15:
 		// Fast (JuKKi)：ticks = amount/1000（Nova 0x14020f42f）
 		return FastInput::PredictionTicks(FastInput::JukkiAmount(g_Config.m_TcJukkiInput));
-	case 16:
-		// NovaPilot：ticks = amount/100 + 自适应 jitter（Nova 0x14020f627 + 0x14020ef50）
-		return FastInput::PredictionTicks(TcNovaPilotTickOffset());
-	case 17:
+		case 16:
+		case 19:
+			// NovaPilot / NovaPilot+：ticks = amount/100 + 自适应 jitter。
+			return FastInput::PredictionTicks(TcNovaPilotTickOffset());
+		case 17:
+
 		return FastInput::PredictionTicks(g_Config.m_TcTaterPlusInput / 20.0f);
 	default:
 		return 0;
@@ -5438,8 +5485,8 @@ int CGameClient::GetFastInputOtherTicks() const
 		// Fast (JuKKi)：他人恒 +1 整 tick，与本机量无关（前提本机量>0 = 模式激活；
 		// Nova 0x1402103f0 dl==0 mode==13 分支 amount>0 ? 1 : 0，调用点传入本机量）。
 		return 1;
-	if(FastInputMode() == 16)
-		// NovaPilot：他人同管线（others 开关已由 FastInputActive 把关），含 jitter。
+	if(FastInputMode() == 16 || FastInputMode() == 19)
+		// NovaPilot / NovaPilot+：他人同管线（各自的 others 开关已由 FastInputActive 把关），含 jitter。
 		return static_cast<int>(std::ceil(TcNovaPilotTickOffset()));
 	// Cloud only shifts other players after this connection has received pre-input data.
 	if(FastInputMode() == 11)
@@ -5528,10 +5575,12 @@ void CGameClient::ApplyFastInputOffset(int ClientId, int &Tick, float &Intra)
 		else
 			Tick += 1;
 		break;
-	case 16:
-		// NovaPilot：本机/他人同管线 amount/100 + 自适应 jitter（others 开关已把关）。
-		FastInput::OffsetTicks(TcNovaPilotTickOffset(), Tick, Intra);
-		break;
+		case 16:
+		case 19:
+			// NovaPilot / NovaPilot+：本机/他人同管线，各自读取独立量和 jitter 设置。
+			FastInput::OffsetTicks(TcNovaPilotTickOffset(), Tick, Intra);
+			break;
+
 	case 11:
 		// Cloud uses the configured offset locally and one server pre-input tick for others.
 		if(Local)
@@ -5550,7 +5599,7 @@ bool CGameClient::ReadFastInputPos(int ClientId, int Tick, float Intra, int Uppe
 	const int Prev = (Tick - 1) % 200;
 	const int Cur = Tick % 200;
 	const int Mode = FastInputMode();
-	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 17));
+	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 17) || Mode == 19);
 	const bool StrictSlots = ((Mode == 1 || Mode == 18) && FastInputActive(ClientId, false)) || AuthorityStrictSlots;
 	if(StrictSlots)
 	{
@@ -5737,17 +5786,17 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 {
 	const bool CollectPerf = ClientId == m_Snap.m_LocalClientId && g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17;
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
-	const int64_t PerfFrequency = CollectPerf ? time_freq() : 0;
-	const int64_t SampleStart = CollectPerf ? time_get() : 0;
+	constexpr int64_t PerfFrequency = 1000000000;
+	const int64_t SampleStart = CollectPerf ? time_get_nanoseconds().count() : 0;
 	int HazardChecks = 0;
 	int TileReads = 0;
 	int TileCacheHits = 0;
 	const auto RecordSample = [&](int Reason) {
 		if(!CollectPerf)
 			return;
-		const int64_t Now = time_get();
-		m_aTaterPlusPerfStats[PerfConnection].AddSample(Now,
-			FastInput::ElapsedMicroseconds(SampleStart, Now, PerfFrequency), HazardChecks, TileReads, TileCacheHits, Reason);
+		const int64_t End = time_get_nanoseconds().count();
+		m_aTaterPlusPerfStats[PerfConnection].AddSample(time_get(),
+			FastInput::ElapsedMicroseconds(SampleStart, End, PerfFrequency), HazardChecks, TileReads, TileCacheHits, Reason);
 	};
 
 	const int UpperTick = Client()->PredGameTick(g_Config.m_ClDummy) +
@@ -5839,11 +5888,13 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 	return Pos;
 }
 
-// TClient: NovaPilot(mode 16) tick 偏移 = amount/100 + 自适应 jitter
-// （Nova 0x14020f627 + jitter 0x14020ef50；jitter 来源 = 16 槽快照延迟样本环）。
+// NovaPilot / NovaPilot+ 的 tick 偏移 = 各自 amount/100 + 自适应 jitter，共用同一延迟样本环。
 float CGameClient::TcNovaPilotTickOffset() const
 {
-	return FastInput::NovaPilotTickOffset(g_Config.m_TcNovapilotInput, g_Config.m_TcNovapilotJitter != 0,
+	const bool Plus = FastInputMode() == 19;
+	const int Amount = Plus ? g_Config.m_TcNovapilotPlusInput : g_Config.m_TcNovapilotInput;
+	const bool Jitter = Plus ? g_Config.m_TcNovapilotPlusJitter != 0 : g_Config.m_TcNovapilotJitter != 0;
+	return FastInput::NovaPilotTickOffset(Amount, Jitter,
 		m_aTcNovaPilotLatencySamples, m_TcNovaPilotLatencySampleCount);
 }
 
@@ -5851,11 +5902,12 @@ float CGameClient::TcNovaPilotTickOffset() const
 // 冻结钳制检查游戏层和前景层原始地块，修正 Nova 过滤后读取无法命中的分支。
 void CGameClient::TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos) const
 {
+	const bool Plus = FastInputMode() == 19;
 	const auto &Data = m_aClients[ClientId];
 	const vec2 Base = Pos;
 	if(!SnapshotTryGetPredPos(ClientId, Tick, Intra, Pos))
 		return;
-	if(g_Config.m_TcNovapilotCurved && Tick >= 2)
+	if((Plus ? g_Config.m_TcNovapilotPlusCurved : g_Config.m_TcNovapilotCurved) && Tick >= 2)
 	{
 		const auto &Slots = Data.m_aPredTick;
 		const auto &PredPos = Data.m_aPredPos;
@@ -5871,7 +5923,7 @@ void CGameClient::TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2
 		Pos = Base;
 		return;
 	}
-	if(g_Config.m_TcNovapilotClamp)
+	if(Plus ? g_Config.m_TcNovapilotPlusClamp : g_Config.m_TcNovapilotClamp)
 	{
 		if(FastInput::NovaPilotRejectPosition(Base, Pos))
 		{

@@ -202,7 +202,7 @@ public:
 	void OnConsoleInit() override;
 	void OnRender() override;
 
-	void OnStateChange(int OldState, int NewState) override;
+	void OnStateChange(int NewState, int OldState) override;
 	void OnMapLoad() override;
 	void OnNewSnapshot() override;
 	void OnShutdown() override;

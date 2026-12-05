@@ -18,6 +18,7 @@ CONTROLS_CPP = (ROOT / "src/game/client/components/controls.cpp").read_text(enco
 MENUS_CPP = (ROOT / "src/game/client/components/tclient/menus_tclient.cpp").read_text(encoding="utf-8")
 HELP_CPP = (ROOT / "src/game/client/components/menus_checkbox_help.cpp").read_text(encoding="utf-8")
 INPUT_FIXTURE = (ROOT / "tclient_scripts/input_pipeline_fixture.cpp.in").read_text(encoding="utf-8")
+LANGUAGE = (ROOT / "data/tclient/languages/simplified_chinese.txt").read_text(encoding="utf-8")
 
 
 def extract(source: str, signature: str) -> str:
@@ -56,6 +57,8 @@ read_fast_input = extract(GAME_CPP, "bool CGameClient::ReadFastInputPos(")
 get_smooth_pos = extract(GAME_CPP, "vec2 CGameClient::GetSmoothPos(")
 get_fast_input_pos = extract(GAME_CPP, "vec2 CGameClient::GetFastInputPos(")
 get_freeze_pos = extract(GAME_CPP, "vec2 CGameClient::GetFreezePos(")
+novapilot_tick_offset = extract(GAME_CPP, "float CGameClient::TcNovaPilotTickOffset(")
+novapilot_sample_pos = extract(GAME_CPP, "void CGameClient::TcNovaPilotSamplePos(")
 on_predict = extract(GAME_CPP, "void CGameClient::OnPredict(")
 tater_plus_sample = extract(GAME_CPP, "vec2 CGameClient::TcTaterPlusSamplePos(")
 update_rendered = extract(GAME_CPP, "void CGameClient::UpdateRenderedCharacters()")
@@ -158,9 +161,9 @@ check(
 )
 
 check(
-    "Meow+ is appended at mode 18 and preserves the reserved mode 4",
-    "tc_fast_input_mode, 0, 0, 18" in CONFIG_H
-    and "static constexpr int NUM_FAST_INPUT_MODES = 19;" in CONTROLS_H
+    "Meow+ remains mode 18 and its input cache slot is still available",
+    "tc_fast_input_mode, 0, 0, 19" in CONFIG_H
+    and "static constexpr int NUM_FAST_INPUT_MODES = 20;" in CONTROLS_H
     and all(f"Mode == {mode}" in check_new_input for mode in (1, 18)),
 )
 check(
@@ -204,13 +207,77 @@ check(
     and '"Meow+ others switch enables remote display sample"' in INPUT_FIXTURE,
 )
 check(
+    "NovaPilot+ is appended as mode 19 without moving the reserved mode 4",
+    "tc_fast_input_mode, 0, 0, 19" in CONFIG_H
+    and "NUM_FAST_INPUT_MODES = 20" in CONTROLS_H
+    and "4 为历史空位" in CONFIG_H
+    and "m_ActiveFastInputMode = Mode" in check_new_input,
+)
+check(
+    "NovaPilot+ follows NovaPilot mode-switch latch reset without changing Tater+ or Meow+",
+    "if(((Mode >= 12 && Mode <= 16) || Mode == 19) && Mode != m_ActiveFastInputMode)" in check_new_input
+    and check_new_input.index("std::fill(std::begin(m_aModeFastInputHookAction[Mode])") < check_new_input.index("m_ActiveFastInputMode = Mode")
+    and check_new_input.index("std::fill(std::begin(m_aModeFastInputFireAction[Mode])") < check_new_input.index("m_ActiveFastInputMode = Mode"),
+)
+check(
+    "NovaPilot+ saves five independent settings with NovaPilot defaults",
+    all(fragment in CONFIG_H for fragment in (
+        "TcNovapilotPlusInput, tc_novapilot_plus_input, 100, 0, 300",
+        "TcNovapilotPlusInputOthers, tc_novapilot_plus_input_others, 0, 0, 1",
+        "TcNovapilotPlusJitter, tc_novapilot_plus_jitter, 1, 0, 1",
+        "TcNovapilotPlusCurved, tc_novapilot_plus_curved, 1, 0, 1",
+        "TcNovapilotPlusClamp, tc_novapilot_plus_clamp, 1, 0, 1",
+    )) and all("CFGFLAG_CLIENT | CFGFLAG_SAVE" in CONFIG_H[CONFIG_H.index(fragment):CONFIG_H.index(fragment) + 180]
+               for fragment in ("TcNovapilotPlusInput,", "TcNovapilotPlusInputOthers,", "TcNovapilotPlusJitter,", "TcNovapilotPlusCurved,", "TcNovapilotPlusClamp,")),
+)
+check(
+    "NovaPilot+ uses its independent activation, prediction and offset settings",
+    "case 19:" in fast_input_active and "m_TcNovapilotPlusInput" in fast_input_active
+    and "case 19:" in prediction_ticks and "TcNovaPilotTickOffset()" in prediction_ticks
+    and "Mode == 19" in get_fast_input_pos
+    and "case 19:" in apply_offset
+    and "m_TcNovapilotPlusInput" in novapilot_tick_offset,
+)
+check(
+    "NovaPilot+ uses snapshot horizon, strict slots and both render sampling paths",
+    "Mode == 19" in extract(GAME_CPP, "bool CGameClient::IsSnapshotInputMode()")
+    and "FastInputMode() == 19" in extract(GAME_CPP, "int CGameClient::SnapshotInputMaxTick(")
+    and "Mode == 0 || (Mode >= 8 && Mode <= 17) || Mode == 19" in read_fast_input
+    and '"NovaPilot+ rejects stale current slot"' in INPUT_FIXTURE
+    and '"NovaPilot+ rejects tick beyond prediction horizon"' in INPUT_FIXTURE
+    and '"Meow+ inactive remote keeps tolerant prediction slots"' in INPUT_FIXTURE
+    and "Mode == 19" in get_fast_input_pos and "TcNovaPilotSamplePos" in get_fast_input_pos
+    and "Mode == 19" in get_freeze_pos and "TcNovaPilotSamplePos" in get_freeze_pos
+    and "Plus ? g_Config.m_TcNovapilotPlusCurved" in novapilot_sample_pos
+    and "Plus ? g_Config.m_TcNovapilotPlusClamp" in novapilot_sample_pos,
+)
+check(
+    "NovaPilot+ is selectable with independent UI controls and localized labels",
+    "19" in MENUS_CPP and 'TCLocalize("NovaPilot+")' in MENUS_CPP
+    and "case 19:" in MENUS_CPP and all(name in MENUS_CPP for name in (
+        "m_TcNovapilotPlusInput", "m_TcNovapilotPlusJitter", "m_TcNovapilotPlusCurved",
+        "m_TcNovapilotPlusClamp", "m_TcNovapilotPlusInputOthers",
+    )) and "NovaPilot+\n==" in LANGUAGE,
+)
+check(
+    "NovaPilot+ controls have dedicated tooltip help and production behavior coverage",
+    all(f"&g_Config.m_Tc{name}" in HELP_CPP for name in (
+        "NovapilotPlusJitter", "NovapilotPlusCurved", "NovapilotPlusClamp", "NovapilotPlusInputOthers",
+    )) and 'init(Client, 19)' in INPUT_FIXTURE
+    and '"NovaPilot+ uses its own configured amount"' in INPUT_FIXTURE
+    and '"NovaPilot+ settings do not alter NovaPilot"' in INPUT_FIXTURE
+    and '"NovaPilot+ others switch enables remote sampling"' in INPUT_FIXTURE,
+)
+check(
     "snapshot timing diagnostics are session-only and default disabled",
     "MACRO_CONFIG_INT(TcSnapshotTimingDiag, tc_snapshot_timing_diag, 0, 0, 1, CFGFLAG_CLIENT," in CONFIG_H,
 )
 check(
     "Tater+ prediction timings are opt-in and count extra tick work",
 		"g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17" in on_predict
-    and "const int64_t PredictionStart = CollectTaterPlusPerf ? time_get() : 0;" in on_predict
+    and "const int64_t PredictionStart = CollectTaterPlusPerf ? time_get_nanoseconds().count() : 0;" in on_predict
+    and "const int64_t ExtraTickStart = MeasureExtraTick ? time_get_nanoseconds().count() : 0;" in on_predict
+    and "constexpr int64_t PerfFrequency = 1000000000;" in on_predict
     and "MeasureExtraTick = CollectTaterPlusPerf && Tick > FinalTickRegular" in on_predict
     and "m_PredictedWorld.Tick();" in on_predict
     and "RecordPrediction();" in on_predict,
@@ -237,6 +304,21 @@ check(
     and "m_MaxPredictionDifference" in update_rendered
     and "m_HookState" in update_rendered
     and "BreakFrameSequence();" in update_rendered,
+)
+
+check(
+    "Tater+ frame diagnostics break continuity even when background rendering is skipped",
+    "TcTaterPlusUpdateDiagState();" in extract(GAME_CPP, "void CGameClient::OnUpdate()")
+    and "TcTaterPlusUpdateDiagState();" in update_rendered
+    and "TcTaterPlusUpdateDiagState();" in extract(GAME_CPP, "void CGameClient::OnNewSnapshot(")
+    and "Stats.BreakFrameSequence();" in extract(GAME_CPP, "void CGameClient::OnDummySwap()")
+    and "for(auto &Stats : m_aTaterPlusPerfStats)\n\t\tStats = {};" in extract(GAME_CPP, "void CGameClient::OnReset()"),
+)
+check(
+    "Tater+ sample timing reads an uncached clock only while diagnostics are enabled",
+    "const int64_t SampleStart = CollectPerf ? time_get_nanoseconds().count() : 0;" in tater_plus_sample
+    and "constexpr int64_t PerfFrequency = 1000000000;" in tater_plus_sample
+    and "const int64_t End = time_get_nanoseconds().count();" in tater_plus_sample,
 )
 
 failures = [name for name, passed in checks if not passed]

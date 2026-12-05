@@ -61,8 +61,8 @@ int main()
         try { test(); }
         catch(const std::exception &e) { ++failed; std::cout<<"FAIL "<<name<<" mode="<<mode<<" dummy="<<dummy<<" "<<e.what()<<"\\n"; }
     };
-    // Keep every existing 0..16 mode (4 remains unused), and append Tater+.
-    for(int mode : {0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17}) for(int dummy : {0,1})
+    // Keep every existing mode (4 remains unused) and the independent caches.
+    for(int mode : {0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19}) for(int dummy : {0,1})
         Run("collect/reset/switch", mode, dummy, [&] {
             CControls c; c.game.mode=mode; g_Config={}; g_Config.m_ClDummy=dummy;
             c.m_aInputData[dummy].m_Hook=1; c.m_aInputData[dummy].m_Fire=1;
@@ -74,7 +74,7 @@ int main()
             const auto other=c.GetFastInput(!dummy); c.ResetFastInput(dummy);
             Require(c.GetFastInput(dummy)==CNetObj_PlayerInput{}, "reset left input");
             Require(c.GetFastInput(!dummy)==other, "reset crossed dummy");
-            for(int next : {16,15,0,14,16,17,0,17}) {
+            for(int next : {16,15,0,14,16,17,18,19,0,19}) {
                 const bool changed=next!=c.m_ActiveFastInputMode;
                 c.game.mode=next; const bool repredict=c.CheckNewInput();
                 Require(!changed || repredict, "mode transition did not repredict");
@@ -82,7 +82,7 @@ int main()
                 (void)c.GetFastInput(dummy);
             }
         });
-    for(int mode : {-1,18,999}) for(int dummy : {0,1})
+    for(int mode : {-1,20,999}) for(int dummy : {0,1})
         Run("invalid mode", mode, dummy, [&] {
             CControls c; g_Config={}; g_Config.m_ClDummy=dummy; c.game.mode=mode;
             c.CheckNewInput(); Require(c.m_ActiveFastInputMode==0, "invalid mode not reset");
@@ -129,6 +129,48 @@ int main()
             Require(!c.CheckNewInput(), "sent hook kept repredicting");
             Require(c.GetFastInput(dummy).m_TargetX==(refresh ? 80 : 32), "sent hook aim changed");
         });
+    for(int mode : {16,19}) for(int dummy : {0,1}) for(int fire : {0,1}) for(int subtick : {0,1}) for(int released : {0,1})
+        Run("NovaPilot mode reentry clears action latches", mode, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy; g_Config.m_ClSubTickAiming=subtick;
+            c.game.mode=mode; c.m_aMousePos[dummy]={32,48}; c.CheckNewInput();
+            if(fire) c.m_aInputData[dummy].m_Fire=1; else c.m_aInputData[dummy].m_Hook=1;
+            Require(c.CheckNewInput(), "initial action did not repredict");
+            Require(fire ? c.m_aModeFastInputFireAction[mode][dummy] : c.m_aModeFastInputHookAction[mode][dummy], "initial action not latched");
+            c.m_aMousePos[dummy]={64,80}; c.CheckNewInput();
+            Require(c.GetFastInput(dummy).m_TargetX==(subtick ? 64 : 32), "same-mode latch changed");
+            const auto cached=c.GetFastInput(dummy);
+            // 模拟另一个连接此前也留下了动作锁存。
+            c.m_aModeFastInputHookAction[mode][!dummy]=true;
+            c.m_aModeFastInputFireAction[mode][!dummy]=true;
+            const int other=mode==16 ? 19 : 16;
+            c.game.mode=other;
+            Require(c.CheckNewInput(), "switch away did not repredict");
+            Require(c.m_aaModeFastInput[mode][dummy]==cached, "switch away overwrote source cache");
+            Require(fire ? c.m_aModeFastInputFireAction[mode][dummy] : c.m_aModeFastInputHookAction[mode][dummy], "switch away cleared source latch");
+            if(released) {
+                if(fire) c.m_aInputData[dummy].m_Fire=2; else c.m_aInputData[dummy].m_Hook=0;
+                c.CheckNewInput();
+            }
+            const auto otherCached=c.GetFastInput(dummy);
+            const bool otherHook=c.m_aModeFastInputHookAction[other][dummy];
+            const bool otherFire=c.m_aModeFastInputFireAction[other][dummy];
+            c.game.mode=mode; c.m_aMousePos[dummy]={128,144};
+            Require(c.CheckNewInput(), "reentry did not repredict");
+            Require(!c.m_aModeFastInputHookAction[mode][dummy] && !c.m_aModeFastInputFireAction[mode][dummy], "reentry retained stale active action latch");
+            Require(!c.m_aModeFastInputHookAction[mode][!dummy] && !c.m_aModeFastInputFireAction[mode][!dummy], "reentry retained stale inactive action latch");
+            Require(c.GetFastInput(dummy).m_TargetX==128 && c.GetFastInput(dummy).m_TargetY==144, "reentry retained stale aim");
+            Require(c.m_aaModeFastInput[other][dummy]==otherCached && c.m_aModeFastInputHookAction[other][dummy]==otherHook && c.m_aModeFastInputFireAction[other][dummy]==otherFire, "reentry changed other mode state");
+            if(!released) {
+                if(fire) c.m_aInputData[dummy].m_Fire=2; else c.m_aInputData[dummy].m_Hook=0;
+                c.CheckNewInput();
+            }
+            c.m_aMousePos[dummy]={160,176};
+            if(fire) c.m_aInputData[dummy].m_Fire=3; else c.m_aInputData[dummy].m_Hook=1;
+            Require(c.CheckNewInput(), "new action after reentry did not repredict");
+            Require(fire ? c.m_aModeFastInputFireAction[mode][dummy] : c.m_aModeFastInputHookAction[mode][dummy], "new action after reentry not latched");
+            c.m_aMousePos[dummy]={192,208}; c.CheckNewInput();
+            Require(c.GetFastInput(dummy).m_TargetX==(subtick ? 192 : 160), "same-mode new action lost latch semantics");
+        });
     for(int dummy : {0,1})
     {
         Run("Tater cache isolation", 17, dummy, [&] {
@@ -153,9 +195,22 @@ int main()
             c.game.active=false;
             Require(c.CheckNewInput() && c.m_ActiveFastInputMode==0, "disabled Tater+ did not fall back");
         });
+        Run("NovaPilot+ cache isolation", 19, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy;
+            c.m_aInputData[dummy].m_Hook=1; c.m_aInputData[dummy].m_Fire=1;
+            c.m_aMousePos[dummy]={32,48}; c.CheckNewInput(); const auto original=c.GetFastInput(dummy);
+            c.game.mode=19; c.m_aMousePos[dummy]={64,80};
+            Require(c.CheckNewInput(), "enter NovaPilot+ did not repredict");
+            Require(&c.GetFastInput(dummy)==&c.m_aaModeFastInput[19][dummy], "NovaPilot+ did not use its own cache");
+            Require(c.m_aFastInput[dummy]==original, "NovaPilot+ overwrote Tater cache");
+            const auto plus=c.GetFastInput(dummy);
+            c.game.mode=0; c.m_aMousePos[dummy]={96,112};
+            Require(c.CheckNewInput(), "return to Tater did not repredict");
+            Require(c.GetFastInput(dummy)==original && c.m_aaModeFastInput[19][dummy]==plus, "mode caches were not isolated");
+        });
         Run("reset every cache and latch", 17, dummy, [&] {
             CControls c;
-            Require(CControls::NUM_FAST_INPUT_MODES==18, "mode capacity must be 18");
+            Require(CControls::NUM_FAST_INPUT_MODES==20, "mode capacity must be 20");
             for(int conn : {0,1}) {
                 c.m_aFastInput[conn].m_Hook=1; c.m_FastInputHookAction[conn]=true; c.m_FastInputFireAction[conn]=true;
                 for(int mode=0; mode<CControls::NUM_FAST_INPUT_MODES; ++mode) {

@@ -1080,14 +1080,17 @@ public:
 	bool TcLightIsHookLinkedClient(int ClientId) const;
 	vec2 TcBclAncientSamplePos(int ClientId, float AmountMs, bool SafeGuard, int BaseTick, float BaseIntraTick) const;
 	int GetSnowHookTicks() const;
-	// TClient: mode 15 Fast (JuKKi) / mode 16 NovaPilot / 自动余量（2026-11-19 对齐 Nova
-	// bc_inputs 13/16 + bc_auto_margin；依据见 modes-15对拍-20261119.md §9）。
+		// TClient: mode 15 Fast (JuKKi) / mode 16 NovaPilot / mode 19 NovaPilot+ / 自动余量。
+		// NovaPilot 与 NovaPilot+ 共用采样公式，各自从配置读取参数。
+
 	float TcNovaPilotTickOffset() const;
 	void TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos) const;
 	vec2 TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos);
-	void TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base, vec2 Candidate, vec2 Result);
+		void TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base, vec2 Candidate, vec2 Result);
+		bool TcTaterPlusUpdateDiagState();
 	FastInput::CTaterDiagState m_aTaterDiagState[NUM_DUMMIES];
-	FastInput::CTaterPlusPerfStats m_aTaterPlusPerfStats[NUM_DUMMIES];
+		FastInput::CTaterPlusPerfStats m_aTaterPlusPerfStats[NUM_DUMMIES];
+		FastInput::CTaterPlusFrameLogLimiter m_TaterPlusFrameLogLimiter;
 	void TcAutoMarginCollectSample();
 	void TcAutoMarginUpdate();
 	int m_aTcNovaPilotLatencySamples[FastInput::NovaPilotJitterSampleSlots] = {};

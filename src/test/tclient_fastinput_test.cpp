@@ -195,6 +195,77 @@ TEST(TcFastInputAuthority, TaterDiagnosticsAreOptInAndEdgeLimited)
 	EXPECT_TRUE(State.ShouldLog(true, 17, 2, 1205, 1000));
 }
 
+TEST(TcFastInputAuthority, TaterPlusFrameDiagnosticsSeparateIntervalsFromWork)
+{
+	FastInput::CTaterPlusPerfStats Stats;
+	FastInput::CTaterPlusFrameLogLimiter Limiter;
+	auto Frame = Stats.m_FrameDiag.AddFrame(1000000000, false, false, Limiter);
+	EXPECT_FALSE(Frame.m_ShouldLog);
+	Stats.AddPrediction(100, 120, 30, 1);
+	Stats.AddSample(100, 25, 1, 2, 0, 1);
+	Frame = Stats.m_FrameDiag.AddFrame(1040000000, true, false, Limiter);
+	EXPECT_TRUE(Frame.m_ShouldLog);
+	EXPECT_EQ(Frame.m_IntervalUs, 40000);
+	EXPECT_EQ(Frame.m_PredictionUs, 120);
+	EXPECT_EQ(Frame.m_ExtraUs, 30);
+	EXPECT_EQ(Frame.m_SampleUs, 25);
+	EXPECT_EQ(Frame.m_PredFreezeChange, 1);
+	EXPECT_EQ(Frame.m_SnapFreezeChange, 0);
+	Stats.ResetWindow(1100);
+	Frame = Stats.m_FrameDiag.AddFrame(1041000000, true, true, Limiter);
+	EXPECT_TRUE(Frame.m_ShouldLog);
+	EXPECT_EQ(Frame.m_IntervalUs, 1000);
+	EXPECT_EQ(Frame.m_PredictionUs, 0);
+	EXPECT_EQ(Frame.m_SampleUs, 0);
+	EXPECT_EQ(Frame.m_PredFreezeChange, 0);
+	EXPECT_EQ(Frame.m_SnapFreezeChange, 1);
+	Frame = Stats.m_FrameDiag.AddFrame(1042000000, false, false, Limiter);
+	EXPECT_TRUE(Frame.m_ShouldLog);
+	EXPECT_EQ(Frame.m_PredFreezeChange, -1);
+	EXPECT_EQ(Frame.m_SnapFreezeChange, -1);
+}
+
+TEST(TcFastInputAuthority, TaterPlusFrameDiagnosticsLimitOutputAndBreakSequences)
+{
+	FastInput::CTaterPlusPerfStats Stats;
+	FastInput::CTaterPlusFrameLogLimiter Limiter;
+	Stats.m_FrameDiag.AddFrame(1000000000, false, false, Limiter);
+	int Logs = 0;
+	for(int i = 1; i <= 20; ++i)
+		Logs += Stats.m_FrameDiag.AddFrame(1000000000 + i * 1000000, i % 2 != 0, false, Limiter).m_ShouldLog;
+	EXPECT_EQ(Logs, 4);
+	Stats.AddPrediction(100, 900, 0, 0);
+	Stats.BreakFrameSequence();
+	const auto First = Stats.m_FrameDiag.AddFrame(1100000000, true, true, Limiter);
+	EXPECT_FALSE(First.m_ShouldLog);
+	EXPECT_EQ(First.m_IntervalUs, 0);
+	EXPECT_EQ(First.m_PredictionUs, 0);
+	EXPECT_FALSE(Stats.m_FrameDiag.AddFrame(1101000000, false, false, Limiter).m_ShouldLog);
+	EXPECT_TRUE(Stats.m_FrameDiag.AddFrame(2100000000, true, true, Limiter).m_ShouldLog);
+	const auto Backward = Stats.m_FrameDiag.AddFrame(2000000000, false, false, Limiter);
+	EXPECT_FALSE(Backward.m_ShouldLog);
+	EXPECT_EQ(Backward.m_IntervalUs, 0);
+}
+
+TEST(TcFastInputAuthority, TaterPlusFrameDiagnosticsUseRollingLimitAndDiscardUnboundedWork)
+{
+	FastInput::CTaterPlusPerfStats Stats;
+	FastInput::CTaterPlusFrameLogLimiter Limiter;
+	Stats.AddPrediction(100, 900, 300, 1);
+	EXPECT_EQ(Stats.m_FrameDiag.AddFrame(0, false, false, Limiter).m_PredictionUs, 0);
+	EXPECT_FALSE(Stats.m_FrameDiag.AddFrame(19999000, false, false, Limiter).m_ShouldLog);
+	EXPECT_TRUE(Stats.m_FrameDiag.AddFrame(39999000, false, false, Limiter).m_ShouldLog);
+	for(int i = 0; i < 3; ++i)
+		EXPECT_TRUE(Stats.m_FrameDiag.AddFrame(40000000 + i * 1000000, i % 2 == 0, false, Limiter).m_ShouldLog);
+	Stats.AddSample(100, 25, 0, 0, 0, 0);
+	Stats.ResetWindow(1100);
+	const auto Suppressed = Stats.m_FrameDiag.AddFrame(1000000000, false, false, Limiter);
+	EXPECT_FALSE(Suppressed.m_ShouldLog);
+	EXPECT_EQ(Suppressed.m_SampleUs, 25);
+	EXPECT_TRUE(Stats.m_FrameDiag.AddFrame(1040000000, true, false, Limiter).m_ShouldLog);
+	EXPECT_EQ(Stats.m_FrameDiag.AddFrame(1041000000, true, false, Limiter).m_SampleUs, 0);
+}
+
 TEST(TcFastInputAuthority, TaterPlusPerformanceAggregatesOneSecondOfLocalWork)
 {
 	FastInput::CTaterPlusPerfStats Stats;
@@ -315,6 +386,15 @@ TEST(TcFastInputAuthority, NovaPilotJitterSwitchControlsOffset)
 	const int Samples[] = {0, 100, 0, 100, 0};
 	EXPECT_FLOAT_EQ(FastInput::NovaPilotTickOffset(100, false, Samples, 5), 1.0f);
 	EXPECT_FLOAT_EQ(FastInput::NovaPilotTickOffset(100, true, Samples, 5), 1.35f);
+}
+
+TEST(TcFastInputAuthority, NovaPilotModesCanUseIndependentAmountsAndJitterFlags)
+{
+	const int Samples[] = {0, 100, 0, 100, 0};
+	const float NovaPilotOffset = FastInput::NovaPilotTickOffset(100, false, Samples, 5);
+	const float NovaPilotPlusOffset = FastInput::NovaPilotTickOffset(50, true, Samples, 5);
+	EXPECT_FLOAT_EQ(NovaPilotOffset, 1.0f);
+	EXPECT_FLOAT_EQ(NovaPilotPlusOffset, 0.85f);
 }
 
 TEST(TcFastInputAuthority, NovaPilotClampDistanceAndNonfinite)

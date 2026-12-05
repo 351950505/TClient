@@ -26,8 +26,8 @@ let m;
 while((m = ENTRY_RE.exec(HELP_CPP)))
 	entries.push({ name: m[1], help: m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\') });
 
-expect(entries.length === 147, `帮助表条目数应为 147，实际为 ${entries.length}`);
-for(const name of ['TcTaterPlusInputOthers', 'TcTaterPlusRepredictHook'])
+expect(entries.length === 151, `帮助表条目数应为 151，实际为 ${entries.length}`);
+for(const name of ['TcTaterPlusInputOthers', 'TcTaterPlusRepredictHook', 'TcNovapilotPlusJitter', 'TcNovapilotPlusCurved', 'TcNovapilotPlusClamp', 'TcNovapilotPlusInputOthers'])
 	expect(entries.some(entry => entry.name === name), `Tater+ 独立开关缺少说明：${name}`);
 expect(entries.length === [...new Set(entries.map(e => e.name))].length, '帮助表存在重复配置项条目');
 

@@ -198,6 +198,14 @@ class VerificationPolicyTests(unittest.TestCase):
                 result = self.plan([path])
                 self.assertNotIn("rust", {item["id"] for item in result["selected"]})
 
+    def test_map_progress_fixture_changes_select_the_current_build(self):
+        for path in ("tclient_scripts/test_map_progress_pipeline.py",
+                     "tclient_scripts/map_progress_pipeline_fixture.cpp.in"):
+            with self.subTest(path=path):
+                result = self.plan([path], trusted=False)
+                self.assertIs(result["full"], False)
+                self.assert_selected(result, set(QUICK_IDS) | {"native", "build", "runtime", "ui"})
+
     def test_test_wiring_changes_select_foundation_and_matching_feature_tests(self):
         cases = (
             ("scripts/test_input.js", set(FOUNDATION_IDS) | {"input"}),

@@ -204,9 +204,94 @@ public:
 	}
 };
 
+class CTaterPlusFrameLogLimiter
+{
+	int64_t m_aLogNs[4]{};
+	int m_NumLogs = 0;
+	int m_NextLog = 0;
+
+public:
+	bool Allow(int64_t NowNs)
+	{
+		if(m_NumLogs == 4 && (NowNs < m_aLogNs[m_NextLog] || NowNs - m_aLogNs[m_NextLog] < 1000000000))
+			return false;
+		m_aLogNs[m_NextLog] = NowNs;
+		m_NextLog = (m_NextLog + 1) % 4;
+		m_NumLogs = std::min(m_NumLogs + 1, 4);
+		return true;
+	}
+};
+
+class CTaterPlusFrameDiag
+{
+	bool m_HasPreviousFrame = false;
+	int64_t m_PreviousNs = 0;
+	bool m_PredFrozen = false;
+	bool m_SnapFrozen = false;
+	int64_t m_PredictionUs = 0;
+	int64_t m_ExtraUs = 0;
+	int64_t m_SampleUs = 0;
+
+public:
+	class CFrame
+	{
+	public:
+		bool m_ShouldLog = false;
+		int64_t m_IntervalUs = 0;
+		int64_t m_PredictionUs = 0;
+		int64_t m_ExtraUs = 0;
+		int64_t m_SampleUs = 0;
+		int m_PredFreezeChange = 0;
+		int m_SnapFreezeChange = 0;
+	};
+
+	void AddPrediction(int64_t ElapsedUs, int64_t ExtraUs)
+	{
+		m_PredictionUs += ElapsedUs;
+		m_ExtraUs += ExtraUs;
+	}
+
+	void AddSample(int64_t ElapsedUs)
+	{
+		m_SampleUs += ElapsedUs;
+	}
+
+	void BreakSequence()
+	{
+		m_HasPreviousFrame = false;
+		m_PredictionUs = 0;
+		m_ExtraUs = 0;
+		m_SampleUs = 0;
+	}
+
+	CFrame AddFrame(int64_t NowNs, bool PredFrozen, bool SnapFrozen, CTaterPlusFrameLogLimiter &LogLimiter)
+	{
+		CFrame Frame;
+		if(m_HasPreviousFrame && NowNs >= m_PreviousNs)
+		{
+			Frame.m_IntervalUs = (NowNs - m_PreviousNs) / 1000;
+			Frame.m_PredictionUs = m_PredictionUs;
+			Frame.m_ExtraUs = m_ExtraUs;
+			Frame.m_SampleUs = m_SampleUs;
+			Frame.m_PredFreezeChange = static_cast<int>(PredFrozen) - static_cast<int>(m_PredFrozen);
+			Frame.m_SnapFreezeChange = static_cast<int>(SnapFrozen) - static_cast<int>(m_SnapFrozen);
+			const bool Event = Frame.m_IntervalUs >= 20000 || Frame.m_PredFreezeChange != 0 || Frame.m_SnapFreezeChange != 0;
+			// 两连接共用滚动一秒内的四条额度，断序和每秒汇总不重置限频。
+			Frame.m_ShouldLog = Event && LogLimiter.Allow(NowNs);
+		}
+		BreakSequence();
+		m_HasPreviousFrame = true;
+		m_PreviousNs = NowNs;
+		m_PredFrozen = PredFrozen;
+		m_SnapFrozen = SnapFrozen;
+		return Frame;
+	}
+};
+
 class CTaterPlusPerfStats
 {
 public:
+	CTaterPlusFrameDiag m_FrameDiag;
 	int64_t m_WindowStart = 0;
 	int64_t m_PredictionUs = 0;
 	int64_t m_MaxPredictionUs = 0;
@@ -240,6 +325,7 @@ public:
 		m_ExtraTicks += std::max(ExtraTicks, 0);
 		m_ExtraTickUs += ExtraUs;
 		m_MaxExtraTickUs = std::max(m_MaxExtraTickUs, ExtraUs);
+		m_FrameDiag.AddPrediction(ElapsedUs, ExtraUs);
 	}
 
 	void AddSample(int64_t Now, int64_t ElapsedUs, int HazardChecks, int TileReads, int TileCacheHits, int Reason)
@@ -250,6 +336,7 @@ public:
 		++m_SampleCalls;
 		m_SampleUs += ElapsedUs;
 		m_MaxSampleUs = std::max(m_MaxSampleUs, ElapsedUs);
+		m_FrameDiag.AddSample(ElapsedUs);
 		m_HazardChecks += std::max(HazardChecks, 0);
 		m_TileReads += std::max(TileReads, 0);
 		m_TileCacheHits += std::max(TileCacheHits, 0);
@@ -277,6 +364,7 @@ public:
 
 	void BreakFrameSequence()
 	{
+		m_FrameDiag.BreakSequence();
 		m_HasPreviousRenderPos = false;
 		m_HookState = -1;
 	}
@@ -290,7 +378,9 @@ public:
 	{
 		const bool HasPreviousRenderPos = m_HasPreviousRenderPos;
 		const vec2 PreviousRenderPos = m_PreviousRenderPos;
+		const auto FrameDiag = m_FrameDiag;
 		*this = {};
+		m_FrameDiag = FrameDiag;
 		m_WindowStart = Now;
 		m_HasPreviousRenderPos = HasPreviousRenderPos;
 		m_PreviousRenderPos = PreviousRenderPos;

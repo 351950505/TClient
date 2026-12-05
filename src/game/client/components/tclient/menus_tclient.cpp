@@ -1089,11 +1089,12 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 
 	// 快速输入模式选择（照 alpha 客户端顺序：Tater/Ancient/Next/Meow/Snow/Salatik/F，对应 mode 0/6/3/1/2/5/7；
 	// 8~11 = BestClient 四模式 Best/Saiko/Delta/Cloud，接在 F 后；12~14 = Light/Azure/BCL-Ancient；
-	// 15/16 = Fast (JuKKi)/NovaPilot；17=Tater+、18=Meow+ 追加在末尾；mode 4 历史空位不出现）
-	{
-		static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18};
-		static std::vector<const char *> s_vModeNames;
-		s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+"), TCLocalize("Meow+")};
+		// 15/16 = Fast (JuKKi)/NovaPilot；17=Tater+、18=Meow+、19=NovaPilot+ 追加在末尾；mode 4 历史空位不出现）
+		{
+			static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+			static std::vector<const char *> s_vModeNames;
+			s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+"), TCLocalize("Meow+"), TCLocalize("NovaPilot+")};
+
 		static CUi::SDropDownState s_ModeDropDownState;
 		static CScrollRegion s_ModeDropDownScrollRegion;
 		s_ModeDropDownState.m_SelectionPopupContext.m_pScrollRegion = &s_ModeDropDownScrollRegion;
@@ -1235,14 +1236,22 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 			Column.HSplitTop(LineSize, &Button, &Column);
 			DoSliderWithDividedValue(&g_Config.m_TcJukkiInput, &g_Config.m_TcJukkiInput, &Button, TCLocalize("Fast Input Amount"), 0, 5000, 1000, " ticks");
 			break;
-		case 16: // NovaPilot：百分之一 tick（/100）+ 自适应管线开关（对齐 Nova def=1）
-			Column.HSplitTop(LineSize, &Button, &Column);
-			DoSliderWithDividedValue(&g_Config.m_TcNovapilotInput, &g_Config.m_TcNovapilotInput, &Button, TCLocalize("Fast Input Amount"), 0, 300, 100, " ticks");
-			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotJitter, TCLocalize("Adaptive jitter"), &g_Config.m_TcNovapilotJitter, &Column, LineSize);
-			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotCurved, TCLocalize("Curved rendering"), &g_Config.m_TcNovapilotCurved, &Column, LineSize);
-			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotClamp, TCLocalize("Reject freeze tiles"), &g_Config.m_TcNovapilotClamp, &Column, LineSize);
-			break;
-		case 17: // Tater+：独立毫秒量，不改原版 Tater 设置
+			case 16: // NovaPilot：百分之一 tick（/100）+ 自适应管线开关（对齐 Nova def=1）
+				Column.HSplitTop(LineSize, &Button, &Column);
+				DoSliderWithDividedValue(&g_Config.m_TcNovapilotInput, &g_Config.m_TcNovapilotInput, &Button, TCLocalize("Fast Input Amount"), 0, 300, 100, " ticks");
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotJitter, TCLocalize("Adaptive jitter"), &g_Config.m_TcNovapilotJitter, &Column, LineSize);
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotCurved, TCLocalize("Curved rendering"), &g_Config.m_TcNovapilotCurved, &Column, LineSize);
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotClamp, TCLocalize("Reject freeze tiles"), &g_Config.m_TcNovapilotClamp, &Column, LineSize);
+				break;
+			case 19: // NovaPilot+：独立保存 NovaPilot 设置，默认行为与 NovaPilot 相同
+				Column.HSplitTop(LineSize, &Button, &Column);
+				DoSliderWithDividedValue(&g_Config.m_TcNovapilotPlusInput, &g_Config.m_TcNovapilotPlusInput, &Button, TCLocalize("Fast Input Amount"), 0, 300, 100, " ticks");
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotPlusJitter, TCLocalize("Adaptive jitter"), &g_Config.m_TcNovapilotPlusJitter, &Column, LineSize);
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotPlusCurved, TCLocalize("Curved rendering"), &g_Config.m_TcNovapilotPlusCurved, &Column, LineSize);
+				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotPlusClamp, TCLocalize("Reject freeze tiles"), &g_Config.m_TcNovapilotPlusClamp, &Column, LineSize);
+				break;
+			case 17: // Tater+：独立毫秒量，不改原版 Tater 设置
+
 			Column.HSplitTop(LineSize, &Button, &Column);
 			DoSliderWithScaledValue(&g_Config.m_TcTaterPlusInput, &g_Config.m_TcTaterPlusInput, &Button, TCLocalize("Amount"), 1, 100, 1, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_NOCLAMPVALUE, "ms");
 			Column.HSplitTop(LineSize, &Label, &Column);
@@ -1287,8 +1296,10 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 			}
 			break;
 		case 15: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcJukkiInputOthers, TCLocalize("Extra tick other tees"), &g_Config.m_TcJukkiInputOthers, &Column, LineSize); break;
-		case 16: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotInputOthers, TCLocalize("NovaPilot input others"), &g_Config.m_TcNovapilotInputOthers, &Column, LineSize); break;
-		case 17: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcTaterPlusInputOthers, TCLocalize("Tater+ input others"), &g_Config.m_TcTaterPlusInputOthers, &Column, LineSize); break;
+			case 16: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotInputOthers, TCLocalize("NovaPilot input others"), &g_Config.m_TcNovapilotInputOthers, &Column, LineSize); break;
+			case 19: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotPlusInputOthers, TCLocalize("NovaPilot+ input others"), &g_Config.m_TcNovapilotPlusInputOthers, &Column, LineSize); break;
+			case 17: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcTaterPlusInputOthers, TCLocalize("Tater+ input others"), &g_Config.m_TcTaterPlusInputOthers, &Column, LineSize); break;
+
 		default: Column.HSplitTop(LineSize, nullptr, &Column); break;
 		}
 	}

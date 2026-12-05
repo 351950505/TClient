@@ -273,6 +273,9 @@ class WindowsJob:
             "QueryInformationJobObject": ([wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD, ctypes.c_void_p], wintypes.BOOL),
             "AssignProcessToJobObject": ([wintypes.HANDLE, wintypes.HANDLE], wintypes.BOOL),
             "TerminateJobObject": ([wintypes.HANDLE, wintypes.UINT], wintypes.BOOL),
+            "OpenProcess": ([wintypes.DWORD, wintypes.BOOL, wintypes.DWORD], wintypes.HANDLE),
+            "QueryFullProcessImageNameW": ([wintypes.HANDLE, wintypes.DWORD, wintypes.LPWSTR,
+                                             ctypes.POINTER(wintypes.DWORD)], wintypes.BOOL),
             "CloseHandle": ([wintypes.HANDLE], wintypes.BOOL),
         }
         for name, (arguments, result) in signatures.items():
@@ -298,6 +301,37 @@ class WindowsJob:
             raise self.ctypes.WinError(self.ctypes.get_last_error())
         return info.active
 
+    def process_paths(self):
+        from ctypes import wintypes
+        capacity = max(self.active(), 1)
+        while capacity <= 65536:
+            buffer = self.ctypes.create_string_buffer(8 + capacity * self.ctypes.sizeof(self.ctypes.c_size_t))
+            returned = wintypes.DWORD()
+            if self.kernel.QueryInformationJobObject(self.handle, 3, buffer, len(buffer), self.ctypes.byref(returned)):
+                counts = self.ctypes.cast(buffer, self.ctypes.POINTER(wintypes.DWORD * 2)).contents
+                process_ids = self.ctypes.cast(self.ctypes.addressof(buffer) + 8,
+                                               self.ctypes.POINTER(self.ctypes.c_size_t))
+                paths = []
+                for index in range(min(counts[1], capacity)):
+                    process = self.kernel.OpenProcess(0x1000, False, process_ids[index])
+                    if not process:
+                        paths.append("")
+                        continue
+                    try:
+                        path = self.ctypes.create_unicode_buffer(32768)
+                        length = wintypes.DWORD(len(path))
+                        if self.kernel.QueryFullProcessImageNameW(process, 0, path, self.ctypes.byref(length)):
+                            paths.append(path.value)
+                        else:
+                            paths.append("")
+                    finally:
+                        self.kernel.CloseHandle(process)
+                return paths
+            if self.ctypes.get_last_error() != 234:
+                raise self.ctypes.WinError(self.ctypes.get_last_error())
+            capacity *= 2
+        raise OSError("无法读取本轮进程树 PID 清单")
+
     def terminate(self):
         self.kernel.TerminateJobObject(self.handle, 1)
         deadline = time.monotonic() + 5
@@ -308,6 +342,16 @@ class WindowsJob:
         if self.handle:
             self.kernel.CloseHandle(self.handle)
             self.handle = None
+
+
+def expected_msvc_vctip_children(paths):
+    separator = chr(92)
+    normalized = [path.lower().replace("/", separator) for path in paths]
+    return bool(normalized) and all(
+        f"{separator}vc{separator}tools{separator}msvc{separator}" in path
+        and f"{separator}bin{separator}hostx64{separator}x64{separator}vctip.exe" in path
+        for path in normalized
+    )
 
 
 def stop_process(process):
@@ -350,7 +394,7 @@ def wait_log_release(path):
         time.sleep(0.02)
 
 
-def run_command(argv, cwd, log_path, timeout=120, env=None):
+def run_command(argv, cwd, log_path, timeout=120, env=None, allow_msvc_vctip=False):
     started = time.monotonic()
     kwargs = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.BELOW_NORMAL_PRIORITY_CLASS}
               if os.name == "nt" else {"start_new_session": True})
@@ -387,23 +431,39 @@ def run_command(argv, cwd, log_path, timeout=120, env=None):
                         break
                     time.sleep(0.05)
                 if job:
-                    deadline = time.monotonic() + 0.5
+                    deadline = time.monotonic() + 2.0
                     while job.active() and time.monotonic() < deadline:
                         time.sleep(0.02)
                     remaining = job.active() > 0
                 else:
-                    try:
-                        os.killpg(process.pid, 0)
-                        remaining = True
-                    except ProcessLookupError:
-                        remaining = False
+                    deadline = time.monotonic() + 2.0
+                    remaining = True
+                    while time.monotonic() < deadline:
+                        try:
+                            os.killpg(process.pid, 0)
+                        except ProcessLookupError:
+                            remaining = False
+                            break
+                        time.sleep(0.02)
                 if remaining:
+                    expected_helpers = False
+                    helper_paths = []
                     if job:
+                        if allow_msvc_vctip:
+                            helper_paths = job.process_paths()
+                            expected_helpers = expected_msvc_vctip_children(helper_paths)
                         job.terminate()
+                        cleaned = job.active() == 0
                     else:
                         os.killpg(process.pid, signal.SIGKILL)
-                    if result["status"] == "PASS":
-                        result.update(status="FAIL", reason="父进程退出后仍有子进程，已清理本轮进程树")
+                        cleaned = True
+                    if not cleaned and result["status"] == "PASS":
+                        result.update(status="FAIL", reason="本轮进程树未能完整清理")
+                    elif result["status"] == "PASS" and not expected_helpers:
+                        result.update(status="FAIL", reason="父进程退出后仍有非预期子进程，已清理本轮进程树")
+                    elif result["status"] == "PASS":
+                        result["terminated_helpers"] = helper_paths
+                        result["reason"] = "已清理 MSVC VCTIP 辅助进程；构建进程树已退出"
             except BaseException:
                 stop_process(process)
                 raise
@@ -434,6 +494,7 @@ def test_environment(temporary, parent):
     return {**clean, "TEMP": temporary, "TMP": temporary, "TMPDIR": temporary,
             "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "CMAKE_BUILD_PARALLEL_LEVEL": "2",
             "CL_MPCount": "1", "MSBUILDDISABLENODEREUSE": "1",
+            "VCTIP_DISABLE": "1", "VSCMD_SKIP_SENDTELEMETRY": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
             "DOTNET_CLI_USE_MSBUILD_SERVER": "0", "CARGO_NET_OFFLINE": "true", "CARGO_BUILD_JOBS": "2",
             "GIT_ALLOW_PROTOCOL": "file",
             "RUST_TEST_THREADS": "2"}
@@ -542,10 +603,11 @@ def execute_suite(suite, repo, output, build_dir, built, env):
             if not cmake or not Path(cmake).is_file():
                 return {"status": "BLOCKED", "reason": "缺少 cmake，请先准备构建环境"}
             result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), ["game-client", "testrunner"]),
-                                 repo, output / (identifier + ".log"), 3600, env)
+                                 repo, output / (identifier + ".log"), 3600, env,
+                                 allow_msvc_vctip=cache.get("CMAKE_GENERATOR", "").startswith("Visual Studio"))
             if result["status"] == "PASS":
                 artifacts = []
-                for name in ("game-client", "testrunner", "tclient-input-pipeline"):
+                for name in ("game-client", "testrunner", "tclient-input-pipeline", "tclient-map-progress-pipeline"):
                     binary = vs_release_exe(build_dir, name)
                     if not binary.is_file():
                         return {**result, "status": "BLOCKED", "reason": "构建成功但缺少约定产物：" + name}

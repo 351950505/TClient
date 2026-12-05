@@ -122,8 +122,8 @@ MACRO_CONFIG_INT(TcInputLinearVisual, tc_input_linear_visual, 0, 0, 1, CFGFLAG_C
 MACRO_CONFIG_INT(TcHookPullVisual, tc_hook_pull_visual, 100, 50, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Local hook pull visual intensity in percent (100 = vanilla). Purely visual lead/lag while your hook is attached; does not change server physics.")
 // 快速输入模式：0=Tater(原版) 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F（对齐 MeowClient-Next alpha）
 // 8=Best 9=Saiko 10=Delta 11=Cloud（2026-10-29 自 BestClient 移植，见 交接摘要 §172）
-// 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+；4 为历史空位永不用，旧模式编号不变。
-MACRO_CONFIG_INT(TcFastInputMode, tc_fast_input_mode, 0, 0, 18, CFGFLAG_CLIENT | CFGFLAG_SAVE, "快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+")
+// 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+ 19=NovaPilot+；4 为历史空位永不用，旧模式编号不变。
+MACRO_CONFIG_INT(TcFastInputMode, tc_fast_input_mode, 0, 0, 19, CFGFLAG_CLIENT | CFGFLAG_SAVE, "快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+ 19=NovaPilot+")
 // Tater+ 使用独立设置；不改写原版 Tater 的量或开关。
 MACRO_CONFIG_INT(TcTaterPlusInput, tc_tater_plus_input, 40, 1, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Tater+ prediction amount in milliseconds")
 MACRO_CONFIG_INT(TcTaterPlusInputOthers, tc_tater_plus_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Apply Tater+ fast input to other tees")
@@ -193,6 +193,12 @@ MACRO_CONFIG_INT(TcNovapilotInputOthers, tc_novapilot_input_others, 0, 0, 1, CFG
 MACRO_CONFIG_INT(TcNovapilotJitter, tc_novapilot_jitter, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot 自适应 jitter（16 槽延迟样本 population 方差，clamp(0.05·std, 0, 0.35) tick，样本 >4 生效）")
 MACRO_CONFIG_INT(TcNovapilotCurved, tc_novapilot_curved, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot 渲染 Catmull-Rom 插值（相邻预测段 >256 单元回退线性）")
 MACRO_CONFIG_INT(TcNovapilotClamp, tc_novapilot_clamp, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot 钳制：拒绝游戏层/前景层冻结地块内、非有限或距基准 >300 / <=1 单元的预测位置")
+// NovaPilot+（mode 19）复用 NovaPilot 公式，但配置完全独立；默认与 NovaPilot 一致，不会自动启用。
+MACRO_CONFIG_INT(TcNovapilotPlusInput, tc_novapilot_plus_input, 100, 0, 300, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot+ 预测量（百分之一 tick，0~300）")
+MACRO_CONFIG_INT(TcNovapilotPlusInputOthers, tc_novapilot_plus_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot+ 应用到其他玩家")
+MACRO_CONFIG_INT(TcNovapilotPlusJitter, tc_novapilot_plus_jitter, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot+ 自适应 jitter（16 槽延迟样本 population 方差）")
+MACRO_CONFIG_INT(TcNovapilotPlusCurved, tc_novapilot_plus_curved, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot+ 渲染 Catmull-Rom 插值")
+MACRO_CONFIG_INT(TcNovapilotPlusClamp, tc_novapilot_plus_clamp, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "NovaPilot+ 钳制冻结地块和异常预测位置")
 // 自动余量：按本地延迟均值/抖动自动调 cl_prediction_margin（9~300ms，抬升一步到位、下调每步≤5ms、0.5s 评估一步）。
 MACRO_CONFIG_INT(TcAutoMargin, tc_auto_margin, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Automatically adjusts prediction margin (9~300 ms) from local latency and jitter; restores the original margin when disabled or disconnected")
 

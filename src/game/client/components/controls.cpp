@@ -570,8 +570,8 @@ bool CControls::CheckNewInput()
 	if(Mode < 0 || Mode >= NUM_FAST_INPUT_MODES || !GameClient()->FastInputActive(GameClient()->m_Snap.m_LocalClientId, false))
 		Mode = 0;
 	bool NewInput = Mode != m_ActiveFastInputMode;
-	// 12~16 保留原有切换清锁行为；Tater+ 与 Tater 一样保留各自锁存直到 SnapInput/reset。
-	if(Mode >= 12 && Mode <= 16 && Mode != m_ActiveFastInputMode)
+	// 12~16 与 NovaPilot+ 保留 NovaPilot 的切换清锁行为；Tater+ 与 Tater 一样保留各自锁存直到 SnapInput/reset。
+	if(((Mode >= 12 && Mode <= 16) || Mode == 19) && Mode != m_ActiveFastInputMode)
 	{
 		std::fill(std::begin(m_aModeFastInputHookAction[Mode]), std::end(m_aModeFastInputHookAction[Mode]), false);
 		std::fill(std::begin(m_aModeFastInputFireAction[Mode]), std::end(m_aModeFastInputFireAction[Mode]), false);

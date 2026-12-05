@@ -1994,7 +1994,7 @@ void CTClient::OnUpdate()
 	UpdateMapProgress(false);
 }
 
-void CTClient::OnStateChange(int OldState, int NewState)
+void CTClient::OnStateChange(int NewState, int OldState)
 {
 	QueueForcedAspectUpdate();
 	ResetMapProgress();

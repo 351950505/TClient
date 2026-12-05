@@ -799,7 +799,60 @@ TEST(TClientMapProgress, CheckpointReturnWithoutExitGoesToSpawn)
 	EXPECT_EQ(Field.Length(0), 4);
 }
 
-TEST(TClientMapProgress, TimeCheckpointsDivideStagesAndBacktrackingDecreasesProgress)
+TEST(TClientMapProgress, TimeCheckpointsUseUnequalRouteLengths)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Map, 0);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 1).m_Progress, 0.1f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 2).m_Progress, 0.2f, 0.001f);
+	const auto Estimate = MoveProgressPlayer(Player, Map, 6);
+	ASSERT_TRUE(Estimate.m_Valid);
+	EXPECT_NEAR(Estimate.m_Progress, 0.6f, 0.001f);
+	EXPECT_TRUE(Player.UsesSegmentRoute());
+}
+
+TEST(TClientMapProgress, TimeCheckpointWeightsFollowTheObservedCheckpointSource)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.SetTile(8, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Map, 0);
+	// 参考路线必须串联到同一个 CP，不能拼成起点到 2、再从 8 到终点。
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 1).m_Progress, 0.1f, 0.001f);
+	const auto Checkpoint = MoveProgressPlayer(Player, Map, 8);
+	ASSERT_TRUE(Checkpoint.m_Valid);
+	EXPECT_NEAR(Checkpoint.m_Progress, 0.8f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 9).m_Progress, 0.9f, 0.001f);
+	EXPECT_TRUE(Player.UsesSegmentRoute());
+}
+
+TEST(TClientMapProgress, TimeCheckpointBacktrackingKeepsObservedSourceAndTargetConsistent)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.SetTile(8, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	// 同编号 CP 的实际来源从 8 回退到 2 时，分子与段长必须使用同一条路线。
+	for(const auto [Index, Progress] : std::array{
+		    std::pair{0, 0.0f}, std::pair{1, 0.1f}, std::pair{8, 0.8f},
+		    std::pair{9, 0.9f}, std::pair{8, 0.8f}, std::pair{7, 0.7f},
+		    std::pair{3, 0.3f}, std::pair{2, 0.2f}, std::pair{1, 0.1f}})
+	{
+		SCOPED_TRACE(Index);
+		const auto Estimate = MoveProgressPlayer(Player, Map, Index);
+		ASSERT_TRUE(Estimate.m_Valid);
+		EXPECT_NEAR(Estimate.m_Progress, Progress, 0.001f);
+		EXPECT_TRUE(Player.UsesSegmentRoute());
+	}
+}
+
+TEST(TClientMapProgress, TimeCheckpointsUseLengthWeightedStagesAndBacktrackingDecreasesProgress)
 {
 	auto Map = MakeProgressLine(11);
 	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_AIR, TILE_TIME_CHECKPOINT_FIRST));
@@ -808,15 +861,172 @@ TEST(TClientMapProgress, TimeCheckpointsDivideStagesAndBacktrackingDecreasesProg
 	ASSERT_EQ(Map.CheckpointCount(), 2);
 	TClientMapProgress::CPlayer Player;
 	MoveProgressPlayer(Player, Map, 0);
-	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 2).m_Progress, 1.0f / 3.0f, 0.001f);
+	// 三段长度为 2、6、2，不按三个 CP 阶段等份分配。
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 2).m_Progress, 0.2f, 0.001f);
 	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 5).m_Progress, 0.5f, 0.001f);
-	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 8).m_Progress, 2.0f / 3.0f, 0.001f);
-	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 9).m_Progress, 5.0f / 6.0f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 8).m_Progress, 0.8f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 9).m_Progress, 0.9f, 0.001f);
 	MoveProgressPlayer(Player, Map, 8);
-	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 7).m_Progress, 11.0f / 18.0f, 0.001f);
-	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 3).m_Progress, 7.0f / 18.0f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 7).m_Progress, 0.7f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 3).m_Progress, 0.3f, 0.001f);
 	MoveProgressPlayer(Player, Map, 2);
-	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 1).m_Progress, 1.0f / 6.0f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 1).m_Progress, 0.1f, 0.001f);
+}
+
+TEST(TClientMapProgress, WeightedCheckpointsFollowStagesRatherThanTheWholeMapShortcut)
+{
+	TClientMapProgress::CMap Map(5, 3);
+	Map.SetTile(0, TClientMapProgress::MakeTile(TILE_START));
+	Map.SetTile(10, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.SetTile(14, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST + 1));
+	Map.SetTile(4, TClientMapProgress::MakeTile(TILE_FINISH));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Map, 0);
+	// 检查点路线长 2+4+2，起终直达捷径仅长 4，不能用整图比例冒充加权。
+	for(const auto [Index, Progress, Target] : std::array{
+		    std::tuple{5, 0.125f, 10}, std::tuple{10, 0.25f, 14},
+		    std::tuple{12, 0.5f, 14}, std::tuple{14, 0.75f, 4}, std::tuple{9, 0.875f, 4}})
+	{
+		SCOPED_TRACE(Index);
+		const auto Estimate = MoveProgressPlayer(Player, Map, Index);
+		ASSERT_TRUE(Estimate.m_Valid);
+		EXPECT_NEAR(Estimate.m_Progress, Progress, 0.001f);
+		EXPECT_TRUE(Player.UsesSegmentRoute());
+		std::vector<int> vRoute;
+		ASSERT_TRUE(Player.BuildRoute(vRoute));
+		ASSERT_FALSE(vRoute.empty());
+		EXPECT_EQ(vRoute.front(), Index);
+		EXPECT_EQ(vRoute.back(), Target);
+	}
+}
+
+TEST(TClientMapProgress, CheckpointWeightsUseTheSafeRouteLength)
+{
+	TClientMapProgress::CMap Map(7, 2);
+	Map.SetTile(0, TClientMapProgress::MakeTile(TILE_START));
+	Map.SetTile(1, TClientMapProgress::MakeTile(TILE_FREEZE));
+	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_FREEZE));
+	Map.SetTile(4, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.SetTile(6, TClientMapProgress::MakeTile(TILE_FINISH));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Map, 0);
+	std::vector<int> vRoute;
+	ASSERT_TRUE(Player.BuildRoute(vRoute));
+	ASSERT_GT(vRoute.size(), 1u);
+	EXPECT_EQ(vRoute[1], 7);
+	EXPECT_EQ(vRoute.back(), 4);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 4).m_Progress, 0.75f, 0.001f);
+}
+
+TEST(TClientMapProgress, CheckpointWeightsKeepPlayerStartSourcesIndependent)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(4, TClientMapProgress::MakeTile(TILE_START));
+	Map.SetTile(6, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Main;
+	TClientMapProgress::CPlayer Dummy;
+	MoveProgressPlayer(Main, Map, 0);
+	MoveProgressPlayer(Dummy, Map, 4);
+	EXPECT_NEAR(MoveProgressPlayer(Main, Map, 6).m_Progress, 0.6f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Dummy, Map, 5).m_Progress, 0.1666667f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Dummy, Map, 6).m_Progress, 0.3333333f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Main, Map, 7).m_Progress, 0.7f, 0.001f);
+}
+
+TEST(TClientMapProgress, CheckpointWeightsCountTeleportEdgesAsZeroDistance)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(1, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_AIR, TILE_AIR, TILE_TELEIN, 17));
+	Map.SetTile(3, TClientMapProgress::MakeTile(TILE_SOLID));
+	Map.SetTile(8, TClientMapProgress::MakeTile(TILE_AIR, TILE_AIR, TILE_TELEOUT, 17));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Map, 0);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 1).m_Progress, 0.25f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 2).m_Progress, 0.5f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 8).m_Progress, 0.5f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 9).m_Progress, 0.75f, 0.001f);
+	EXPECT_TRUE(Player.UsesSegmentRoute());
+}
+
+TEST(TClientMapProgress, InvalidCheckpointLengthsFallBackWithoutDivisionByZero)
+{
+	TClientMapProgress::CMap Unreachable(5, 3);
+	Unreachable.SetTile(0, TClientMapProgress::MakeTile(TILE_START));
+	Unreachable.SetTile(4, TClientMapProgress::MakeTile(TILE_FINISH));
+	Unreachable.SetTile(12, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	for(const int Wall : {7, 11, 13})
+		Unreachable.SetTile(Wall, TClientMapProgress::MakeTile(TILE_SOLID));
+	Unreachable.Finalize();
+	TClientMapProgress::CPlayer Player;
+	MoveProgressPlayer(Player, Unreachable, 0);
+	const auto Fallback = MoveProgressPlayer(Player, Unreachable, 2);
+	ASSERT_TRUE(Fallback.m_Valid);
+	EXPECT_NEAR(Fallback.m_Progress, 0.5f, 0.001f);
+	EXPECT_FALSE(Player.UsesSegmentRoute());
+
+	auto ZeroLength = MakeProgressLine(5);
+	ZeroLength.SetTile(0, TClientMapProgress::MakeTile(TILE_START, TILE_AIR, TILE_TELEIN, 17));
+	ZeroLength.SetTile(1, TClientMapProgress::MakeTile(TILE_SOLID));
+	ZeroLength.SetTile(2, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST, TILE_AIR, TILE_TELEOUT, 17));
+	ZeroLength.Finalize();
+	Player.Reset();
+	MoveProgressPlayer(Player, ZeroLength, 0);
+	const auto AfterTeleport = MoveProgressPlayer(Player, ZeroLength, 3);
+	ASSERT_TRUE(AfterTeleport.m_Valid);
+	EXPECT_NEAR(AfterTeleport.m_Progress, 0.5f, 0.001f);
+	EXPECT_FALSE(Player.UsesSegmentRoute());
+}
+
+TEST(TClientMapProgress, SegmentLengthsConvergeWithSmallBudgetsAndChangedTeleportContext)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(1, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.SetTile(2, TClientMapProgress::MakeTile(TILE_AIR, TILE_AIR, TILE_TELECHECKIN, 0));
+	Map.SetTile(3, TClientMapProgress::MakeTile(TILE_SOLID));
+	Map.SetTile(8, TClientMapProgress::MakeTile(TILE_AIR, TILE_AIR, TILE_TELECHECKOUT, 1));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	Player.Observe(Map.Tile(0), 0, true);
+	for(int Step = 0; Step < 64; ++Step)
+		Player.Update(Map, 0, 0, 0);
+	EXPECT_FALSE(Player.Estimate().m_Valid);
+	for(int Step = 0; Step < 512; ++Step)
+		Player.Update(Map, 0, 0, 1);
+	EXPECT_FALSE(Player.UsesSegmentRoute());
+	// 旧传送上下文的未来段不可达，不能把下一次有效的上下文永久拒绝。
+	Player.Observe(Map.Tile(1), 1, true);
+	for(int Step = 0; Step < 512; ++Step)
+		Player.Update(Map, 1, 1, 1);
+	ASSERT_TRUE(Player.Estimate().m_Valid);
+	EXPECT_NEAR(Player.Estimate().m_Progress, 0.25f, 0.001f);
+	EXPECT_TRUE(Player.UsesSegmentRoute());
+	std::vector<int> vRoute;
+	ASSERT_TRUE(Player.BuildRoute(vRoute));
+	ASSERT_FALSE(vRoute.empty());
+	EXPECT_EQ(vRoute.front(), 1);
+	EXPECT_EQ(vRoute.back(), 10);
+}
+
+TEST(TClientMapProgress, RestartedRaceClockClearsUnfinishedCheckpointWeights)
+{
+	auto Map = MakeProgressLine(11);
+	Map.SetTile(4, TClientMapProgress::MakeTile(TILE_START));
+	Map.SetTile(8, TClientMapProgress::MakeTile(TILE_TIME_CHECKPOINT_FIRST));
+	Map.Finalize();
+	TClientMapProgress::CPlayer Player;
+	Player.ObserveRaceClock(-100);
+	MoveProgressPlayer(Player, Map, 0);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 8).m_Progress, 0.8f, 0.001f);
+	ASSERT_FALSE(Player.Finished());
+	EXPECT_TRUE(Player.ObserveRaceClock(-200));
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 4).m_Progress, 0.0f, 0.001f);
+	EXPECT_NEAR(MoveProgressPlayer(Player, Map, 8).m_Progress, 0.6666667f, 0.001f);
+	EXPECT_TRUE(Player.UsesSegmentRoute());
 }
 
 TEST(TClientMapProgress, MissingAndReversedCheckpointOrderFallsBackToWholeMap)

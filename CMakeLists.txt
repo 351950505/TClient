@@ -3874,6 +3874,21 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     set_target_properties(tclient-input-pipeline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${input_fixture_dir}/bin")
     add_dependencies(tclient-input-pipeline generate-input-pipeline)
     add_dependencies(${TARGET_TESTRUNNER} tclient-input-pipeline)
+
+    set(map_progress_fixture_dir "${PROJECT_BINARY_DIR}/map-progress-pipeline")
+    set(map_progress_fixture_cpp "${map_progress_fixture_dir}/$<CONFIG>/map_progress_actual_calls.cpp")
+    add_custom_target(generate-map-progress-pipeline
+      COMMAND "${Python3_EXECUTABLE}" -I -B "${PROJECT_SOURCE_DIR}/tclient_scripts/test_map_progress_pipeline.py" --generate "${map_progress_fixture_cpp}"
+      BYPRODUCTS "${map_progress_fixture_cpp}"
+      VERBATIM
+    )
+    add_executable(tclient-map-progress-pipeline EXCLUDE_FROM_ALL "${map_progress_fixture_cpp}")
+    target_compile_features(tclient-map-progress-pipeline PRIVATE cxx_std_20)
+    target_compile_options(tclient-map-progress-pipeline PRIVATE /utf-8 /EHsc)
+    target_include_directories(tclient-map-progress-pipeline PRIVATE "${PROJECT_SOURCE_DIR}/src")
+    set_target_properties(tclient-map-progress-pipeline PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${map_progress_fixture_dir}/bin")
+    add_dependencies(tclient-map-progress-pipeline generate-map-progress-pipeline)
+    add_dependencies(${TARGET_TESTRUNNER} tclient-map-progress-pipeline)
   endif()
 
   list(APPEND TARGETS_OWN ${TARGET_TESTRUNNER})

@@ -11,7 +11,7 @@ FUNCTIONS = (
     "SnapshotInputMaxTick", "SnapshotTryGetPredPos", "ApplyFastInputOffset",
     "ReadFastInputPos", "TcNovaPilotTickOffset", "TcNovaPilotSamplePos",
     "TcTaterPlusSamplePos", "GetFastInputPos", "GetFreezePos",
-    "GetSmoothPos", "UpdateRenderedCharacters",
+    "GetSmoothPos", "TcTaterPlusUpdateDiagState", "UpdateRenderedCharacters",
 )
 
 

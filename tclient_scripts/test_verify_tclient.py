@@ -122,6 +122,19 @@ class ResultTests(unittest.TestCase):
 
 
 class ProcessTests(unittest.TestCase):
+    def test_expected_vctip_helper_is_narrowly_classified(self):
+        vctip = r"C:\VS2026\BuildTools\VC\Tools\MSVC\14.51.36231\bin\Hostx64\x64\vctip.exe"
+        self.assertTrue(verify.expected_msvc_vctip_children([vctip]))
+        self.assertFalse(verify.expected_msvc_vctip_children([r"C:\temp\vctip.exe"]))
+        self.assertFalse(verify.expected_msvc_vctip_children([vctip, r"C:\Python\python.exe"]))
+        self.assertFalse(verify.expected_msvc_vctip_children([]))
+
+    def test_test_environment_disables_toolchain_telemetry(self):
+        env = verify.test_environment("temporary", {})
+        self.assertEqual(env["VCTIP_DISABLE"], "1")
+        self.assertEqual(env["VSCMD_SKIP_SENDTELEMETRY"], "1")
+        self.assertEqual(env["DOTNET_CLI_TELEMETRY_OPTOUT"], "1")
+
     def test_missing_program_and_timeout_are_not_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
@@ -130,6 +143,14 @@ class ProcessTests(unittest.TestCase):
             slow = verify.run_command([sys.executable, "-I", "-B", "-c", "import time; time.sleep(15)"], directory, directory / "timeout.log", timeout=0.1)
             self.assertEqual(slow["status"], "FAIL")
             self.assertIn("超时", slow["reason"])
+
+    def test_successful_parent_waits_for_short_lived_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            directory = Path(directory)
+            code = "import subprocess,sys; subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(0.8)'])"
+            result = verify.run_command([sys.executable, "-I", "-B", "-c", code], directory, directory / "short-child.log", timeout=5)
+            self.assertEqual(result["status"], "PASS")
+            self.assertEqual(result["returncode"], 0)
 
     def test_successful_parent_with_live_child_is_not_pass(self):
         with tempfile.TemporaryDirectory() as directory:

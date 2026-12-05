@@ -580,7 +580,7 @@ bool CControls::CheckNewInput()
 	CNetObj_PlayerInput *pFastInputs = Mode == 0 ? m_aFastInput : m_aaModeFastInput[Mode];
 	bool &HookAction = Mode == 0 ? m_FastInputHookAction[g_Config.m_ClDummy] : m_aModeFastInputHookAction[Mode][g_Config.m_ClDummy];
 	bool &FireAction = Mode == 0 ? m_FastInputFireAction[g_Config.m_ClDummy] : m_aModeFastInputFireAction[Mode][g_Config.m_ClDummy];
-	const bool DirectAim = Mode == 1 || Mode == 18 || Mode == 3 || Mode == 5 || Mode == 9 || Mode == 11 || Mode == 13 || Mode == 14;
+	const bool DirectAim = Mode == 1 || Mode == 18 || Mode == 3 || Mode == 5 || Mode == 9 || Mode == 11 || Mode == 20 || Mode == 13 || Mode == 14;
 	const bool ActiveOnly = Mode == 3 || Mode == 5 || Mode == 9;
 	for(int Dummy = 0; Dummy < NUM_DUMMIES; Dummy++)
 	{

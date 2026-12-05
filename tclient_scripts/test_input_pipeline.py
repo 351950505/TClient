@@ -10,7 +10,7 @@ FUNCTIONS = (
     "GetFastInputOtherTicks", "IsFastInputLocal", "IsSnapshotInputMode",
     "SnapshotInputMaxTick", "SnapshotTryGetPredPos", "ApplyFastInputOffset",
     "ReadFastInputPos", "TcNovaPilotTickOffset", "TcNovaPilotSamplePos",
-    "TcTaterPlusSamplePos", "GetFastInputPos", "GetFreezePos",
+    "TcTaterPlusSamplePos", "TcCloudPlusSamplePos", "GetFastInputPos", "GetFreezePos",
     "GetSmoothPos", "TcTaterPlusUpdateDiagState", "UpdateRenderedCharacters",
 )
 
@@ -38,7 +38,8 @@ def extract_function(source: str, name: str) -> str:
 def generate_fixture(output: Path) -> None:
     source = (ROOT / "src/game/client/gameclient.cpp").read_text(encoding="utf-8")
     bodies = [extract_function(source, name) for name in FUNCTIONS]
-    unique_fields = dict.fromkeys(re.findall(r"g_Config\.m_(\w+)", "\n".join(bodies)))
+    fixture_template = (ROOT / "tclient_scripts/input_pipeline_fixture.cpp.in").read_text(encoding="utf-8")
+    unique_fields = dict.fromkeys(re.findall(r"g_Config\.m_(\w+)", "\n".join(bodies) + "\n" + fixture_template))
     config_source = (ROOT / "src/engine/shared/config_variables_tclient.h").read_text(encoding="utf-8")
     config_types = {
         "m_" + match.group(2): "float" if match.group(1) == "FLOAT" else "int"
@@ -51,7 +52,6 @@ def generate_fixture(output: Path) -> None:
         declaration = declaration.replace("int InterpolationMode) const", "int InterpolationMode = 0) const")
         declarations.append(declaration + ";")
 
-    fixture_template = (ROOT / "tclient_scripts/input_pipeline_fixture.cpp.in").read_text(encoding="utf-8")
     fixture = fixture_template.replace("@CONFIG_FIELDS@", fields)
     fixture = fixture.replace("@METHOD_DECLARATIONS@", "\n".join(declarations))
     fixture = fixture.replace("@METHOD_BODIES@", "\n".join(bodies))

@@ -26,9 +26,10 @@ let m;
 while((m = ENTRY_RE.exec(HELP_CPP)))
 	entries.push({ name: m[1], help: m[2].replace(/\\"/g, '"').replace(/\\\\/g, '\\') });
 
-expect(entries.length === 151, `帮助表条目数应为 151，实际为 ${entries.length}`);
-for(const name of ['TcTaterPlusInputOthers', 'TcTaterPlusRepredictHook', 'TcNovapilotPlusJitter', 'TcNovapilotPlusCurved', 'TcNovapilotPlusClamp', 'TcNovapilotPlusInputOthers'])
-	expect(entries.some(entry => entry.name === name), `Tater+ 独立开关缺少说明：${name}`);
+expect(entries.length === 152, `帮助表条目数应为 152，实际为 ${entries.length}`);
+for(const name of ['TcTaterPlusInputOthers', 'TcTaterPlusRepredictHook', 'TcNovapilotPlusJitter', 'TcNovapilotPlusCurved', 'TcNovapilotPlusClamp', 'TcNovapilotPlusInputOthers', 'TcCloudPlusInputOthers'])
+	expect(entries.some(entry => entry.name === name), `独立模式开关缺少说明：${name}`);
+expect(entries.some(entry => entry.name === 'TcCloudPlusInputOthers' && entry.help === 'Apply Cloud+ prediction to other players.'), 'Cloud+ 独立开关缺少专属说明');
 expect(entries.length === [...new Set(entries.map(e => e.name))].length, '帮助表存在重复配置项条目');
 
 // ---- 词典（data/tclient/languages，格式：可选 [context] 段 + 英文行 + "== 译文"）----
@@ -86,6 +87,24 @@ expect(MENUS_CPP.includes('#include <game/client/components/menus_checkbox_help.
 
 const MENUS_H = READ('src', 'game', 'client', 'components', 'menus.h');
 expect(MENUS_H.includes('void DoToolTipCheckBoxHelp(const void *pId, const CUIRect *pRect, const int *pValue);'), 'menus.h 缺少 DoToolTipCheckBoxHelp 声明');
+
+// 显示顺序与保存的页编号分离，避免移动 ME 后点开其他页面。
+const SETTINGS_CPP = READ('src', 'game', 'client', 'components', 'menus_settings.cpp');
+const PAGE_IDS = [
+	'SETTINGS_LANGUAGE', 'SETTINGS_GENERAL', 'SETTINGS_PLAYER', 'SETTINGS_TEE',
+	'SETTINGS_APPEARANCE', 'SETTINGS_CONTROLS', 'SETTINGS_GRAPHICS', 'SETTINGS_SOUND',
+	'SETTINGS_DDNET', 'SETTINGS_ASSETS', 'SETTINGS_TCLIENT', 'SETTINGS_PROFILES',
+	'SETTINGS_CONFIGS', 'SETTINGS_ME', 'SETTINGS_CREDITS',
+];
+const pageEnum = MENUS_H.match(/SETTINGS_LANGUAGE\s*=\s*0,([\s\S]*?)SETTINGS_LENGTH/);
+const actualIds = pageEnum ? ['SETTINGS_LANGUAGE', ...(pageEnum[1].match(/\bSETTINGS_[A-Z]+\b/g) || [])] : [];
+expect(JSON.stringify(actualIds) === JSON.stringify(PAGE_IDS), '设置页原编号不得随显示顺序变化');
+const tabOrder = SETTINGS_CPP.match(/s_aTabOrder\[SETTINGS_LENGTH\]\s*=\s*\{([^}]+)\}/);
+const actualOrder = tabOrder ? [...tabOrder[1].matchAll(/\bSETTINGS_[A-Z]+\b/g)].map(value => value[0]) : [];
+const expectedOrder = [...PAGE_IDS.slice(0, 11), 'SETTINGS_ME', 'SETTINGS_PROFILES', 'SETTINGS_CONFIGS', 'SETTINGS_CREDITS'];
+expect(JSON.stringify(actualOrder) === JSON.stringify(expectedOrder), 'ME 应紧接 TClient，其他设置页顺序保持不变且无遗漏或重复');
+expect(/const int Page = s_aTabOrder\[i\];[\s\S]*?DoButton_MenuTab\(&s_aTabButtons\[Page\], apTabs\[Page\], g_Config\.m_UiSettingsPage == Page, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab\[Page\]\)\)\s*g_Config\.m_UiSettingsPage = Page;/.test(SETTINGS_CPP),
+	'设置标签、选中态、按钮、动画与点击目标必须使用映射后的页编号');
 
 // ---- 特例：包装开关与冻结计数 ----
 const TCLIENT_CPP = READ('src', 'game', 'client', 'components', 'tclient', 'menus_tclient.cpp');

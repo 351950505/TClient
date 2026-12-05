@@ -57,13 +57,19 @@ void CMenus::RenderSettings(CUIRect MainView)
 		"ME",
 		Localize("Credits")};
 	static CButtonContainer s_aTabButtons[SETTINGS_LENGTH];
+	static constexpr int s_aTabOrder[SETTINGS_LENGTH] = {
+		SETTINGS_LANGUAGE, SETTINGS_GENERAL, SETTINGS_PLAYER, SETTINGS_TEE,
+		SETTINGS_APPEARANCE, SETTINGS_CONTROLS, SETTINGS_GRAPHICS, SETTINGS_SOUND,
+		SETTINGS_DDNET, SETTINGS_ASSETS, SETTINGS_TCLIENT, SETTINGS_ME,
+		SETTINGS_PROFILES, SETTINGS_CONFIGS, SETTINGS_CREDITS};
 
 	for(int i = 0; i < SETTINGS_LENGTH; i++)
 	{
+		const int Page = s_aTabOrder[i];
 		TabBar.HSplitTop(10.0f, nullptr, &TabBar);
 		TabBar.HSplitTop(26.0f, &Button, &TabBar);
-		if(DoButton_MenuTab(&s_aTabButtons[i], apTabs[i], g_Config.m_UiSettingsPage == i, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[i]))
-			g_Config.m_UiSettingsPage = i;
+		if(DoButton_MenuTab(&s_aTabButtons[Page], apTabs[Page], g_Config.m_UiSettingsPage == Page, &Button, IGraphics::CORNER_R, &m_aAnimatorsSettingsTab[Page]))
+			g_Config.m_UiSettingsPage = Page;
 	}
 
 	if(g_Config.m_UiSettingsPage == SETTINGS_LANGUAGE)

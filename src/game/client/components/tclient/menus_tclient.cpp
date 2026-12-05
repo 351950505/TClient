@@ -1089,11 +1089,11 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 
 	// 快速输入模式选择（照 alpha 客户端顺序：Tater/Ancient/Next/Meow/Snow/Salatik/F，对应 mode 0/6/3/1/2/5/7；
 	// 8~11 = BestClient 四模式 Best/Saiko/Delta/Cloud，接在 F 后；12~14 = Light/Azure/BCL-Ancient；
-		// 15/16 = Fast (JuKKi)/NovaPilot；17=Tater+、18=Meow+、19=NovaPilot+ 追加在末尾；mode 4 历史空位不出现）
+		// 15/16 = Fast (JuKKi)/NovaPilot；17=Tater+、18=Meow+、19=NovaPilot+、20=Cloud+ 追加在末尾；mode 4 历史空位不出现）
 		{
-			static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19};
+			static const std::vector<int> s_vModeValues = {0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20};
 			static std::vector<const char *> s_vModeNames;
-			s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+"), TCLocalize("Meow+"), TCLocalize("NovaPilot+")};
+			s_vModeNames = {TCLocalize("Tater"), TCLocalize("Ancient"), TCLocalize("Next"), TCLocalize("Meow"), TCLocalize("Snow"), TCLocalize("Salatik"), TCLocalize("F"), TCLocalize("Best"), TCLocalize("Saiko"), TCLocalize("Delta"), TCLocalize("Cloud"), TCLocalize("Light"), TCLocalize("Azure"), TCLocalize("BestClient-Light Ancient"), TCLocalize("Fast (JuKKi)"), TCLocalize("NovaPilot"), TCLocalize("Tater+"), TCLocalize("Meow+"), TCLocalize("NovaPilot+"), TCLocalize("Cloud+")};
 
 		static CUi::SDropDownState s_ModeDropDownState;
 		static CScrollRegion s_ModeDropDownScrollRegion;
@@ -1217,6 +1217,10 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 			Column.HSplitTop(LineSize, &Button, &Column);
 			DoSliderWithDividedValue(&g_Config.m_TcCloudInput, &g_Config.m_TcCloudInput, &Button, TCLocalize("Cloud input"), 0, 500, 100, " ticks");
 			break;
+		case 20: // Cloud+：独立百分之一 tick 设置
+			Column.HSplitTop(LineSize, &Button, &Column);
+			DoSliderWithDividedValue(&g_Config.m_TcCloudPlusInput, &g_Config.m_TcCloudPlusInput, &Button, TCLocalize("Cloud+ input"), 0, 500, 100, " ticks");
+			break;
 		case 12:
 			Column.HSplitTop(LineSize, &Button, &Column);
 			DoSliderWithDividedValue(&g_Config.m_TcLightInput, &g_Config.m_TcLightInput, &Button, TCLocalize("Fast Input Amount"), 0, 500, 100, " ticks");
@@ -1299,6 +1303,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 			case 16: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotInputOthers, TCLocalize("NovaPilot input others"), &g_Config.m_TcNovapilotInputOthers, &Column, LineSize); break;
 			case 19: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcNovapilotPlusInputOthers, TCLocalize("NovaPilot+ input others"), &g_Config.m_TcNovapilotPlusInputOthers, &Column, LineSize); break;
 			case 17: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcTaterPlusInputOthers, TCLocalize("Tater+ input others"), &g_Config.m_TcTaterPlusInputOthers, &Column, LineSize); break;
+			case 20: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcCloudPlusInputOthers, TCLocalize("Cloud+ input others"), &g_Config.m_TcCloudPlusInputOthers, &Column, LineSize); break;
 
 		default: Column.HSplitTop(LineSize, nullptr, &Column); break;
 		}

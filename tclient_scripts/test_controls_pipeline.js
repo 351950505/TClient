@@ -62,7 +62,7 @@ int main()
         catch(const std::exception &e) { ++failed; std::cout<<"FAIL "<<name<<" mode="<<mode<<" dummy="<<dummy<<" "<<e.what()<<"\\n"; }
     };
     // Keep every existing mode (4 remains unused) and the independent caches.
-    for(int mode : {0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19}) for(int dummy : {0,1})
+    for(int mode : {0,1,2,3,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20}) for(int dummy : {0,1})
         Run("collect/reset/switch", mode, dummy, [&] {
             CControls c; c.game.mode=mode; g_Config={}; g_Config.m_ClDummy=dummy;
             c.m_aInputData[dummy].m_Hook=1; c.m_aInputData[dummy].m_Fire=1;
@@ -82,7 +82,7 @@ int main()
                 (void)c.GetFastInput(dummy);
             }
         });
-    for(int mode : {-1,20,999}) for(int dummy : {0,1})
+    for(int mode : {-1,21,999}) for(int dummy : {0,1})
         Run("invalid mode", mode, dummy, [&] {
             CControls c; g_Config={}; g_Config.m_ClDummy=dummy; c.game.mode=mode;
             c.CheckNewInput(); Require(c.m_ActiveFastInputMode==0, "invalid mode not reset");
@@ -90,6 +90,53 @@ int main()
             Require(&c.GetFastInput(dummy)==&c.m_aFastInput[dummy], "invalid accessor did not fall back");
             const CControls &read=c;
             Require(&read.GetFastInput(dummy)==&read.m_aFastInput[dummy], "invalid const accessor did not fall back");
+        });
+    for(int mode : {11,20}) for(int dummy : {0,1}) for(bool subtick : {false,true}) for(bool fire : {false,true}) for(bool released : {false,true})
+        Run("Cloud direct aim/actions", mode, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy; g_Config.m_ClSubTickAiming=subtick; c.game.mode=mode;
+            c.m_aInputData[dummy].m_TargetX=16; c.m_aInputData[dummy].m_TargetY=24;
+            c.m_aInputData[!dummy].m_TargetX=112; c.m_aInputData[!dummy].m_TargetY=120;
+            c.m_aInputData[!dummy].m_Hook=1; c.m_aInputData[!dummy].m_Fire=3;
+            if(fire) c.m_aInputData[dummy].m_Fire=1; else c.m_aInputData[dummy].m_Hook=1;
+            c.m_aMousePos[dummy]={32,48}; c.CheckNewInput();
+            Require(c.GetFastInput(dummy).m_TargetX==(subtick ? 32 : 16) && c.GetFastInput(dummy).m_TargetY==(subtick ? 48 : 24), "Cloud must use DirectAim, not action latches");
+            Require(c.GetFastInput(!dummy)==c.m_aInputData[!dummy], "Cloud must collect the inactive connection");
+            c.m_aMousePos[dummy]={64,80};
+            Require(!c.CheckNewInput(), "Cloud aim-only movement must not repredict");
+            Require(c.GetFastInput(dummy).m_TargetX==(subtick ? 64 : 16), "Cloud held action changed DirectAim semantics");
+            if(released) { if(fire) c.m_aInputData[dummy].m_Fire=2; else c.m_aInputData[dummy].m_Hook=0; }
+            c.m_aInputData[dummy].m_TargetX=96; c.m_aInputData[dummy].m_TargetY=104;
+            c.m_aMousePos[dummy]={128,144};
+            Require(c.CheckNewInput()==bool(released), "Cloud hold/release reprediction changed");
+            Require(c.GetFastInput(dummy).m_Hook==c.m_aInputData[dummy].m_Hook && c.GetFastInput(dummy).m_Fire==c.m_aInputData[dummy].m_Fire, "Cloud held or released action lost");
+            Require(c.GetFastInput(dummy).m_TargetX==(subtick ? 128 : 96) && c.GetFastInput(dummy).m_TargetY==(subtick ? 144 : 104), "Cloud release direction latched");
+            const auto other=c.GetFastInput(!dummy); c.ResetFastInput(dummy);
+            Require(c.GetFastInput(dummy)==CNetObj_PlayerInput{} && c.GetFastInput(!dummy)==other, "Cloud reset crossed connections or left input");
+        });
+    for(int mode : {11,20}) for(int dummy : {0,1}) for(bool subtick : {false,true}) for(bool released : {false,true})
+        Run("Cloud independent switch", mode, dummy, [&] {
+            CControls c; g_Config={}; g_Config.m_ClDummy=dummy; g_Config.m_ClSubTickAiming=subtick; c.game.mode=mode;
+            c.m_aInputData[dummy].m_Hook=1; c.m_aInputData[dummy].m_Fire=1;
+            c.m_aInputData[dummy].m_TargetX=16; c.m_aMousePos[dummy]={32,48}; c.CheckNewInput();
+            const auto original=c.GetFastInput(dummy); const int next=mode==11 ? 20 : 11;
+            for(int conn : {0,1}) {
+                c.m_aModeFastInputHookAction[mode][conn]=true; c.m_aModeFastInputFireAction[mode][conn]=true;
+                c.m_aModeFastInputHookAction[next][conn]=true; c.m_aModeFastInputFireAction[next][conn]=true;
+            }
+            c.game.mode=next; c.m_aInputData[dummy].m_TargetX=64; c.m_aMousePos[dummy]={80,96};
+            if(released) { c.m_aInputData[dummy].m_Hook=0; c.m_aInputData[dummy].m_Fire=2; }
+            Require(c.CheckNewInput() && c.m_ActiveFastInputMode==next, "Cloud switch did not select independent mode");
+            Require(&c.GetFastInput(dummy)==&c.m_aaModeFastInput[next][dummy], "Cloud switch used shared cache");
+            Require(c.m_aaModeFastInput[mode][dummy]==original, "Cloud switch overwrote previous cache");
+            Require(c.GetFastInput(dummy).m_TargetX==(subtick ? 80 : 64), "Cloud switch lost direct aim");
+            Require(c.GetFastInput(dummy).m_Hook==(released ? 0 : 1) && c.GetFastInput(dummy).m_Fire==(released ? 2 : 1), "Cloud switch lost held/released actions");
+            const auto other=c.GetFastInput(dummy); c.game.mode=mode;
+            Require(c.CheckNewInput() && c.GetFastInput(dummy)==other, "Cloud return reused stale input");
+            Require(c.m_aaModeFastInput[next][dummy]==other, "Cloud return overwrote other cache");
+            for(int conn : {0,1}) for(int cached : {11,20})
+                Require(c.m_aModeFastInputHookAction[cached][conn] && c.m_aModeFastInputFireAction[cached][conn], "Cloud switch must not use NovaPilot clear-lock behavior");
+            c.game.active=false;
+            Require(c.CheckNewInput() && c.m_ActiveFastInputMode==0, "disabled Cloud did not fall back");
         });
     for(int mode : {0,17}) for(int dummy : {0,1}) for(int subtick : {0,1}) for(int fire : {0,1})
         Run("action latch", mode, dummy, [&] {
@@ -210,7 +257,7 @@ int main()
         });
         Run("reset every cache and latch", 17, dummy, [&] {
             CControls c;
-            Require(CControls::NUM_FAST_INPUT_MODES==20, "mode capacity must be 20");
+            Require(CControls::NUM_FAST_INPUT_MODES==21, "mode capacity must be 21");
             for(int conn : {0,1}) {
                 c.m_aFastInput[conn].m_Hook=1; c.m_FastInputHookAction[conn]=true; c.m_FastInputFireAction[conn]=true;
                 for(int mode=0; mode<CControls::NUM_FAST_INPUT_MODES; ++mode) {

@@ -46,8 +46,8 @@ public:
 	bool m_FastInputFireAction[NUM_DUMMIES] = {};
 
 	// alpha 各模式分别保留两号输入和动作锁存；切换模式不覆盖其他模式缓存。
-	// mode 0~19（4 为历史空位），包括 15=JuKKi、16=NovaPilot、17=Tater+、18=Meow+、19=NovaPilot+；缓存覆盖最高模式下标。
-	static constexpr int NUM_FAST_INPUT_MODES = 20;
+	// mode 0~20（4 为历史空位），包括 15=JuKKi、16=NovaPilot、17=Tater+、18=Meow+、19=NovaPilot+、20=Cloud+；缓存覆盖最高模式下标。
+	static constexpr int NUM_FAST_INPUT_MODES = 21;
 	CNetObj_PlayerInput m_aaModeFastInput[NUM_FAST_INPUT_MODES][NUM_DUMMIES] = {};
 	bool m_aModeFastInputHookAction[NUM_FAST_INPUT_MODES][NUM_DUMMIES] = {};
 	bool m_aModeFastInputFireAction[NUM_FAST_INPUT_MODES][NUM_DUMMIES] = {};

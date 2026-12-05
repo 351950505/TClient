@@ -162,8 +162,8 @@ check(
 
 check(
     "Meow+ remains mode 18 and its input cache slot is still available",
-    "tc_fast_input_mode, 0, 0, 19" in CONFIG_H
-    and "static constexpr int NUM_FAST_INPUT_MODES = 20;" in CONTROLS_H
+    "tc_fast_input_mode, 0, 0, 20" in CONFIG_H
+    and "static constexpr int NUM_FAST_INPUT_MODES = 21;" in CONTROLS_H
     and all(f"Mode == {mode}" in check_new_input for mode in (1, 18)),
 )
 check(
@@ -208,8 +208,8 @@ check(
 )
 check(
     "NovaPilot+ is appended as mode 19 without moving the reserved mode 4",
-    "tc_fast_input_mode, 0, 0, 19" in CONFIG_H
-    and "NUM_FAST_INPUT_MODES = 20" in CONTROLS_H
+    "tc_fast_input_mode, 0, 0, 20" in CONFIG_H
+    and "NUM_FAST_INPUT_MODES = 21" in CONTROLS_H
     and "4 为历史空位" in CONFIG_H
     and "m_ActiveFastInputMode = Mode" in check_new_input,
 )
@@ -269,6 +269,52 @@ check(
     and '"NovaPilot+ others switch enables remote sampling"' in INPUT_FIXTURE,
 )
 check(
+    "Cloud+ extends the mode bound and cache capacity without renumbering existing modes",
+    "tc_fast_input_mode, 0, 0, 20" in CONFIG_H
+    and "NUM_FAST_INPUT_MODES = 21" in CONTROLS_H
+    and "19=NovaPilot+ 20=Cloud+" in CONFIG_H
+    and "4 为历史空位" in CONFIG_H
+    and "Mode >= NUM_FAST_INPUT_MODES" in check_new_input,
+)
+check(
+    "Cloud and Cloud+ save separate zero-default hundredth-tick amounts and others switches",
+    all(fragment in CONFIG_H for fragment in (
+        "TcCloudInput, tc_cloud_input, 0, 0, 500, CFGFLAG_CLIENT | CFGFLAG_SAVE",
+        "TcCloudInputOthers, tc_cloud_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE",
+        "TcCloudPlusInput, tc_cloud_plus_input, 0, 0, 500, CFGFLAG_CLIENT | CFGFLAG_SAVE",
+        "TcCloudPlusInputOthers, tc_cloud_plus_input_others, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE",
+    )),
+)
+check(
+    "Cloud+ follows Cloud DirectAim on both connections, not NovaPilot switch clearing",
+    "Mode == 11 || Mode == 20" in check_new_input
+    and "const bool ActiveOnly = Mode == 3 || Mode == 5 || Mode == 9;" in check_new_input
+    and "if(((Mode >= 12 && Mode <= 16) || Mode == 19) && Mode != m_ActiveFastInputMode)" in check_new_input
+    and "m_aaModeFastInput[NUM_FAST_INPUT_MODES][NUM_DUMMIES]" in CONTROLS_H,
+)
+mode_values = re.search(r"s_vModeValues = \{([^}]+)\}", MENUS_CPP)
+mode_names = re.search(r"s_vModeNames = \{([^}]+)\}", MENUS_CPP)
+check(
+    "Cloud+ is appended to the selector without changing earlier mode values or labels",
+    mode_values is not None
+    and [int(value) for value in mode_values[1].split(",")] == [0, 6, 3, 1, 2, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    and mode_names is not None
+    and re.findall(r'TCLocalize\("([^"]+)"\)', mode_names[1]) == [
+        "Tater", "Ancient", "Next", "Meow", "Snow", "Salatik", "F", "Best", "Saiko", "Delta", "Cloud",
+        "Light", "Azure", "BestClient-Light Ancient", "Fast (JuKKi)", "NovaPilot", "Tater+", "Meow+", "NovaPilot+", "Cloud+",
+    ],
+)
+check(
+    "Cloud+ menu controls only edit its own settings and retain Cloud slider units",
+    bool(re.search(r'case 20:[^:]*?DoSliderWithDividedValue\(&g_Config\.m_TcCloudPlusInput, &g_Config\.m_TcCloudPlusInput, &Button, TCLocalize\("Cloud\+ input"\), 0, 500, 100, " ticks"\);', MENUS_CPP))
+    and 'case 20: DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcCloudPlusInputOthers, TCLocalize("Cloud+ input others"), &g_Config.m_TcCloudPlusInputOthers, &Column, LineSize); break;' in MENUS_CPP,
+)
+check(
+    "Cloud+ labels and its dedicated others tooltip are translated",
+    all(label + "\n== " in LANGUAGE for label in ("Cloud+", "Cloud+ input", "Cloud+ input others", "Apply Cloud+ prediction to other players."))
+    and '{&g_Config.m_TcCloudPlusInputOthers, "Apply Cloud+ prediction to other players."}' in HELP_CPP,
+)
+check(
     "snapshot timing diagnostics are session-only and default disabled",
     "MACRO_CONFIG_INT(TcSnapshotTimingDiag, tc_snapshot_timing_diag, 0, 0, 1, CFGFLAG_CLIENT," in CONFIG_H,
 )
@@ -319,6 +365,35 @@ check(
     "const int64_t SampleStart = CollectPerf ? time_get_nanoseconds().count() : 0;" in tater_plus_sample
     and "constexpr int64_t PerfFrequency = 1000000000;" in tater_plus_sample
     and "const int64_t End = time_get_nanoseconds().count();" in tater_plus_sample,
+)
+
+check(
+    "Plus FRAME diagnostics share the render point but only Tater+ claims measured work",
+    "Mode != 17 && Mode != 18 && Mode != 19" in extract(GAME_CPP, "bool CGameClient::TcTaterPlusUpdateDiagState()")
+    and "Stats.SetMode(Mode);" in extract(GAME_CPP, "bool CGameClient::TcTaterPlusUpdateDiagState()")
+    and "mode=%d ahead_ticks=%.3f" in update_rendered
+    and "fallback_flags=%d" in update_rendered
+    and all(f"FastInputMode() == 17 ? Frame.m_{field} : -1" in update_rendered for field in ("PredictionUs", "ExtraUs", "SampleUs"))
+    and "if(TaterPlusPerfEnabled && FastInputMode() == 17)" in update_rendered
+    and "FastInput::FinitePos(Pos) && FastInput::FinitePos(RegularPos)" in update_rendered,
+)
+check(
+    "Plus sample details are collected only during the current local rendered frame",
+    "m_CollectSample = TaterPlusPerfEnabled;" in update_rendered
+    and "m_CollectSample = false;" in update_rendered
+    and "g_Config.m_TcFastInputDiag != 0 ?" in apply_offset
+    and "SampleDiag(ClientId == m_Snap.m_LocalClientId)" in apply_offset
+    and "pDiag->RecordOffset(BaseTick, BaseIntra, Tick, Intra);" in apply_offset
+    and "CTaterPlusSampleDiag::INVALID_SLOTS" in get_smooth_pos
+    and "CTaterPlusSampleDiag::INVALID_SLOTS" in get_freeze_pos,
+)
+check(
+    "Nova diagnostics preserve const sampling and record real fallback branches",
+    "FastInput::CTaterPlusSampleDiag *pDiag) const" in novapilot_sample_pos
+    and "TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos, pDiag);" in get_fast_input_pos
+    and "TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos, pDiag);" in get_freeze_pos
+    and "pDiag ? &CurveFallback : nullptr" in novapilot_sample_pos
+    and all(f"CTaterPlusSampleDiag::{reason}" in novapilot_sample_pos for reason in ("INVALID_SLOTS", "CURVE_SLOTS", "CURVE_REJECTED", "NONFINITE", "CLAMP", "FREEZE")),
 )
 
 failures = [name for name, passed in checks if not passed]

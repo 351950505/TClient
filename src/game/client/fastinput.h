@@ -222,6 +222,27 @@ public:
 	}
 };
 
+struct CTaterPlusSampleDiag
+{
+	static constexpr int INVALID_SLOTS = 1;
+	static constexpr int HAZARD = 2;
+	static constexpr int CURVE_SLOTS = 4;
+	static constexpr int CURVE_REJECTED = 8;
+	static constexpr int NONFINITE = 16;
+	static constexpr int CLAMP = 32;
+	static constexpr int FREEZE = 64;
+	static constexpr int INVALID_PATH = 128;
+
+	float m_AheadTicks = -1.0f;
+	int m_FallbackFlags = 0;
+
+	void RecordOffset(int BaseTick, float BaseIntra, int Tick, float Intra)
+	{
+		// 不把绝对 tick 转成 float，保留长时间连接的小数提前量。
+		m_AheadTicks = static_cast<float>(Tick - BaseTick) + (Intra - BaseIntra);
+	}
+};
+
 class CTaterPlusFrameDiag
 {
 	bool m_HasPreviousFrame = false;
@@ -292,6 +313,9 @@ class CTaterPlusPerfStats
 {
 public:
 	CTaterPlusFrameDiag m_FrameDiag;
+	CTaterPlusSampleDiag m_SampleDiag;
+	int m_Mode = -1;
+	bool m_CollectSample = false;
 	int64_t m_WindowStart = 0;
 	int64_t m_PredictionUs = 0;
 	int64_t m_MaxPredictionUs = 0;
@@ -309,9 +333,25 @@ public:
 	int m_FallbackInvalid = 0;
 	bool m_HasPreviousRenderPos = false;
 	vec2 m_PreviousRenderPos{};
+	float m_FrameDelta = 0.0f;
+	float m_PredictionDifference = 0.0f;
 	float m_MaxFrameDelta = 0.0f;
 	float m_MaxPredictionDifference = 0.0f;
 	int m_HookState = -1;
+
+	void SetMode(int Mode)
+	{
+		if(m_Mode != Mode)
+		{
+			*this = {};
+			m_Mode = Mode;
+		}
+	}
+
+	CTaterPlusSampleDiag *SampleDiag(bool Local)
+	{
+		return Local && m_CollectSample ? &m_SampleDiag : nullptr;
+	}
 
 	void AddPrediction(int64_t Now, int64_t ElapsedUs, int64_t ExtraUs, int ExtraTicks)
 	{
@@ -353,20 +393,27 @@ public:
 		if(std::isfinite(RenderPos.x) && std::isfinite(RenderPos.y) &&
 			std::isfinite(RegularPos.x) && std::isfinite(RegularPos.y))
 		{
-			if(m_HasPreviousRenderPos)
-				m_MaxFrameDelta = std::max(m_MaxFrameDelta, distance(m_PreviousRenderPos, RenderPos));
-			m_MaxPredictionDifference = std::max(m_MaxPredictionDifference, distance(RenderPos, RegularPos));
+			m_FrameDelta = m_HasPreviousRenderPos ? distance(m_PreviousRenderPos, RenderPos) : 0.0f;
+			m_PredictionDifference = distance(RenderPos, RegularPos);
+			m_MaxFrameDelta = std::max(m_MaxFrameDelta, m_FrameDelta);
+			m_MaxPredictionDifference = std::max(m_MaxPredictionDifference, m_PredictionDifference);
 			m_PreviousRenderPos = RenderPos;
 			m_HasPreviousRenderPos = true;
+			m_HookState = HookState;
 		}
-		m_HookState = HookState;
+		else
+			BreakFrameSequence();
 	}
 
 	void BreakFrameSequence()
 	{
 		m_FrameDiag.BreakSequence();
 		m_HasPreviousRenderPos = false;
+		m_FrameDelta = 0.0f;
+		m_PredictionDifference = 0.0f;
 		m_HookState = -1;
+		m_CollectSample = false;
+		m_SampleDiag = {};
 	}
 
 	bool ReadyToLog(int64_t Now, int64_t Frequency) const
@@ -379,7 +426,9 @@ public:
 		const bool HasPreviousRenderPos = m_HasPreviousRenderPos;
 		const vec2 PreviousRenderPos = m_PreviousRenderPos;
 		const auto FrameDiag = m_FrameDiag;
+		const int Mode = m_Mode;
 		*this = {};
+		m_Mode = Mode;
 		m_FrameDiag = FrameDiag;
 		m_WindowStart = Now;
 		m_HasPreviousRenderPos = HasPreviousRenderPos;
@@ -524,15 +573,25 @@ inline float CatmullRom(float P0, float P1, float P2, float P3, float T)
 				       (-P0 + 3.0f * P1 - 3.0f * P2 + P3) * T3);
 }
 
-inline vec2 NovaPilotCurvedPos(vec2 P0, vec2 P1, vec2 P2, vec2 P3, float T, vec2 Linear)
+inline vec2 NovaPilotCurvedPos(vec2 P0, vec2 P1, vec2 P2, vec2 P3, float T, vec2 Linear, bool *pFallback)
 {
+	if(pFallback)
+		*pFallback = false;
 	if(!FinitePos(P0) || !FinitePos(P1) || !FinitePos(P2) || !FinitePos(P3) ||
 		!std::isfinite(T) || distance(P0, P1) > 256.0f ||
 		distance(P1, P2) > 256.0f || distance(P2, P3) > 256.0f)
+	{
+		if(pFallback)
+			*pFallback = true;
 		return Linear;
+	}
 	const vec2 Curved(CatmullRom(P0.x, P1.x, P2.x, P3.x, T),
 		CatmullRom(P0.y, P1.y, P2.y, P3.y, T));
-	return FinitePos(Curved) ? Curved : Linear;
+	if(FinitePos(Curved))
+		return Curved;
+	if(pFallback)
+		*pFallback = true;
+	return Linear;
 }
 }
 

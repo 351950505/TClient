@@ -266,6 +266,58 @@ TEST(TcFastInputAuthority, TaterPlusFrameDiagnosticsUseRollingLimitAndDiscardUnb
 	EXPECT_EQ(Stats.m_FrameDiag.AddFrame(1041000000, true, false, Limiter).m_SampleUs, 0);
 }
 
+TEST(TcFastInputAuthority, PlusDiagnosticsModeChangesDiscardWorkAndPositionsButShareLogBudget)
+{
+	FastInput::CTaterPlusPerfStats Stats;
+	FastInput::CTaterPlusFrameLogLimiter Limiter;
+	int64_t Now = 1000000000;
+	int Logs = 0;
+	for(int Mode : {17, 18, 19, 17, 18, 19})
+	{
+		Stats.SetMode(Mode);
+		EXPECT_EQ(Stats.m_Mode, Mode);
+		EXPECT_EQ(Stats.m_PredictionCalls, 0);
+		EXPECT_EQ(Stats.m_SampleCalls, 0);
+		EXPECT_FALSE(Stats.m_HasPreviousRenderPos);
+		const auto First = Stats.m_FrameDiag.AddFrame(Now, false, false, Limiter);
+		EXPECT_FALSE(First.m_ShouldLog);
+		EXPECT_EQ(First.m_PredictionUs, 0);
+		Stats.AddFrame(100, vec2(Mode * 100, 0), vec2(0, 0), 0);
+		EXPECT_FLOAT_EQ(Stats.m_FrameDelta, 0.0f);
+		Logs += Stats.m_FrameDiag.AddFrame(Now + 1000000, true, false, Limiter).m_ShouldLog;
+		Stats.AddPrediction(100, 900, 300, 1);
+		Stats.AddSample(100, 25, 0, 0, 0, 0);
+		Now += 2000000;
+	}
+	EXPECT_EQ(Logs, 4);
+	EXPECT_TRUE(Stats.m_FrameDiag.AddFrame(Now + 1000000000, false, false, Limiter).m_ShouldLog);
+	Stats.ResetWindow(1100);
+	EXPECT_EQ(Stats.m_Mode, 19);
+}
+
+TEST(TcFastInputAuthority, PlusDiagnosticsBreakInvalidPositionsAndKeepFractionalAhead)
+{
+	FastInput::CTaterPlusPerfStats Stats;
+	Stats.SetMode(18);
+	EXPECT_EQ(Stats.SampleDiag(true), nullptr);
+	Stats.m_CollectSample = true;
+	EXPECT_EQ(Stats.SampleDiag(false), nullptr);
+	ASSERT_NE(Stats.SampleDiag(true), nullptr);
+	Stats.m_SampleDiag.RecordOffset(2000000000, 0.75f, 2000000002, 0.1f);
+	EXPECT_NEAR(Stats.m_SampleDiag.m_AheadTicks, 1.35f, 1e-6f);
+	Stats.AddFrame(100, vec2(10, 0), vec2(0, 0), 0);
+	Stats.AddFrame(101, vec2(12, 0), vec2(10, 0), 0);
+	EXPECT_FLOAT_EQ(Stats.m_FrameDelta, 2.0f);
+	EXPECT_FLOAT_EQ(Stats.m_PredictionDifference, 2.0f);
+	Stats.AddFrame(102, vec2(12, 0), vec2(std::numeric_limits<float>::quiet_NaN(), 0), 0);
+	EXPECT_FALSE(Stats.m_HasPreviousRenderPos);
+	EXPECT_EQ(Stats.SampleDiag(true), nullptr);
+	EXPECT_FLOAT_EQ(Stats.m_SampleDiag.m_AheadTicks, -1.0f);
+	Stats.AddFrame(103, vec2(1000, 0), vec2(999, 0), 0);
+	EXPECT_FLOAT_EQ(Stats.m_FrameDelta, 0.0f);
+	EXPECT_FLOAT_EQ(Stats.m_MaxFrameDelta, 2.0f);
+}
+
 TEST(TcFastInputAuthority, TaterPlusPerformanceAggregatesOneSecondOfLocalWork)
 {
 	FastInput::CTaterPlusPerfStats Stats;
@@ -416,15 +468,25 @@ TEST(TcFastInputAuthority, NovaPilotCurveFallsBackForEveryLongSegment)
 {
 	const vec2 Linear(15.0f, 5.0f);
 	const vec2 Normal[] = {vec2(0, 0), vec2(10, 0), vec2(20, 0), vec2(30, 0)};
-	EXPECT_EQ(FastInput::NovaPilotCurvedPos(Normal[0], Normal[1], Normal[2], Normal[3], 0.5f, Linear), vec2(15, 0));
+	EXPECT_EQ(FastInput::NovaPilotCurvedPos(Normal[0], Normal[1], Normal[2], Normal[3], 0.5f, Linear, nullptr), vec2(15, 0));
 	for(int Segment = 0; Segment < 3; ++Segment)
 	{
 		vec2 Points[4];
 		for(int i = 0; i < 4; ++i)
 			Points[i] = vec2(i > Segment ? 257.0f : 0.0f, 0.0f);
-		EXPECT_EQ(FastInput::NovaPilotCurvedPos(Points[0], Points[1], Points[2], Points[3], 0.5f, Linear), Linear);
+		EXPECT_EQ(FastInput::NovaPilotCurvedPos(Points[0], Points[1], Points[2], Points[3], 0.5f, Linear, nullptr), Linear);
 	}
-	EXPECT_NE(FastInput::NovaPilotCurvedPos(vec2(0, 0), vec2(256, 0), vec2(256, 0), vec2(256, 0), 0.5f, Linear), Linear);
+	EXPECT_NE(FastInput::NovaPilotCurvedPos(vec2(0, 0), vec2(256, 0), vec2(256, 0), vec2(256, 0), 0.5f, Linear, nullptr), Linear);
+}
+
+TEST(TcFastInputAuthority, NovaPilotCurveDiagnosticsReportBranchesNotEqualPositions)
+{
+	const vec2 Linear(15, 0);
+	bool Fallback = true;
+	EXPECT_EQ(FastInput::NovaPilotCurvedPos(vec2(0, 0), vec2(10, 0), vec2(20, 0), vec2(30, 0), 0.5f, Linear, &Fallback), Linear);
+	EXPECT_FALSE(Fallback);
+	EXPECT_EQ(FastInput::NovaPilotCurvedPos(vec2(0, 0), vec2(10, 0), vec2(20, 0), vec2(1000, 0), 0.5f, Linear, &Fallback), Linear);
+	EXPECT_TRUE(Fallback);
 }
 
 TEST(TcFastInputAuthority, NovaPilotCurveRejectsEntireNonfiniteVector)
@@ -435,9 +497,9 @@ TEST(TcFastInputAuthority, NovaPilotCurveRejectsEntireNonfiniteVector)
 		{
 			vec2 Points[] = {vec2(0, 0), vec2(10, 0), vec2(20, 0), vec2(30, 0)};
 			Points[Slot][Axis] = std::numeric_limits<float>::quiet_NaN();
-			EXPECT_EQ(FastInput::NovaPilotCurvedPos(Points[0], Points[1], Points[2], Points[3], 0.5f, Linear), Linear);
+			EXPECT_EQ(FastInput::NovaPilotCurvedPos(Points[0], Points[1], Points[2], Points[3], 0.5f, Linear, nullptr), Linear);
 		}
-	EXPECT_EQ(FastInput::NovaPilotCurvedPos(vec2(0, 0), vec2(10, 0), vec2(20, 0), vec2(30, 0), std::numeric_limits<float>::infinity(), Linear), Linear);
+	EXPECT_EQ(FastInput::NovaPilotCurvedPos(vec2(0, 0), vec2(10, 0), vec2(20, 0), vec2(30, 0), std::numeric_limits<float>::infinity(), Linear, nullptr), Linear);
 }
 
 // ---- 2026-11-19 新增：自动余量（automargin.h，对拍 Nova 0x14020ead0/0x14020eb92 + BC-Light automargin.cpp）----

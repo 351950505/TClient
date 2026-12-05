@@ -1169,6 +1169,9 @@ Delta input
 Cloud input
 == Cloud 输入
 
+Cloud+ input
+== Cloud+ 输入
+
 Best input others
 == Best 输入（他人）
 
@@ -1180,6 +1183,12 @@ Delta input others
 
 Cloud input others
 == Cloud 输入（他人）
+
+Cloud+ input others
+== Cloud+ 输入（他人）
+
+Apply Cloud+ prediction to other players.
+== 对其他玩家启用 Cloud+ 预测。
 
 Spread duplicate packets (anti burst loss)
 == 错峰发包（抗突发丢包，副本间隔铺开）
@@ -2011,6 +2020,9 @@ Delta
 
 Cloud
 == Cloud
+
+Cloud+
+== Cloud+
 
 Aspect ratio
 == 宽高比

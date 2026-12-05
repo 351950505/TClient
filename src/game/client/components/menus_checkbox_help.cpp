@@ -35,6 +35,7 @@ const SCheckBoxHelpEntry g_aCheckBoxHelp[] = {
 	{&g_Config.m_TcBestInputOthers, "Apply the selected fast-input prediction to other players."},
 	{&g_Config.m_TcChangeNameNearFinish, "Rename you to the finish name near the finish."},
 	{&g_Config.m_TcCloudInputOthers, "Apply the selected fast-input prediction to other players."},
+	{&g_Config.m_TcCloudPlusInputOthers, "Apply Cloud+ prediction to other players."},
 	{&g_Config.m_TcColorFreeze, "Keep frozen tees in their own skin colors."},
 	{&g_Config.m_TcDeltaInputOthers, "Apply the selected fast-input prediction to other players."},
 	{&g_Config.m_TcDrownBoard, "Show your team's board on Gores maps; drownings are inferred from death events, alongside saves and player hooks."},

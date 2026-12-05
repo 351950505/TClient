@@ -4498,12 +4498,15 @@ void CGameClient::UpdateSpectatorCursor()
 
 bool CGameClient::TcTaterPlusUpdateDiagState()
 {
-	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || FastInputMode() != 17)
+	const int Mode = FastInputMode();
+	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || (Mode != 17 && Mode != 18 && Mode != 19))
 	{
 		for(auto &Stats : m_aTaterPlusPerfStats)
 			Stats = {};
 		return false;
 	}
+	for(auto &Stats : m_aTaterPlusPerfStats)
+		Stats.SetMode(Mode);
 	const int LocalId = m_Snap.m_LocalClientId;
 	const int Connection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
 	auto *pGraphics = Kernel()->RequestInterface<IEngineGraphics>();
@@ -4524,6 +4527,8 @@ void CGameClient::UpdateRenderedCharacters()
 			State = {};
 	const bool TaterPlusPerfEnabled = TcTaterPlusUpdateDiagState();
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	m_aTaterPlusPerfStats[PerfConnection].m_SampleDiag = {};
+	m_aTaterPlusPerfStats[PerfConnection].m_CollectSample = TaterPlusPerfEnabled;
 	const bool SnapshotInputMode = IsSnapshotInputMode();
 	const bool SnapshotInputOthers = SnapshotInputMode && GetFastInputOtherTicks() > 0;
 	if(SnapshotInputMode)
@@ -4611,6 +4616,8 @@ void CGameClient::UpdateRenderedCharacters()
 
 					if(g_Config.m_TcRemoveAnti && m_pClient->m_IsLocalFrozen)
 						Pos = GetFreezePos(i);
+					else if(FastInputMode() == 20 && FastInputActive(i, true))
+						Pos = GetFastInputPos(i);
 					else if((FastInputMode() == 6 || FastInputMode() == 14) && FastInputActive(i, true))
 						Pos = ApplyAncientInputPost(i, Pos);
 					else if(SnapshotInputMode && (SnapshotInputOthers || LightHookLinked) && (!g_Config.m_TcAntiPingImproved || LightHookLinked))
@@ -4626,7 +4633,7 @@ void CGameClient::UpdateRenderedCharacters()
 			}
 		}
 		if(i == m_Snap.m_LocalClientId && m_aClients[i].m_IsPredicted &&
-			FastInputActive(i, false) && FastInputMode() != 17 && !g_Config.m_TcRemoveAnti && g_Config.m_TcHookPullVisual != 100 &&
+			FastInputActive(i, false) && FastInputMode() != 17 && FastInputMode() != 20 && !g_Config.m_TcRemoveAnti && g_Config.m_TcHookPullVisual != 100 &&
 			(m_Snap.m_aCharacters[i].m_Cur.m_HookState == HOOK_GRABBED ||
 				m_Snap.m_aCharacters[i].m_Cur.m_HookState == HOOK_FLYING))
 		{
@@ -4658,31 +4665,34 @@ void CGameClient::UpdateRenderedCharacters()
 			const auto &Data = m_aClients[i];
 			const vec2 RegularPos = mix(Data.m_PrevRegularPredicted.m_Pos, Data.m_RegularPredicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
 			auto &Stats = m_aTaterPlusPerfStats[PerfConnection];
-			if(pChar && Data.m_IsPredicted && m_Snap.m_aCharacters[i].m_HasExtendedData)
+			if(pChar && Data.m_IsPredicted && m_Snap.m_aCharacters[i].m_HasExtendedData &&
+				FastInput::FinitePos(Pos) && FastInput::FinitePos(RegularPos))
 			{
+				Stats.AddFrame(time_get(), Pos, RegularPos, m_Snap.m_aCharacters[i].m_Cur.m_HookState);
 				const bool PredFrozen = pChar->m_FreezeTime > 0 || pChar->Core()->m_DeepFrozen || pChar->Core()->m_LiveFrozen;
 				const bool SnapFrozen = Data.m_DeepFrozen || Data.m_LiveFrozen ||
 					(Data.m_FreezeEnd > 0 && Data.m_FreezeEnd > Client()->GameTick(PerfConnection));
 				// 相邻本地角色渲染采样点间隔；包含主循环等待，不是 GPU 耗时。
 				const auto Frame = Stats.m_FrameDiag.AddFrame(time_get_nanoseconds().count(), PredFrozen, SnapFrozen, m_TaterPlusFrameLogLimiter);
 				if(Frame.m_ShouldLog)
-					log_info("tater-diag", "[DEBUG-TATER-FRAME] connection=%d interval_us=%lld prediction_us=%lld extra_us=%lld sample_us=%lld pred_change=%d snap_change=%d pred_frozen=%d snap_frozen=%d freeze_ticks=%d freeze_end=%d pred_deep=%d pred_live=%d snap_deep=%d snap_live=%d game_tick=%d pred_tick=%d freeze_adjusted=%d",
-						PerfConnection, static_cast<long long>(Frame.m_IntervalUs), static_cast<long long>(Frame.m_PredictionUs),
-						static_cast<long long>(Frame.m_ExtraUs), static_cast<long long>(Frame.m_SampleUs),
+					log_info("tater-diag", "[DEBUG-TATER-FRAME] connection=%d interval_us=%lld prediction_us=%lld extra_us=%lld sample_us=%lld pred_change=%d snap_change=%d pred_frozen=%d snap_frozen=%d freeze_ticks=%d freeze_end=%d pred_deep=%d pred_live=%d snap_deep=%d snap_live=%d game_tick=%d pred_tick=%d freeze_adjusted=%d mode=%d ahead_ticks=%.3f frame_delta=%.2f prediction_delta=%.2f fallback_flags=%d",
+						PerfConnection, static_cast<long long>(Frame.m_IntervalUs), static_cast<long long>(FastInputMode() == 17 ? Frame.m_PredictionUs : -1),
+						static_cast<long long>(FastInputMode() == 17 ? Frame.m_ExtraUs : -1), static_cast<long long>(FastInputMode() == 17 ? Frame.m_SampleUs : -1),
 						Frame.m_PredFreezeChange, Frame.m_SnapFreezeChange, PredFrozen, SnapFrozen, pChar->m_FreezeTime, Data.m_FreezeEnd,
 						pChar->Core()->m_DeepFrozen, pChar->Core()->m_LiveFrozen, Data.m_DeepFrozen, Data.m_LiveFrozen,
-						Client()->GameTick(PerfConnection), Client()->PredGameTick(PerfConnection), g_Config.m_TcRemoveAnti);
+						Client()->GameTick(PerfConnection), Client()->PredGameTick(PerfConnection), g_Config.m_TcRemoveAnti,
+						FastInputMode(), Stats.m_SampleDiag.m_AheadTicks, Stats.m_FrameDelta, Stats.m_PredictionDifference, Stats.m_SampleDiag.m_FallbackFlags);
 			}
 			else
 				Stats.BreakFrameSequence();
-			Stats.AddFrame(time_get(), Pos, RegularPos, m_Snap.m_aCharacters[i].m_Cur.m_HookState);
 		}
 		m_aClients[i].m_RenderPos = Pos;
 		if(Predict() && i == m_Snap.m_LocalClientId)
 			m_LocalCharacterPos = Pos;
 	}
 
-	if(TaterPlusPerfEnabled)
+	m_aTaterPlusPerfStats[PerfConnection].m_CollectSample = false;
+	if(TaterPlusPerfEnabled && FastInputMode() == 17)
 	{
 		const int64_t Now = time_get();
 		const int64_t Frequency = time_freq();
@@ -4838,6 +4848,7 @@ void CGameClient::DetectStrongHook()
 vec2 CGameClient::GetSmoothPos(int ClientId)
 {
 	const int Mode = FastInputMode();
+	auto *pDiag = g_Config.m_TcFastInputDiag != 0 && Mode == 18 ? m_aTaterPlusPerfStats[std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1)].SampleDiag(ClientId == m_Snap.m_LocalClientId) : nullptr;
 	const bool Active = FastInputActive(ClientId, false);
 	const bool Local = IsFastInputLocal(ClientId);
 	const bool SnapshotInputMode = IsSnapshotInputMode();
@@ -4864,7 +4875,8 @@ vec2 CGameClient::GetSmoothPos(int ClientId)
 		float Intra = Client()->PredIntraGameTick(g_Config.m_ClDummy);
 		ApplyOffset(Tick, Intra);
 		const int InterpolationMode = Mode == 5 ? g_Config.m_TcSalatikInputInterpolation : Mode == 8 ? g_Config.m_TcBestInputInterpolation : 0;
-		ReadFastInputPos(ClientId, Tick, Intra, UpperTick, Pos, InterpolationMode);
+		if(!ReadFastInputPos(ClientId, Tick, Intra, UpperTick, Pos, InterpolationMode) && pDiag)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::INVALID_SLOTS;
 	}
 	const int64_t Now = time_get();
 	for(int Axis = 0; Axis < 2; Axis++)
@@ -4898,6 +4910,8 @@ vec2 CGameClient::GetSmoothPos(int ClientId)
 			}
 			Pos[Axis] = Candidate[Axis];
 		}
+		else if(pDiag)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::INVALID_SLOTS;
 	}
 	return Pos;
 }
@@ -4905,6 +4919,7 @@ vec2 CGameClient::GetSmoothPos(int ClientId)
 vec2 CGameClient::GetFastInputPos(int ClientId)
 {
 	const int Mode = FastInputMode();
+	auto *pDiag = g_Config.m_TcFastInputDiag != 0 && Mode == 19 ? m_aTaterPlusPerfStats[std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1)].SampleDiag(ClientId == m_Snap.m_LocalClientId) : nullptr;
 	const bool Local = IsFastInputLocal(ClientId);
 	const bool LightAncientActive = Mode == 14 && FastInputActive(ClientId, !Local);
 	const float LightAncientAmount = LightAncientActive ? GetAncientInputAmount(ClientId) : 0.0f;
@@ -4914,12 +4929,18 @@ vec2 CGameClient::GetFastInputPos(int ClientId)
 		return GetFInputPos(ClientId);
 	int Tick = Client()->PredGameTick(g_Config.m_ClDummy);
 	float Intra = Client()->PredIntraGameTick(g_Config.m_ClDummy);
-	vec2 Pos = Mode == 11 ? m_aClients[ClientId].m_RegularPredicted.m_Pos :
+	vec2 Pos = (Mode == 11 || Mode == 20) ? m_aClients[ClientId].m_RegularPredicted.m_Pos :
 		mix(m_aClients[ClientId].m_PrevPredicted.m_Pos, m_aClients[ClientId].m_Predicted.m_Pos, Intra);
-	if(Mode == 11)
-		SnapshotTryGetPredPos(ClientId, Tick, Intra, Pos);
+	if(Mode == 11 || Mode == 20)
+	{
+		vec2 Candidate = Pos;
+		if(SnapshotTryGetPredPos(ClientId, Tick, Intra, Candidate) && (Mode == 11 || FastInput::FinitePos(Candidate)))
+			Pos = Candidate;
+	}
 	if(!FastInputActive(ClientId, !Local) && !((Mode == 2 || Mode == 12) && IsSnowHookAffected(ClientId)))
 		return Pos;
+	if(Mode == 20)
+		return TcCloudPlusSamplePos(ClientId, Tick, Intra, Pos);
 	if(Mode == 14)
 		return TcBclAncientSamplePos(ClientId, GetAncientInputAmount(ClientId), true, Tick, Intra);
 	if(Mode == 17)
@@ -4932,7 +4953,7 @@ vec2 CGameClient::GetFastInputPos(int ClientId)
 		{
 			// 偏移后严格槽采样；曲线和位置钳制按所选 NovaPilot 模式的独立开关控制。
 			ApplyFastInputOffset(ClientId, Tick, Intra);
-			TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos);
+			TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos, pDiag);
 			return Pos;
 		}
 
@@ -4966,6 +4987,7 @@ vec2 CGameClient::GetFastInputPos(int ClientId)
 vec2 CGameClient::GetFreezePos(int ClientId)
 {
 	const int Mode = FastInputMode();
+	auto *pDiag = g_Config.m_TcFastInputDiag != 0 && (Mode == 18 || Mode == 19) ? m_aTaterPlusPerfStats[std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1)].SampleDiag(ClientId == m_Snap.m_LocalClientId) : nullptr;
 	const bool Active = FastInputActive(ClientId, false);
 	const bool Local = IsFastInputLocal(ClientId);
 	if((IsSnapshotInputMode() && Active) || (Mode == 3 && Active && !Local))
@@ -4995,13 +5017,21 @@ vec2 CGameClient::GetFreezePos(int ClientId)
 		Client()->GetSmoothFreezeTick(&Tick, &Intra, MixAmount);
 		m_SmoothTick = Tick;
 		m_SmoothIntraTick = Intra;
+		if(Mode == 20)
+		{
+			vec2 Regular = m_aClients[ClientId].m_RegularPredicted.m_Pos;
+			vec2 Candidate = Regular;
+			if(SnapshotTryGetPredPos(ClientId, Client()->PredGameTick(g_Config.m_ClDummy), Client()->PredIntraGameTick(g_Config.m_ClDummy), Candidate) && FastInput::FinitePos(Candidate))
+				Regular = Candidate;
+			return TcCloudPlusSamplePos(ClientId, Tick, Intra, Regular);
+		}
 		if(Mode == 14 && Local)
 			return TcBclAncientSamplePos(ClientId, GetAncientInputAmount(ClientId), true, Tick, Intra);
 		ApplyFastInputOffset(ClientId, Tick, Intra);
 			if((Mode == 16 || Mode == 19) && FastInputActive(ClientId, !Local))
 
 		{
-			TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos);
+			TcNovaPilotSamplePos(ClientId, Tick, Intra, Pos, pDiag);
 			return Pos;
 		}
 		const int Ticks = (Mode == 12 || Local) ? GetFastInputPredictionTicks() : GetFastInputOtherTicks();
@@ -5058,6 +5088,8 @@ vec2 CGameClient::GetFreezePos(int ClientId)
 					Intra = FastInput::InterpolationIntra(Intra, distance(Prev, Cur), g_Config.m_TcBestInputInterpolation);
 			Pos = mix(Prev, Cur, Intra);
 		}
+		else if(pDiag)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::INVALID_SLOTS;
 		return Pos;
 	}
 
@@ -5357,6 +5389,8 @@ bool CGameClient::FastInputActive(int ClientId, bool Others) const
 		return g_Config.m_TcDeltaInput > 0 && (Others ? g_Config.m_TcDeltaInputOthers : true);
 	case 11: // Cloud
 		return g_Config.m_TcCloudInput > 0 && (Others ? g_Config.m_TcCloudInputOthers : true);
+	case 20: // Cloud+：独立参数，保留 Cloud 的快照输入管线。
+		return g_Config.m_TcCloudPlusInput > 0 && (!Others || g_Config.m_TcCloudPlusInputOthers != 0);
 	case 12: // Light
 		return g_Config.m_TcLightInput > 0 && (Others ? g_Config.m_TcLightInputOthers : true);
 	case 13: // Azure
@@ -5383,7 +5417,7 @@ bool CGameClient::IsSnapshotInputMode() const
 		return false;
 	const int Mode = FastInputMode();
 	// NovaPilot / NovaPilot+ 走严格槽读取 + Catmull-Rom/钳制渲染管线。
-	return (Mode >= 11 && Mode <= 14) || Mode == 16 || Mode == 19;
+	return (Mode >= 11 && Mode <= 14) || Mode == 16 || Mode == 19 || Mode == 20;
 }
 
 bool CGameClient::FastInputImmediateOthers() const
@@ -5445,6 +5479,8 @@ int CGameClient::GetFastInputPredictionTicks() const
 		return FastInput::PredictionTicks(g_Config.m_TcDeltaInput / 100.0f);
 	case 11:
 		return FastInput::PredictionTicks(g_Config.m_TcCloudInput / 100.0f);
+	case 20:
+		return FastInput::PredictionTicks(g_Config.m_TcCloudPlusInput / 100.0f);
 	case 12:
 		// TClient: 忠实 CLightInput::PredictionTickOffset——钩拉偏移单独处理
 		return static_cast<int>(std::ceil(g_Config.m_TcLightInput / 100.0f));
@@ -5489,8 +5525,8 @@ int CGameClient::GetFastInputOtherTicks() const
 		// NovaPilot / NovaPilot+：他人同管线（各自的 others 开关已由 FastInputActive 把关），含 jitter。
 		return static_cast<int>(std::ceil(TcNovaPilotTickOffset()));
 	// Cloud only shifts other players after this connection has received pre-input data.
-	if(FastInputMode() == 11)
-		return g_Config.m_TcCloudInputOthers && m_aReceivedPreInput[g_Config.m_ClDummy] ? 1 : 0;
+	if(FastInputMode() == 11 || FastInputMode() == 20)
+		return m_aReceivedPreInput[g_Config.m_ClDummy] ? 1 : 0;
 	return GetFastInputPredictionTicks();
 }
 
@@ -5506,6 +5542,9 @@ void CGameClient::ApplyFastInputOffset(int ClientId, int &Tick, float &Intra)
 	const bool LightHookLinked = FastInputMode() == 12 && TcLightUseHookLogic() && TcLightIsHookLinkedClient(ClientId);
 	if(!FastInputActive(ClientId, !Local) && !SnowAffected && !LightHookLinked)
 		return;
+	auto *pDiag = g_Config.m_TcFastInputDiag != 0 ? m_aTaterPlusPerfStats[std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1)].SampleDiag(ClientId == m_Snap.m_LocalClientId) : nullptr;
+	const int BaseTick = Tick;
+	const float BaseIntra = Intra;
 	switch(FastInputMode())
 	{
 	case 0:
@@ -5582,13 +5621,16 @@ void CGameClient::ApplyFastInputOffset(int ClientId, int &Tick, float &Intra)
 			break;
 
 	case 11:
-		// Cloud uses the configured offset locally and one server pre-input tick for others.
+	case 20:
+		// Cloud / Cloud+ 本机量独立，他人仅使用当前连接的一个 pre-input tick。
 		if(Local)
-			FastInput::OffsetAbsolute(g_Config.m_TcCloudInput / 100.0f, Tick, Intra);
+			FastInput::OffsetAbsolute((FastInputMode() == 20 ? g_Config.m_TcCloudPlusInput : g_Config.m_TcCloudInput) / 100.0f, Tick, Intra);
 		else if(m_aReceivedPreInput[g_Config.m_ClDummy])
 			Tick += GetFastInputOtherTicks();
 		break;
 	}
+	if(pDiag)
+		pDiag->RecordOffset(BaseTick, BaseIntra, Tick, Intra);
 }
 
 bool CGameClient::ReadFastInputPos(int ClientId, int Tick, float Intra, int UpperTick, vec2 &Pos, int InterpolationMode) const
@@ -5599,7 +5641,7 @@ bool CGameClient::ReadFastInputPos(int ClientId, int Tick, float Intra, int Uppe
 	const int Prev = (Tick - 1) % 200;
 	const int Cur = Tick % 200;
 	const int Mode = FastInputMode();
-	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 17) || Mode == 19);
+	const bool AuthorityStrictSlots = g_Config.m_TcFastInput && (Mode == 0 || (Mode >= 8 && Mode <= 17) || Mode == 19 || Mode == 20);
 	const bool StrictSlots = ((Mode == 1 || Mode == 18) && FastInputActive(ClientId, false)) || AuthorityStrictSlots;
 	if(StrictSlots)
 	{
@@ -5782,18 +5824,82 @@ void CGameClient::TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base
 		Collision()->GetTileIndex(Index), Collision()->GetFrontTileIndex(Index), pChar != nullptr, pChar ? pChar->m_FreezeTime : -1);
 }
 
+vec2 CGameClient::TcCloudPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 RegularPos)
+{
+	const int UpperTick = SnapshotInputMaxTick(ClientId);
+	int TargetTick = BaseTick;
+	float TargetIntra = BaseIntra;
+	ApplyFastInputOffset(ClientId, TargetTick, TargetIntra);
+	if(ClientId < 0 || ClientId >= MAX_CLIENTS || BaseTick <= 0 || TargetTick < BaseTick ||
+		TargetTick - BaseTick > 5 || TargetTick > UpperTick ||
+		!std::isfinite(BaseIntra) || BaseIntra < 0.0f || BaseIntra > 1.0f)
+		return RegularPos;
+	const auto &Data = m_aClients[ClientId];
+	for(int Tick = BaseTick - 1; Tick <= TargetTick; ++Tick)
+		if(Data.m_aPredTick[Tick % 200] != Tick || !FastInput::FinitePos(Data.m_aPredPos[Tick % 200]))
+			return RegularPos;
+
+	FastInput::CTaterPlusTileCache TileCache;
+	const auto ReadTiles = [&](int Index, int &GameTile, int &FrontTile) {
+		if(!TileCache.TryGet(Index, GameTile, FrontTile))
+		{
+			GameTile = Collision()->GetTileIndex(Index);
+			FrontTile = Collision()->GetFrontTileIndex(Index);
+			TileCache.Store(Index, GameTile, FrontTile);
+		}
+	};
+	const auto IsHazard = [&](vec2 Pos) {
+		int GameTile;
+		int FrontTile;
+		ReadTiles(Collision()->GetPureMapIndex(Pos), GameTile, FrontTile);
+		if(FastInput::TaterPlusHazardTile(GameTile) || FastInput::TaterPlusHazardTile(FrontTile))
+			return true;
+		constexpr float Offset = CCharacterCore::PhysicalSize() / 3.0f;
+		for(const float X : {-Offset, Offset})
+			for(const float Y : {-Offset, Offset})
+			{
+				ReadTiles(Collision()->GetPureMapIndex(Pos + vec2(X, Y)), GameTile, FrontTile);
+				if(GameTile == TILE_DEATH || FrontTile == TILE_DEATH)
+					return true;
+			}
+		return false;
+	};
+	// 普通时间线已落水时交还普通位置，不用滞后的冻结时钟把角色拉回岸上。
+	if(!FastInput::FinitePos(RegularPos) || IsHazard(RegularPos))
+		return RegularPos;
+	vec2 Previous = mix(Data.m_aPredPos[(BaseTick - 1) % 200], Data.m_aPredPos[BaseTick % 200], BaseIntra);
+	if(IsHazard(Previous))
+		return RegularPos;
+	// 只约束额外路径；逐 tick 检查，遇到危险取最后安全点，传送跳变不直线外推。
+	for(int Tick = BaseTick; Tick <= TargetTick; ++Tick)
+	{
+		const float SegmentDistance = distance(Data.m_aPredPos[(Tick - 1) % 200], Data.m_aPredPos[Tick % 200]);
+		if(!std::isfinite(SegmentDistance) || SegmentDistance > 256.0f)
+			return Previous;
+		const vec2 Candidate = Tick == TargetTick ? mix(Data.m_aPredPos[(Tick - 1) % 200], Data.m_aPredPos[Tick % 200], TargetIntra) : Data.m_aPredPos[Tick % 200];
+		vec2 LastSafe = Previous;
+		if(!FastInput::TaterPlusSegmentSafe(Previous, Candidate, IsHazard, &LastSafe))
+			return LastSafe;
+		Previous = Candidate;
+	}
+	return Previous;
+}
+
 vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos)
 {
 	const bool CollectPerf = ClientId == m_Snap.m_LocalClientId && g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17;
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
 	constexpr int64_t PerfFrequency = 1000000000;
 	const int64_t SampleStart = CollectPerf ? time_get_nanoseconds().count() : 0;
+	auto *pDiag = CollectPerf ? m_aTaterPlusPerfStats[PerfConnection].SampleDiag(true) : nullptr;
 	int HazardChecks = 0;
 	int TileReads = 0;
 	int TileCacheHits = 0;
 	const auto RecordSample = [&](int Reason) {
 		if(!CollectPerf)
 			return;
+		if(pDiag && Reason == 1)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::HAZARD;
 		const int64_t End = time_get_nanoseconds().count();
 		m_aTaterPlusPerfStats[PerfConnection].AddSample(time_get(),
 			FastInput::ElapsedMicroseconds(SampleStart, End, PerfFrequency), HazardChecks, TileReads, TileCacheHits, Reason);
@@ -5812,11 +5918,19 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 	};
 	if(BaseTick <= 0 || TargetTick < BaseTick || TargetTick - BaseTick > 5 || TargetTick > UpperTick ||
 		!std::isfinite(BaseIntra) || BaseIntra < 0.0f || BaseIntra > 1.0f)
+	{
+		if(pDiag)
+			pDiag->m_FallbackFlags |= std::isfinite(BaseIntra) ? FastInput::CTaterPlusSampleDiag::INVALID_SLOTS : FastInput::CTaterPlusSampleDiag::NONFINITE;
 		return Fallback(2, BasePos);
+	}
 	// 先验证整段槽位，不能读到上一轮/另一连接的残留位置。
 	for(int Tick = BaseTick - 1; Tick <= TargetTick; ++Tick)
 		if(Data.m_aPredTick[Tick % 200] != Tick || !FastInput::FinitePos(Data.m_aPredPos[Tick % 200]))
+		{
+			if(pDiag)
+				pDiag->m_FallbackFlags |= Data.m_aPredTick[Tick % 200] != Tick ? FastInput::CTaterPlusSampleDiag::INVALID_SLOTS : FastInput::CTaterPlusSampleDiag::NONFINITE;
 			return Fallback(2, BasePos);
+		}
 	const vec2 RegularPos = BasePos;
 	BasePos = mix(Data.m_aPredPos[(BaseTick - 1) % 200], Data.m_aPredPos[BaseTick % 200], BaseIntra);
 	FastInput::CTaterPlusTileCache TileCache;
@@ -5876,6 +5990,8 @@ vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 		{
 			const float SegmentDistance = distance(Previous, Candidate);
 			Reason = std::isfinite(SegmentDistance) && SegmentDistance <= 256.0f ? 1 : 2;
+			if(pDiag && Reason == 2)
+				pDiag->m_FallbackFlags |= std::isfinite(SegmentDistance) ? FastInput::CTaterPlusSampleDiag::INVALID_PATH : FastInput::CTaterPlusSampleDiag::NONFINITE;
 			aSamples[Count++] = {LastSafeSegmentPos, Tick, TILE_AIR, TILE_AIR};
 			break;
 		}
@@ -5900,13 +6016,17 @@ float CGameClient::TcNovaPilotTickOffset() const
 
 // NovaPilot：严格预测槽采样，四槽连续时尝试曲线插值，异常时整体回退。
 // 冻结钳制检查游戏层和前景层原始地块，修正 Nova 过滤后读取无法命中的分支。
-void CGameClient::TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos) const
+void CGameClient::TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos, FastInput::CTaterPlusSampleDiag *pDiag) const
 {
 	const bool Plus = FastInputMode() == 19;
 	const auto &Data = m_aClients[ClientId];
 	const vec2 Base = Pos;
 	if(!SnapshotTryGetPredPos(ClientId, Tick, Intra, Pos))
+	{
+		if(pDiag)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::INVALID_SLOTS;
 		return;
+	}
 	if((Plus ? g_Config.m_TcNovapilotPlusCurved : g_Config.m_TcNovapilotCurved) && Tick >= 2)
 	{
 		const auto &Slots = Data.m_aPredTick;
@@ -5916,10 +6036,19 @@ void CGameClient::TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2
 		const int SlotCur = Tick % 200;
 		const int SlotNext = (Tick + 1) % 200;
 		if(Slots[SlotPrev2] == Tick - 2 && Slots[SlotPrev] == Tick - 1 && Slots[SlotCur] == Tick && Slots[SlotNext] == Tick + 1)
-			Pos = FastInput::NovaPilotCurvedPos(PredPos[SlotPrev2], PredPos[SlotPrev], PredPos[SlotCur], PredPos[SlotNext], Intra, Pos);
+		{
+			bool CurveFallback = false;
+			Pos = FastInput::NovaPilotCurvedPos(PredPos[SlotPrev2], PredPos[SlotPrev], PredPos[SlotCur], PredPos[SlotNext], Intra, Pos, pDiag ? &CurveFallback : nullptr);
+			if(pDiag && CurveFallback)
+				pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::CURVE_REJECTED;
+		}
+		else if(pDiag)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::CURVE_SLOTS;
 	}
 	if(!FastInput::FinitePos(Pos))
 	{
+		if(pDiag)
+			pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::NONFINITE;
 		Pos = Base;
 		return;
 	}
@@ -5927,13 +6056,19 @@ void CGameClient::TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2
 	{
 		if(FastInput::NovaPilotRejectPosition(Base, Pos))
 		{
+			if(pDiag)
+				pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::CLAMP;
 			Pos = Base;
 			return;
 		}
 		const int Index = Collision()->GetPureMapIndex(Pos);
 		if(FastInput::NovaPilotFreezeTile(Collision()->GetTileIndex(Index)) ||
 			FastInput::NovaPilotFreezeTile(Collision()->GetFrontTileIndex(Index)))
+		{
+			if(pDiag)
+				pDiag->m_FallbackFlags |= FastInput::CTaterPlusSampleDiag::FREEZE;
 			Pos = Base;
+		}
 	}
 }
 

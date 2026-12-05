@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <limits>
 #include <vector>
 
 constexpr int MAX_CLIENTS = 4;
@@ -24,7 +25,8 @@ struct
 @CONFIG_FIELDS@
 } g_Config;
 
-long long time_get() { return 100; }
+long long g_Time = 100;
+long long time_get() { return g_Time; }
 long long time_freq() { return 1000; }
 int64_t g_Nanoseconds = 1000000000;
 int g_NanosecondReads = 0;
@@ -343,8 +345,418 @@ void checkTaterPlusEdgeSequence(bool FreezeAdjustedClock)
 	}
 }
 
+void checkPlusComparisonSequences()
+{
+	for(int Mode : {17, 18, 19})
+	{
+		CGameClient Client;
+		init(Client, Mode);
+		g_Config.m_TcMeowPlusInput = 2.0f;
+		g_Config.m_TcNovapilotPlusInput = 200;
+		g_Config.m_TcNovapilotPlusJitter = 0;
+		g_Config.m_TcNovapilotPlusCurved = 0;
+		g_Config.m_TcNovapilotPlusClamp = 0;
+		g_Config.m_TcHookPullVisual = 100;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		auto &Data = Client.m_aClients[0];
+		const auto Render = [&](float Expected, const char *pName) {
+			g_Time += 5;
+			g_Nanoseconds += 5000000;
+			Client.UpdateRenderedCharacters();
+			check(std::fabs(Data.m_RenderPos.x - Expected) < 0.001f && Data.m_RenderPos.y == 0.0f, pName);
+			check(Client.m_LocalCharacterPos == Data.m_RenderPos, "comparison publishes the same tee and camera anchor");
+		};
+		class CFrame
+		{
+		public:
+			int m_Tick;
+			float m_Intra;
+			int m_Hook;
+			float m_Expected;
+		};
+		// 同一提前时长，推进真实渲染入口；三种基准不能初始化为同一位置。
+		for(const CFrame Frame : {CFrame{100, 0.25f, HOOK_FLYING, 12.5f},
+			     CFrame{100, 0.5f, HOOK_GRABBED, 15.0f}, CFrame{100, 0.75f, HOOK_GRABBED, 17.5f},
+			     CFrame{101, 0.0f, 0, 20.0f}, CFrame{101, 0.25f, 0, 22.5f}})
+		{
+			Client.m_Client.m_PredictedTick = Frame.m_Tick;
+			Client.m_Client.m_IntraTick = Frame.m_Intra;
+			Client.m_Snap.m_aCharacters[0].m_Cur.m_HookState = Frame.m_Hook;
+			Data.m_PrevRegularPredicted.m_Pos = Frame.m_Tick == 100 ? vec2(-10, 0) : vec2(0, 0);
+			Data.m_RegularPredicted.m_Pos = Frame.m_Tick == 100 ? vec2(0, 0) : vec2(10, 0);
+			Data.m_PrevPredicted.m_Pos = Frame.m_Tick == 100 ? vec2(10, 0) : vec2(20, 0);
+			Data.m_Predicted.m_Pos = Frame.m_Tick == 100 ? vec2(20, 0) : vec2(30, 0);
+			Render(Frame.m_Expected, "three-mode advancing hook trace keeps the expected position");
+		}
+		// 特征对照：缺槽时17回普通基准，18/19保留额外终点基准；不把此差异冒充实机根因。
+		Data.m_aPredTick[103] = -1;
+		Render(Mode == 17 ? 2.5f : 22.5f, "missing target uses each mode's documented fallback");
+		Data.m_aPredTick[103] = 103;
+		Render(22.5f, "restored target applies the offset only once");
+		Render(22.5f, "repeated sampling does not accumulate the offset");
+		Client.m_Client.m_PredictedTick = 401;
+		Data.m_PrevRegularPredicted.m_Pos = vec2(100, 0);
+		Data.m_RegularPredicted.m_Pos = vec2(110, 0);
+		Data.m_PrevPredicted.m_Pos = vec2(120, 0);
+		Data.m_Predicted.m_Pos = vec2(130, 0);
+		Render(Mode == 17 ? 102.5f : 122.5f, "stale ring generation never leaks its old coordinates");
+		for(int Tick = 400; Tick <= 404; ++Tick)
+		{
+			Data.m_aPredTick[Tick % 200] = Tick;
+			Data.m_aPredPos[Tick % 200] = vec2(100.0f + (Tick - 400) * 10.0f, 0);
+		}
+		Render(122.5f, "fresh ring resumes on the current timeline");
+
+		// 仅测试已有钩拉视觉语义；非100倍率与采样保护分别控制。
+		g_Config.m_TcHookPullVisual = 50;
+		Client.m_Snap.m_aCharacters[0].m_Cur.m_HookState = HOOK_GRABBED;
+		Render(Mode == 17 ? 122.5f : 126.25f, "hook visual is applied once with the existing mode exemption");
+		Client.m_Snap.m_aCharacters[0].m_Cur.m_HookState = 0;
+		Render(122.5f, "hook release returns to the unscaled target");
+		g_Config.m_TcHookPullVisual = 100;
+
+		// 人工预测轨迹覆盖靠近冻结、纠正、已冻结和向外解冻；不模拟冻结物理。
+		Client.m_Client.m_PredictedTick = 100;
+		Client.m_Client.m_IntraTick = 0.25f;
+		Client.m_Collision.m_HazardIndex = 3;
+		Client.m_Collision.m_HazardGame = TILE_FREEZE;
+		g_Config.m_TcNovapilotPlusClamp = 1;
+		for(int Tick = 99; Tick <= 104; ++Tick)
+			Data.m_aPredTick[Tick] = Tick;
+		Data.m_aPredPos[99] = Data.m_aPredPos[100] = vec2(30.25f, 0);
+		Data.m_aPredPos[101] = Data.m_PrevPredicted.m_Pos = vec2(32.25f, 0);
+		Data.m_aPredPos[102] = Data.m_Predicted.m_Pos = vec2(36.25f, 0);
+		Data.m_PrevRegularPredicted.m_Pos = Data.m_RegularPredicted.m_Pos = vec2(30.25f, 0);
+		Render(Mode == 17 ? 31.25f : 33.25f, "freeze edge preserves each mode's distinct safety contract");
+		Client.m_Client.m_PredictedTick = 101;
+		Data.m_aPredPos[100] = Data.m_PrevRegularPredicted.m_Pos = vec2(29, 0);
+		Data.m_aPredPos[101] = Data.m_RegularPredicted.m_Pos = vec2(30, 0);
+		Data.m_aPredPos[102] = Data.m_aPredPos[103] = vec2(30, 0);
+		Data.m_PrevPredicted.m_Pos = Data.m_Predicted.m_Pos = vec2(30, 0);
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 10;
+		Render(30.0f, "freeze correction uses the new prediction rather than the old edge");
+		for(int Tick = 100; Tick <= 103; ++Tick)
+			Data.m_aPredPos[Tick] = vec2(48, 0);
+		Data.m_PrevRegularPredicted.m_Pos = Data.m_RegularPredicted.m_Pos = vec2(48, 0);
+		Data.m_PrevPredicted.m_Pos = Data.m_Predicted.m_Pos = vec2(48, 0);
+		Render(48.0f, "already frozen ordinary position is not pulled back to shore");
+		Client.m_Client.m_PredictedTick = 102;
+		Client.m_Client.m_IntraTick = 0.5f;
+		Data.m_aPredPos[101] = Data.m_PrevRegularPredicted.m_Pos = vec2(30, 0);
+		Data.m_aPredPos[102] = Data.m_RegularPredicted.m_Pos = vec2(28, 0);
+		Data.m_aPredPos[103] = Data.m_PrevPredicted.m_Pos = vec2(26, 0);
+		Data.m_aPredPos[104] = Data.m_Predicted.m_Pos = vec2(24, 0);
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+		Render(25.0f, "thaw follows the refreshed outward path");
+		g_Config.m_TcRemoveAnti = 1;
+		Client.m_Client.m_FreezeTick = 102;
+		Render(25.0f, "matching freeze-adjusted clock does not add another offset");
+	}
+
+	for(int Mode : {17, 18, 19})
+	{
+		CGameClient Client;
+		init(Client, Mode);
+		g_Config.m_TcTaterPlusInput = 20;
+		g_Config.m_TcMeowPlusInput = 1.0f;
+		g_Config.m_TcNovapilotPlusInput = 100;
+		g_Config.m_TcNovapilotPlusJitter = 0;
+		g_Config.m_TcNovapilotPlusCurved = 1;
+		g_Config.m_TcNovapilotPlusClamp = 0;
+		g_Config.m_TcHookPullVisual = 100;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		auto &Data = Client.m_aClients[0];
+		Data.m_aPredPos[99] = vec2(-10, 0);
+		Data.m_aPredPos[100] = Data.m_PrevPredicted.m_Pos = vec2(0, 0);
+		Data.m_aPredPos[101] = Data.m_Predicted.m_Pos = vec2(20, 0);
+		Data.m_aPredPos[102] = vec2(50, 0);
+		const float aLinear[] = {5.0f, 10.0f, 15.0f};
+		const float aCurved[] = {4.0625f, 8.75f, 14.0625f};
+		for(int Frame = 0; Frame < 3; ++Frame)
+		{
+			g_Time += 5;
+			g_Nanoseconds += 5000000;
+			Client.m_Client.m_IntraTick = (Frame + 1) * 0.25f;
+			Client.UpdateRenderedCharacters();
+			check(std::fabs(Data.m_RenderPos.x - (Mode == 19 ? aCurved[Frame] : aLinear[Frame])) < 0.001f, "nonuniform trace keeps Nova's curve distinct from linear sampling");
+			check(Client.m_LocalCharacterPos == Data.m_RenderPos, "curved trace shares the final camera anchor");
+		}
+	}
+}
+
+void checkPlusDiagnosticComparison()
+{
+	for(int Mode : {17, 18, 19})
+	{
+		for(int Case = 0; Case < (Mode == 19 ? 14 : 6); ++Case)
+		{
+			const int Scenario = Case % (Mode == 19 ? 7 : 3);
+			CGameClient Client;
+			init(Client, Mode);
+			g_Config.m_TcRemoveAnti = Case >= (Mode == 19 ? 7 : 3);
+			Client.m_Client.m_FreezeTick = 100;
+			g_Config.m_TcFastInputDiag = 1;
+			g_Config.m_TcMeowPlusInput = 2.0f;
+			g_Config.m_TcNovapilotPlusInput = 200;
+			g_Config.m_TcNovapilotPlusJitter = 0;
+			g_Config.m_TcNovapilotPlusCurved = 0;
+			g_Config.m_TcNovapilotPlusClamp = 0;
+			g_Config.m_TcHookPullVisual = 100;
+			Client.m_Snap.m_aCharacters[0].m_Active = true;
+			auto &Data = Client.m_aClients[0];
+			Data.m_PrevPredicted.m_Pos = vec2(10, 0);
+			Data.m_Predicted.m_Pos = vec2(20, 0);
+			int Flags = 0;
+			if(Scenario == 1)
+			{
+				Data.m_aPredTick[102] = -1;
+				Flags = 1;
+			}
+			else if(Scenario == 2)
+			{
+				Client.m_Collision.m_GameTile = TILE_FREEZE;
+				g_Config.m_TcNovapilotPlusClamp = 1;
+				// Nova 先拒绝 <=1 的距离；错开回退基准，确保本例真正走到冻结砖判断。
+				if(Mode == 19)
+				{
+					Data.m_PrevPredicted.m_Pos = vec2(0, 0);
+					Data.m_Predicted.m_Pos = vec2(10, 0);
+				}
+				Flags = Mode == 17 ? 2 : Mode == 19 ? 64 : 0;
+			}
+			else if(Scenario == 3 || Scenario == 4)
+			{
+				g_Config.m_TcNovapilotPlusCurved = 1;
+				if(Scenario == 3)
+					Data.m_aPredTick[103] = -1;
+				else
+					Data.m_aPredPos[103] = vec2(1000, 0);
+				Flags = Scenario == 3 ? 4 : 8;
+			}
+			else if(Scenario == 5)
+			{
+				g_Config.m_TcNovapilotPlusClamp = 1;
+				Data.m_aPredPos[101] = Data.m_aPredPos[102] = vec2(1000, 0);
+				Flags = 32;
+			}
+			else if(Scenario == 6)
+			{
+				g_Config.m_TcNovapilotPlusInput = 100;
+				g_Config.m_TcNovapilotPlusJitter = 1;
+				Client.m_aTcNovaPilotLatencySamples[1] = Client.m_aTcNovaPilotLatencySamples[3] = 100;
+				Client.m_TcNovaPilotLatencySampleCount = 5;
+			}
+			g_vFrameLogs.clear();
+			Client.UpdateRenderedCharacters();
+			g_Nanoseconds += 100000000;
+			Client.UpdateRenderedCharacters();
+			check(g_vFrameLogs.size() == 1, "all three modes expose the same long-frame sampling point");
+			if(!g_vFrameLogs.empty())
+			{
+				const auto &Line = g_vFrameLogs.back();
+				check(Line.find("mode=" + std::to_string(Mode)) != std::string::npos, "frame identifies its actual mode");
+				check(Line.find(Scenario == 6 ? "ahead_ticks=1.350" : "ahead_ticks=2.000") != std::string::npos, "frame reports actual fractional offset including jitter");
+				const size_t FlagPosition = Line.find("fallback_flags=");
+				const bool MatchingFlags = FlagPosition != std::string::npos && std::stoi(Line.substr(FlagPosition + 15)) == Flags;
+				if(!MatchingFlags)
+					std::cout << "mode=" << Mode << " scenario=" << Scenario << " freeze_adjusted=" << g_Config.m_TcRemoveAnti << " expected_flags=" << Flags << " " << Line << "\n";
+				check(MatchingFlags, "frame reports the executed fallback branch");
+				check(Mode == 17 ? Line.find("prediction_us=-1") == std::string::npos :
+					Line.find("prediction_us=-1 extra_us=-1 sample_us=-1") != std::string::npos, "unmeasured work is not reported as zero cost");
+			}
+			const vec2 WithDiag = Data.m_RenderPos;
+			g_Config.m_TcFastInputDiag = 0;
+			const int Reads = g_NanosecondReads;
+			Client.UpdateRenderedCharacters();
+			check(Data.m_RenderPos == WithDiag && Client.m_LocalCharacterPos == WithDiag, "diagnostics do not change sampling or the camera anchor");
+			check(g_NanosecondReads == Reads, "disabled comparison diagnostics do not read the high-resolution clock");
+		}
+	}
+	{
+		CGameClient Client;
+		init(Client, 17);
+		g_Config.m_TcFastInputDiag = 1;
+		g_Config.m_TcMeowPlusInput = 2.0f;
+		g_Config.m_TcNovapilotPlusInput = 200;
+		g_Config.m_TcNovapilotPlusJitter = 0;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		g_vFrameLogs.clear();
+		for(int Mode : {17, 18, 19, 17, 18, 19})
+		{
+			const size_t Previous = g_vFrameLogs.size();
+			g_Config.m_TcFastInputMode = Mode;
+			Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+			g_Nanoseconds += 30000000;
+			Client.UpdateRenderedCharacters();
+			check(g_vFrameLogs.size() == Previous, "mode switch starts a fresh frame sequence");
+			Client.m_PredictedWorld.m_Character.m_FreezeTime = 10;
+			g_Nanoseconds += 1000000;
+			Client.UpdateRenderedCharacters();
+		}
+		check(g_vFrameLogs.size() == 4, "mode switches cannot bypass the shared rolling log budget");
+		g_Nanoseconds += 1000000000;
+		Client.UpdateRenderedCharacters();
+		check(g_vFrameLogs.size() == 5, "comparison frame logs resume when the shared budget expires");
+	}
+}
+
 int main()
 {
+	{
+		CGameClient Client;
+		init(Client, 20);
+		g_Config.m_TcCloudInput = 300;
+		check(!Client.FastInputActive(0, false), "Cloud+ stays off independently of Cloud");
+		g_Config.m_TcCloudPlusInput = 150;
+		check(Client.FastInputActive(0, false) && Client.IsSnapshotInputMode(), "Cloud+ activates its snapshot pipeline");
+		check(Client.GetFastInputPredictionTicks() == 2, "Cloud+ allocates two ticks for a 1.5 tick offset");
+		int Tick = 100;
+		float Intra = 0.25f;
+		Client.ApplyFastInputOffset(0, Tick, Intra);
+		check(Tick == 101 && Intra == 0.75f, "Cloud+ preserves the fractional Cloud offset");
+		check(Client.GetFastInputPos(0) == vec2(7.5f, 0), "Cloud+ samples its own amount without jitter");
+		g_Config.m_TcCloudPlusInput = 500;
+		check(Client.GetFastInputPredictionTicks() == 5 && Client.GetFastInputPos(0) == vec2(42.5f, 0), "Cloud+ supports its full five-tick horizon");
+		g_Config.m_TcCloudPlusInput = 50;
+		Client.m_Client.m_IntraTick = 0.99f;
+		check(std::fabs(Client.GetFastInputPos(0).x - 4.9f) < 0.001f, "Cloud+ carries a fractional intra across ticks");
+		Tick = 100000000;
+		Intra = 0.99f;
+		Client.ApplyFastInputOffset(0, Tick, Intra);
+		check(Tick == 100000001 && std::fabs(Intra - 0.49f) < 0.001f, "Cloud+ preserves intra precision at large absolute ticks");
+		Client.m_Client.m_IntraTick = 0.25f;
+		g_Config.m_TcFastInputMode = 11;
+		check(Client.GetFastInputPos(0) == vec2(22.5f, 0), "Cloud+ amount leaves original Cloud unchanged");
+	}
+	for(int Connection : {0, 1})
+	{
+		CGameClient Client;
+		init(Client, 20);
+		g_Config.m_ClDummy = Connection;
+		g_Config.m_TcCloudPlusInput = 250;
+		g_Config.m_TcCloudInputOthers = 1;
+		check(Client.GetFastInputOtherTicks() == 0, "Cloud+ ignores original Cloud others switch");
+		g_Config.m_TcCloudPlusInputOthers = 1;
+		Client.m_aReceivedPreInput[!Connection] = true;
+		check(Client.GetFastInputOtherTicks() == 0 && Client.GetFastInputPos(2) == vec2(-7.5f, 0), "Cloud+ never borrows pre-input from another connection");
+		Client.m_aReceivedPreInput[Connection] = true;
+		check(Client.GetFastInputOtherTicks() == 1 && Client.SnapshotInputMaxTick(2) == 101, "Cloud+ others receive exactly one pre-input tick");
+		check(Client.GetFastInputPos(2) == vec2(2.5f, 0), "Cloud+ remote offset is independent of the local amount");
+		Client.m_aReceivedPreInput[Connection] = false;
+		check(Client.GetFastInputPos(2) == vec2(-7.5f, 0), "Cloud+ drops remote lead after pre-input reset");
+		g_Config.m_TcFastInput = 0;
+		check(Client.GetFastInputPredictionTicks() == 0 && Client.GetFastInputOtherTicks() == 0, "Cloud+ global disable removes both horizons");
+	}
+	for(bool FreezeClock : {false, true})
+	{
+		CGameClient Client;
+		init(Client, 20);
+		g_Config.m_TcCloudPlusInput = 200;
+		Client.m_Client.m_FreezeTick = 100;
+		auto Sample = [&] { return FreezeClock ? Client.GetFreezePos(0) : Client.GetFastInputPos(0); };
+		Client.m_Collision.m_HazardIndex = 3;
+		Client.m_Collision.m_HazardGame = TILE_FREEZE;
+		Client.m_aClients[0].m_aPredPos[99] = vec2(30.25f, 0);
+		Client.m_aClients[0].m_aPredPos[100] = vec2(30.25f, 0);
+		Client.m_aClients[0].m_aPredPos[101] = vec2(32.25f, 0);
+		Client.m_aClients[0].m_aPredPos[102] = vec2(36.25f, 0);
+		check(Sample() == vec2(31.25f, 0), "Cloud+ stops at the last safe sub-tick before freeze");
+		Client.m_aClients[0].m_aPredPos[99] = vec2(35, 0);
+		Client.m_aClients[0].m_aPredPos[100] = vec2(45, 0);
+		check(Sample() == vec2(37.5f, 0), "Cloud+ follows the regular timeline once already frozen");
+		Client.m_Collision.m_HazardIndex = -1;
+		Client.m_aClients[0].m_aPredTick[99] = 0;
+		check(Sample() == vec2(0, 0), "Cloud+ missing base slot uses its regular prediction fallback");
+		Client.m_aClients[0].m_aPredTick[99] = 99;
+		Client.m_aClients[0].m_aPredPos[99] = vec2(-10, 0);
+		Client.m_aClients[0].m_aPredPos[100] = vec2(0, 0);
+		Client.m_aClients[0].m_aPredPos[101] = vec2(1000, 0);
+		check(Sample() == vec2(0, 0), "Cloud+ refuses to extrapolate a teleport-sized segment");
+		vec2 Pos(123, 456);
+		check(!Client.ReadFastInputPos(0, 102, 0.25f, 101, Pos), "Cloud+ direct sampler also respects the upper tick");
+		g_Config.m_TcCloudPlusInput = 100;
+		g_Config.m_TcRemoveAnti = FreezeClock;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		for(float Intra : {0.25f, 0.26f})
+		{
+			Client.m_Client.m_IntraTick = Intra;
+			check(Sample() == vec2(0, 0), "Cloud+ rejects raw last-tick jumps before fractional interpolation");
+			Client.UpdateRenderedCharacters();
+			check(Client.m_aClients[0].m_RenderPos == vec2(0, 0) && Client.m_LocalCharacterPos == vec2(0, 0), "Cloud+ teleport boundary cannot jump the final tee or camera");
+		}
+	}
+	{
+		CGameClient Client;
+		init(Client, 20);
+		g_Config.m_TcCloudPlusInput = 200;
+		g_Config.m_TcRemoveAnti = 1;
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 10;
+		Client.m_PredictedWorld.m_Character.m_FreezeAccumulation = 10;
+		check(Client.GetFreezePos(0) == vec2(-7.5f, 0), "Cloud+ retains the adjusted freeze timeline");
+		Client.m_PredictedWorld.m_Character.m_FreezeTime = 0;
+		Client.m_PredictedWorld.m_Character.m_FreezeAccumulation = 0;
+		Client.m_Client.m_FreezeTick = 100;
+		check(Client.GetFreezePos(0) == vec2(12.5f, 0), "Cloud+ thaw returns to exactly one current offset");
+		Client.m_aClients[0].m_aPredTick[101] = 0;
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0) && Client.GetFreezePos(0) == vec2(-7.5f, 0), "Cloud+ rejects a missing intermediate prediction slot");
+		vec2 Pos(123, 456);
+		check(!Client.ReadFastInputPos(0, 102, 0.25f, 102, Pos), "Cloud+ rejects stale previous slots at the direct seam");
+		Client.m_aClients[0].m_aPredTick[101] = 101;
+		Client.m_aClients[0].m_aPredPos[101].x = std::numeric_limits<float>::quiet_NaN();
+		check(Client.GetFastInputPos(0) == vec2(-7.5f, 0), "Cloud+ rejects non-finite future positions");
+		Client.m_aClients[0].m_aPredPos[99].x = std::numeric_limits<float>::infinity();
+		check(Client.GetFastInputPos(0) == vec2(0, 0), "Cloud+ rejects non-finite base positions");
+		Client.m_Client.m_PredictedTick = 400;
+		Client.m_Client.m_FreezeTick = 400;
+		Client.m_aClients[0].m_RegularPredicted.m_Pos = vec2(100, 0);
+		check(Client.GetFastInputPos(0) == vec2(100, 0) && Client.GetFreezePos(0) == vec2(100, 0), "Cloud+ stalled ring cannot reuse an earlier tick generation");
+		for(int Tick = 399; Tick <= 405; ++Tick)
+		{
+			Client.m_aClients[0].m_aPredTick[Tick % 200] = Tick;
+			Client.m_aClients[0].m_aPredPos[Tick % 200] = vec2(100 + (Tick - 400) * 10, 0);
+		}
+		for(int Frame = 0; Frame < 5; ++Frame)
+			check(Client.GetFastInputPos(0) == vec2(112.5f, 0) && Client.GetFreezePos(0) == vec2(112.5f, 0), "Cloud+ recovery never accumulates the offset on repeated sampling");
+		g_Config.m_TcFastInputMode = 11;
+		g_Config.m_TcCloudInput = 50;
+		check(Client.GetFastInputPos(0) == vec2(97.5f, 0), "returning to Cloud restores its own offset");
+		g_Config.m_TcFastInputMode = 20;
+		check(Client.GetFastInputPos(0) == vec2(112.5f, 0), "returning to Cloud+ uses fresh slots without mode history");
+	}
+	for(int Tile : {TILE_FREEZE, TILE_DFREEZE, TILE_LFREEZE, TILE_DEATH})
+		for(bool Front : {false, true})
+		{
+			CGameClient Client;
+			init(Client, 20);
+			g_Config.m_TcCloudPlusInput = 500;
+			Client.m_Collision.m_HazardIndex = 3;
+			if(Front)
+				Client.m_Collision.m_HazardFront = Tile;
+			else
+				Client.m_Collision.m_HazardGame = Tile;
+			const vec2 Pos = Client.GetFastInputPos(0);
+			check(FastInput::FinitePos(Pos) && Pos.x >= 0 && Pos.x < 32, "Cloud+ protects both game and front hazard paths");
+		}
+	for(int Improved : {0, 1})
+	{
+		CGameClient Client;
+		init(Client, 20);
+		g_Config.m_TcCloudPlusInput = 200;
+		g_Config.m_TcCloudPlusInputOthers = 1;
+		Client.m_aReceivedPreInput[0] = true;
+		g_Config.m_TcAntiPingImproved = Improved;
+		g_Config.m_TcHookPullVisual = 200;
+		Client.m_Snap.m_aCharacters[0].m_Active = true;
+		Client.m_Snap.m_aCharacters[2].m_Active = true;
+		for(int HookState : {HOOK_FLYING, HOOK_GRABBED, 0})
+		{
+			Client.m_Snap.m_aCharacters[0].m_Cur.m_HookState = HookState;
+			Client.UpdateRenderedCharacters();
+			check(Client.m_aClients[0].m_RenderPos == vec2(12.5f, 0), "Cloud+ hook transitions never multiply its protected lead");
+			check(Client.m_LocalCharacterPos == Client.m_aClients[0].m_RenderPos, "Cloud+ camera follows the protected tee position");
+			check(Client.m_aClients[2].m_RenderPos == vec2(2.5f, 0), "Cloud+ remote renderer cannot bypass its pre-input sample");
+		}
+	}
 	{
 		CGameClient Client;
 		init(Client, 17);
@@ -529,10 +941,13 @@ int main()
 		Client.UpdateRenderedCharacters();
 		check(g_vFrameLogs.size() == 4, "production frame logs obey rolling output limit");
 	}
-	for(int Boundary = 0; Boundary < 14; ++Boundary)
+	for(int Case = 0; Case < 45; ++Case)
 	{
+		const int Mode = 17 + Case / 15;
+		const int Boundary = Case % 15;
 		CGameClient Client;
-		init(Client, 17);
+		init(Client, Mode);
+		g_Config.m_TcMeowPlusInput = 2.0f;
 		g_Config.m_TcFastInputDiag = 1;
 		Client.m_Snap.m_aCharacters[0].m_Active = true;
 		g_vFrameLogs.clear();
@@ -552,13 +967,18 @@ int main()
 			case 9: Client.m_Predict = !Interrupted; break;
 			case 10: g_Config.m_ClDummy = Interrupted ? 1 : 0; break;
 			case 11: Client.m_Snap.m_LocalClientId = Interrupted ? -1 : 0; break;
-			case 12: g_Config.m_TcFastInputMode = Interrupted ? 16 : 17; break;
+			case 12: g_Config.m_TcFastInputMode = Interrupted ? 16 : Mode; break;
 			case 13: g_Config.m_TcFastInputDiag = !Interrupted; break;
+			case 14:
+				Client.m_aClients[0].m_RegularPredicted.m_Pos = vec2(Interrupted ? std::numeric_limits<float>::quiet_NaN() : 0.0f, 0);
+				if(Mode == 17)
+					g_Config.m_TcTaterPlusInput = Interrupted ? 0 : 40;
+				break;
 			}
 		};
 		SetInterrupted(true);
 		// 模拟后台仅更新不渲染；数据缺失则走真实渲染分支。
-		if(Boundary >= 7 && Boundary <= 9)
+		if((Boundary >= 7 && Boundary <= 9) || Boundary == 14)
 			Client.UpdateRenderedCharacters();
 		else
 			Client.TcTaterPlusUpdateDiagState();
@@ -901,6 +1321,8 @@ int main()
 	}
 	checkTaterPlusEdgeSequence(false);
 	checkTaterPlusEdgeSequence(true);
+	checkPlusComparisonSequences();
+	checkPlusDiagnosticComparison();
 	std::cout << "cases=" << g_Cases << " failures=" << g_Failures << "\n";
 	return g_Failures ? 1 : 0;
 }

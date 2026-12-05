@@ -1084,8 +1084,9 @@ public:
 		// NovaPilot 与 NovaPilot+ 共用采样公式，各自从配置读取参数。
 
 	float TcNovaPilotTickOffset() const;
-	void TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos) const;
+	void TcNovaPilotSamplePos(int ClientId, int Tick, float Intra, vec2 &Pos, FastInput::CTaterPlusSampleDiag *pDiag) const;
 	vec2 TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos);
+	vec2 TcCloudPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 RegularPos);
 		void TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base, vec2 Candidate, vec2 Result);
 		bool TcTaterPlusUpdateDiagState();
 	FastInput::CTaterDiagState m_aTaterDiagState[NUM_DUMMIES];

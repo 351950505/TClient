@@ -61,6 +61,8 @@ def _path_impact(path):
                 groups.add(group)
         if "tooltip" in path or "language" in path or "localiz" in path:
             groups.update(("translation", "ui"))
+        if "settings_search" in path:
+            groups.add("ui")
         if "map_progress" in path or "hud" in path:
             groups.update(("ui", "runtime"))
         if any(token in path for token in ("release_orchestrator", "prepare_release_stage",

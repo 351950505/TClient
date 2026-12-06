@@ -225,6 +225,11 @@ private:
 	int m_ModernAirjumpOffset;
 	int m_ModernAirjumpEmptyOffset;
 	int m_aWeaponOffset[NUM_WEAPONS];
+	int m_ModernWeaponAnimClientId = -1;
+	int64_t m_ModernWeaponAnimLastTime = 0;
+	float m_ModernWeaponUnderlineX = 0.0f;
+	bool m_ModernWeaponUnderlineValid = false;
+	float m_aModernWeaponFocus[NUM_WEAPONS] = {};
 	int m_EndlessJumpOffset;
 	int m_EndlessHookOffset;
 	int m_JetpackOffset;

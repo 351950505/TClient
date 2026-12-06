@@ -101,6 +101,11 @@ void CHud::OnReset()
 	m_aLastPlayerSpeedChange[0] = ESpeedChange::NONE;
 	m_aLastPlayerSpeedChange[1] = ESpeedChange::NONE;
 	m_LastSpectatorCountTick = 0;
+	m_ModernWeaponAnimClientId = -1;
+	m_ModernWeaponAnimLastTime = 0;
+	m_ModernWeaponUnderlineX = 0.0f;
+	m_ModernWeaponUnderlineValid = false;
+	std::fill(std::begin(m_aModernWeaponFocus), std::end(m_aModernWeaponFocus), 0.0f);
 
 	ResetHudContainers();
 }
@@ -1597,37 +1602,159 @@ void CHud::RenderPlayerState(const int ClientId)
 
 	// render weapons
 	{
-		constexpr float aWeaponWidth[NUM_WEAPONS] = {16, 12, 12, 12, 12, 12};
-		constexpr float aWeaponInitialOffset[NUM_WEAPONS] = {-3, -4, -1, -1, -2, -4};
-		bool InitialOffsetAdded = false;
-		for(int Weapon = 0; Weapon < NUM_WEAPONS; ++Weapon)
+		if(ModernGuns)
 		{
-			if(!pCharacter->m_aWeapons[Weapon].m_Got)
-				continue;
-			if(!InitialOffsetAdded)
+			const int ActiveWeapon = std::clamp(pPlayer->m_Weapon, 0, NUM_WEAPONS - 1);
+			const float GunVisualSize = (float)g_pData->m_Weapons.m_aId[WEAPON_GUN].m_VisualSize;
+			const int64_t Now = time();
+			float Dt = m_ModernWeaponAnimLastTime > 0 ? (float)(Now - m_ModernWeaponAnimLastTime) / (float)time_freq() : 0.0f;
+			m_ModernWeaponAnimLastTime = Now;
+			Dt = std::clamp(Dt, 0.0f, 0.1f);
+			const bool SnapAnim = !m_ModernWeaponUnderlineValid || m_ModernWeaponAnimClientId != ClientId || Dt <= 0.0f;
+			m_ModernWeaponAnimClientId = ClientId;
+
+			float aSlotX[NUM_WEAPONS] = {};
+			float CursorX = x;
+			bool HasActiveSlot = false;
+			float TargetUnderlineX = x;
+			// 忍者是限时状态，不在常规武器槽重复占槽位和底线，统一在右侧状态块计时展示。
+			for(int Weapon = 0; Weapon < NUM_WEAPONS; ++Weapon)
 			{
-				if(!ModernGuns)
-					x += aWeaponInitialOffset[Weapon];
-				InitialOffsetAdded = true;
+				if(Weapon == WEAPON_NINJA || !pCharacter->m_aWeapons[Weapon].m_Got)
+					continue;
+				aSlotX[Weapon] = CursorX;
+				if(Weapon == ActiveWeapon)
+				{
+					TargetUnderlineX = CursorX;
+					HasActiveSlot = true;
+				}
+				CursorX += 18.0f;
 			}
-			if(g_Config.m_TcModernGuns && pPlayer->m_Weapon == Weapon)
-				Graphics()->DrawRect(x - 6.0f, y + 8.0f, 12.0f, 1.0f, TClientModernUi::Accent(x, y), IGraphics::CORNER_ALL, 0.5f);
-			Graphics()->SetColor(1.0f, 1.0f, 1.0f, pPlayer->m_Weapon == Weapon ? 1.0f : (ModernGuns ? 0.65f : 0.4f));
-			Graphics()->QuadsSetRotation(pi * 7 / 4);
-			Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeapons[Weapon]);
-			const float Scale = g_Config.m_TcModernGuns ? 0.85f : 1.0f;
-			Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aWeaponOffset[Weapon], x, y, Scale, Scale);
-			Graphics()->QuadsSetRotation(0);
-			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-			x += ModernGuns ? 18.0f : aWeaponWidth[Weapon];
-		}
-		if(pCharacter->m_aWeapons[WEAPON_NINJA].m_Got)
-		{
-			const int Max = g_pData->m_Weapons.m_Ninja.m_Duration * Client()->GameTickSpeed() / 1000;
-			float NinjaProgress = std::clamp(pCharacter->m_Ninja.m_ActivationTick + g_pData->m_Weapons.m_Ninja.m_Duration * Client()->GameTickSpeed() / 1000 - Client()->GameTick(g_Config.m_ClDummy), 0, Max) / (float)Max;
-			if(NinjaProgress > 0.0f && GameClient()->m_Snap.m_aCharacters[ClientId].m_HasExtendedDisplayInfo)
+
+			if(HasActiveSlot)
 			{
-				RenderNinjaBarPos(x, y - 12, 6.f, 24.f, NinjaProgress);
+				if(SnapAnim)
+				{
+					m_ModernWeaponUnderlineX = TargetUnderlineX;
+					m_ModernWeaponUnderlineValid = true;
+				}
+				else
+				{
+					const float SlideBlend = 1.0f - std::exp(-Dt * 22.0f);
+					m_ModernWeaponUnderlineX += (TargetUnderlineX - m_ModernWeaponUnderlineX) * SlideBlend;
+					if(std::abs(TargetUnderlineX - m_ModernWeaponUnderlineX) < 0.05f)
+						m_ModernWeaponUnderlineX = TargetUnderlineX;
+				}
+				Graphics()->DrawRect(m_ModernWeaponUnderlineX - 6.0f, y + 8.5f, 12.0f, 1.2f, TClientModernUi::Accent(m_ModernWeaponUnderlineX, y), IGraphics::CORNER_ALL, 0.6f);
+			}
+			else
+			{
+				m_ModernWeaponUnderlineValid = false;
+			}
+
+			const float ScaleBlend = SnapAnim ? 1.0f : (1.0f - std::exp(-Dt * 20.0f));
+			for(int Weapon = 0; Weapon < NUM_WEAPONS; ++Weapon)
+			{
+				if(Weapon == WEAPON_NINJA || !pCharacter->m_aWeapons[Weapon].m_Got)
+				{
+					m_aModernWeaponFocus[Weapon] = 0.0f;
+					continue;
+				}
+				const float TargetFocus = (Weapon == ActiveWeapon) ? 1.0f : 0.0f;
+				if(SnapAnim)
+					m_aModernWeaponFocus[Weapon] = TargetFocus;
+				else
+				{
+					m_aModernWeaponFocus[Weapon] += (TargetFocus - m_aModernWeaponFocus[Weapon]) * ScaleBlend;
+					if(std::abs(TargetFocus - m_aModernWeaponFocus[Weapon]) < 0.002f)
+						m_aModernWeaponFocus[Weapon] = TargetFocus;
+				}
+				const float Focus = m_aModernWeaponFocus[Weapon];
+				const float WeaponVisualSize = std::max(1.0f, (float)g_pData->m_Weapons.m_aId[Weapon].m_VisualSize);
+				// 未选中武器统一缩放到第 2 把手枪（Pistol）的视觉尺寸，当前选中武器平滑放大。
+				const float BaseScale = 0.85f * (GunVisualSize / WeaponVisualSize);
+				const float Scale = BaseScale * (1.0f + 0.48f * Focus);
+				const float Alpha = 0.62f + 0.38f * Focus;
+				const float DrawY = y - 0.8f * Focus;
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
+				Graphics()->QuadsSetRotation(pi * 7 / 4);
+				Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeapons[Weapon]);
+				Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aWeaponOffset[Weapon], aSlotX[Weapon], DrawY, Scale, Scale);
+				Graphics()->QuadsSetRotation(0);
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+			}
+			x = CursorX;
+
+			if(pCharacter->m_aWeapons[WEAPON_NINJA].m_Got && GameClient()->m_Snap.m_aCharacters[ClientId].m_HasExtendedDisplayInfo)
+			{
+				const int TickSpeed = std::max(1, Client()->GameTickSpeed());
+				const float MaxTicks = std::max(1.0f, (float)(g_pData->m_Weapons.m_Ninja.m_Duration * TickSpeed) / 1000.0f);
+				const float RemainingTicks = std::clamp(
+					(float)(pCharacter->m_Ninja.m_ActivationTick + g_pData->m_Weapons.m_Ninja.m_Duration * TickSpeed / 1000 - Client()->GameTick(g_Config.m_ClDummy)) - Client()->IntraGameTick(g_Config.m_ClDummy),
+					0.0f, MaxTicks);
+				if(RemainingTicks > 0.0f)
+				{
+					const float NinjaProgress = std::clamp(RemainingTicks / MaxTicks, 0.0f, 1.0f);
+					const float StartX = x - 2.0f;
+					const float TimerY = y - 4.5f;
+					const ColorRGBA Foreground(0.94f, 0.935f, 0.95f, 1.0f);
+					char aTime[32];
+					str_format(aTime, sizeof(aTime), "%.1f s", RemainingTicks / TickSpeed);
+					const char *pNinjaLabel = TCLocalize("Ninja");
+					const float LabelWidth = TextRender()->TextWidth(6.0f, pNinjaLabel);
+					const float TimeWidth = std::max(TextRender()->TextWidth(6.0f, "00.0 s"), TextRender()->TextWidth(6.0f, aTime));
+					const float NinjaVisualSize = std::max(1.0f, (float)g_pData->m_Weapons.m_aId[WEAPON_NINJA].m_VisualSize);
+					const float IconScale = (11.0f / (NinjaVisualSize * 0.25f));
+					Graphics()->SetColor(Foreground);
+					Graphics()->QuadsSetRotation(pi * 7 / 4);
+					Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeapons[WEAPON_NINJA]);
+					Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aWeaponOffset[WEAPON_NINJA], StartX + 4.5f, TimerY + 6.0f, IconScale, IconScale);
+					Graphics()->QuadsSetRotation(0);
+					TextRender()->TextColor(Foreground);
+					CUIRect Label = {StartX + 11.5f, TimerY + 1.0f, LabelWidth, 10.0f};
+					CUIRect Value = {StartX + 16.5f + LabelWidth, TimerY + 1.0f, TimeWidth, 10.0f};
+					Ui()->DoLabel(&Label, pNinjaLabel, 6.0f, TEXTALIGN_ML);
+					Ui()->DoLabel(&Value, aTime, 6.0f, TEXTALIGN_MR);
+					const float BarX = StartX + 1.0f;
+					const float BarY = y + 8.0f;
+					const float BarWidth = 15.5f + LabelWidth + TimeWidth;
+					Graphics()->DrawRect(BarX, BarY, BarWidth, 2.0f, Foreground.WithAlpha(0.12f), IGraphics::CORNER_ALL, 1.0f);
+					Graphics()->DrawRect(BarX, BarY, BarWidth * NinjaProgress, 2.0f, TClientModernUi::Accent(BarX, TimerY), IGraphics::CORNER_ALL, 1.0f);
+					Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+				}
+			}
+		}
+		else
+		{
+			constexpr float aWeaponWidth[NUM_WEAPONS] = {16, 12, 12, 12, 12, 12};
+			constexpr float aWeaponInitialOffset[NUM_WEAPONS] = {-3, -4, -1, -1, -2, -4};
+			bool InitialOffsetAdded = false;
+			for(int Weapon = 0; Weapon < NUM_WEAPONS; ++Weapon)
+			{
+				if(!pCharacter->m_aWeapons[Weapon].m_Got)
+					continue;
+				if(!InitialOffsetAdded)
+				{
+					x += aWeaponInitialOffset[Weapon];
+					InitialOffsetAdded = true;
+				}
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, pPlayer->m_Weapon == Weapon ? 1.0f : 0.4f);
+				Graphics()->QuadsSetRotation(pi * 7 / 4);
+				Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpritePickupWeapons[Weapon]);
+				Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aWeaponOffset[Weapon], x, y, 1.0f, 1.0f);
+				Graphics()->QuadsSetRotation(0);
+				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				x += aWeaponWidth[Weapon];
+			}
+			if(pCharacter->m_aWeapons[WEAPON_NINJA].m_Got)
+			{
+				const int Max = g_pData->m_Weapons.m_Ninja.m_Duration * Client()->GameTickSpeed() / 1000;
+				float NinjaProgress = std::clamp(pCharacter->m_Ninja.m_ActivationTick + g_pData->m_Weapons.m_Ninja.m_Duration * Client()->GameTickSpeed() / 1000 - Client()->GameTick(g_Config.m_ClDummy), 0, Max) / (float)Max;
+				if(NinjaProgress > 0.0f && GameClient()->m_Snap.m_aCharacters[ClientId].m_HasExtendedDisplayInfo)
+				{
+					RenderNinjaBarPos(x, y - 12, 6.f, 24.f, NinjaProgress);
+				}
 			}
 		}
 	}

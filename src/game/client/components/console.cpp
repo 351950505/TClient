@@ -25,6 +25,7 @@
 #include <generated/client_data.h>
 
 #include <game/client/components/tclient/colored_parts.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/localization.h>
@@ -1169,6 +1170,16 @@ bool CGameConsole::DoButton(const CUIRect &Rect, const char *pIcon, vec2 MousePo
 	if(Active)
 		m_ButtonPressed = true;
 
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		CUIRect Circle = Rect;
+		Circle.Margin(2.0f, &Circle);
+		const ColorRGBA Bg = (Active || MouseInside) ? ColorRGBA(1.0f, 0.30f, 0.28f, Active ? 0.36f : 0.22f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f);
+		TClientLiquidGlass::DrawOutlinedPill(Graphics(), Circle, Bg, ColorRGBA(1.0f, 1.0f, 1.0f, (Active || MouseInside) ? 0.28f : 0.12f), IGraphics::CORNER_ALL, Circle.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		Ui()->DrawButton_FontIcon(pIcon, &Circle, ColorRGBA(1.0f, 1.0f, 1.0f, 0.0f), IGraphics::CORNER_ALL);
+		return m_ConsoleState == CONSOLE_OPEN && Released && PressedInside && MouseInside;
+	}
+
 	const float ColorMul = Active ? Ui()->ButtonColorMulActive() : (MouseInside ? Ui()->ButtonColorMulHot() : Ui()->ButtonColorMulDefault());
 	Ui()->DrawButton_FontIcon(pIcon, &Rect, ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f * ColorMul), IGraphics::CORNER_B);
 
@@ -1184,6 +1195,30 @@ bool CGameConsole::DoFilterButton(const CUIRect &Rect, const char *pText, bool A
 	const bool Pressed = CurrentConsole()->m_MouseIsPress && PressedInside;
 	if(Pressed)
 		m_ButtonPressed = true;
+
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		CUIRect Pill = Rect;
+		Pill.HMargin(1.5f, &Pill);
+		if(Active)
+		{
+			const ColorRGBA Acc = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass);
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), Pill, Acc.WithAlpha(0.28f), Acc.WithAlpha(0.60f), IGraphics::CORNER_ALL, Pill.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		}
+		else if(MouseInside || Pressed)
+		{
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), Pill,
+				ColorRGBA(1.0f, 1.0f, 1.0f, Pressed ? 0.18f : 0.11f),
+				ColorRGBA(1.0f, 1.0f, 1.0f, Pressed ? 0.18f : 0.11f),
+				ColorRGBA(1.0f, 1.0f, 1.0f, Pressed ? 0.18f : 0.11f),
+				ColorRGBA(1.0f, 1.0f, 1.0f, Pressed ? 0.18f : 0.11f),
+				IGraphics::CORNER_ALL, Pill.h * 0.5f);
+		}
+		TextRender()->TextColor(Active ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f) : ColorRGBA(0.886f, 0.910f, 0.949f, 0.76f));
+		Ui()->DoLabel(&Pill, pText, FONT_SIZE, TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return m_ConsoleState == CONSOLE_OPEN && Released && PressedInside && MouseInside;
+	}
 
 	const float ColorMul = Pressed ? Ui()->ButtonColorMulActive() : (MouseInside ? Ui()->ButtonColorMulHot() : Ui()->ButtonColorMulDefault());
 	ColorRGBA Color = Active ? ColorRGBA(0.6f, 0.6f, 0.6f, 1.0f) : ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
@@ -1246,31 +1281,57 @@ void CGameConsole::OnRender()
 	const ColorRGBA aBorderColors[NUM_CONSOLETYPES] = {ColorRGBA(0.1f, 0.1f, 0.1f, 0.9f), ColorRGBA(0.2f, 0.1f, 0.1f, 0.9f)};
 
 	Ui()->MapScreen();
+	const bool GlassConsole = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	TClientLiquidGlass::CFrameScope GlassScope(GlassConsole);
 
-	// background
-	Graphics()->TextureSet(g_pData->m_aImages[IMAGE_BACKGROUND_NOISE].m_Id);
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(aBackgroundColors[m_ConsoleType]);
-	Graphics()->QuadsSetSubset(0, 0, Screen.w / 80.0f, ConsoleHeight / 80.0f);
-	IGraphics::CQuadItem QuadItemBackground(0.0f, 0.0f, Screen.w, ConsoleHeight);
-	Graphics()->QuadsDrawTL(&QuadItemBackground, 1);
-	Graphics()->QuadsEnd();
+	if(GlassConsole)
+	{
+		CUIRect DrawerRect{0.0f, 0.0f, Screen.w, ConsoleHeight};
+		if(m_ConsoleType == CONSOLETYPE_REMOTE)
+		{
+			// 远程 RCON 控制台保留微暖红棕色阶提示，防止误把 RCON 当本地控制台输入危险命令
+			const auto Colors = TClientLiquidGlass::SurfaceColors(TClientLiquidGlass::ESurface::PANEL, g_Config.m_TcUiBackgroundOpacity);
+			const ColorRGBA Top(mix(Colors.m_Top.r, 0.45f, 0.35f), Colors.m_Top.g * 0.78f, Colors.m_Top.b * 0.78f, 0.90f);
+			const ColorRGBA Bot(mix(Colors.m_Bottom.r, 0.36f, 0.35f), Colors.m_Bottom.g * 0.78f, Colors.m_Bottom.b * 0.78f, 0.94f);
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), DrawerRect, Top, Top, Bot, Bot, IGraphics::CORNER_B, TClientLiquidGlass::Px(18.0f));
+			TClientLiquidGlass::DrawRoundedBorder(Graphics(), DrawerRect, ColorRGBA(1.0f, 0.55f, 0.50f, 0.28f), ColorRGBA(1.0f, 0.45f, 0.40f, 0.22f), IGraphics::CORNER_B, TClientLiquidGlass::Px(18.0f), TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		}
+		else if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		{
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), DrawerRect, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_B, TClientLiquidGlass::Px(18.0f));
+		}
+		else
+		{
+			TClientLiquidGlass::DrawSurface(Graphics(), DrawerRect, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_B, TClientLiquidGlass::Px(18.0f));
+		}
+	}
+	else
+	{
+		// background
+		Graphics()->TextureSet(g_pData->m_aImages[IMAGE_BACKGROUND_NOISE].m_Id);
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(aBackgroundColors[m_ConsoleType]);
+		Graphics()->QuadsSetSubset(0, 0, Screen.w / 80.0f, ConsoleHeight / 80.0f);
+		IGraphics::CQuadItem QuadItemBackground(0.0f, 0.0f, Screen.w, ConsoleHeight);
+		Graphics()->QuadsDrawTL(&QuadItemBackground, 1);
+		Graphics()->QuadsEnd();
 
-	// bottom border
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(aBorderColors[m_ConsoleType]);
-	IGraphics::CQuadItem QuadItemBorder(0.0f, ConsoleHeight, Screen.w, 1.0f);
-	Graphics()->QuadsDrawTL(&QuadItemBorder, 1);
-	Graphics()->QuadsEnd();
+		// bottom border
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(aBorderColors[m_ConsoleType]);
+		IGraphics::CQuadItem QuadItemBorder(0.0f, ConsoleHeight, Screen.w, 1.0f);
+		Graphics()->QuadsDrawTL(&QuadItemBorder, 1);
+		Graphics()->QuadsEnd();
 
-	// bottom shadow
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor4(ShadowColor, ShadowColor, TransparentColor, TransparentColor);
-	IGraphics::CQuadItem QuadItemShadow(0.0f, ConsoleHeight + 1.0f, Screen.w, 10.0f);
-	Graphics()->QuadsDrawTL(&QuadItemShadow, 1);
-	Graphics()->QuadsEnd();
+		// bottom shadow
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor4(ShadowColor, ShadowColor, TransparentColor, TransparentColor);
+		IGraphics::CQuadItem QuadItemShadow(0.0f, ConsoleHeight + 1.0f, Screen.w, 10.0f);
+		Graphics()->QuadsDrawTL(&QuadItemShadow, 1);
+		Graphics()->QuadsEnd();
+	}
 
 	{
 		// Get height of 1 line
@@ -1354,13 +1415,23 @@ void CGameConsole::OnRender()
 				TCLocalize("Commands"),
 				TCLocalize("Binds")};
 			CUIRect FilterBar = ButtonBar;
-			FilterBar.VSplitLeft(4.0f, nullptr, &FilterBar);
+			FilterBar.VSplitLeft(GlassConsole ? 8.0f : 4.0f, nullptr, &FilterBar);
+			if(GlassConsole)
+				FilterBar.HMargin(1.0f, &FilterBar);
 			CUIRect FilterStrip = FilterBar;
 			float StripWidth = 0.0f;
 			for(int i = 0; i < CInstance::LOG_FILTER_BUTTON_COUNT; i++)
 				StripWidth += TextRender()->TextWidth(FONT_SIZE, apFilterLabels[i]) + 16.0f;
-			FilterStrip.w = std::min(FilterStrip.w, StripWidth);
-			FilterStrip.Draw(ColorRGBA(0.12f, 0.12f, 0.12f, 0.9f), IGraphics::CORNER_B, 4.0f);
+			FilterStrip.w = std::min(FilterStrip.w, StripWidth + (GlassConsole ? 6.0f : 0.0f));
+			if(GlassConsole)
+			{
+				TClientLiquidGlass::DrawSegPill(Graphics(), FilterStrip);
+				FilterBar.VSplitLeft(3.0f, nullptr, &FilterBar);
+			}
+			else
+			{
+				FilterStrip.Draw(ColorRGBA(0.12f, 0.12f, 0.12f, 0.9f), IGraphics::CORNER_B, 4.0f);
+			}
 			for(int i = 0; i < CInstance::LOG_FILTER_BUTTON_COUNT; i++)
 			{
 				const int Category = TcConsoleLogFilterButtonCategory(i);

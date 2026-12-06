@@ -12,6 +12,7 @@
 #include <game/client/animstate.h>
 #include <game/client/components/motd.h>
 #include <game/client/components/statboard.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/localization.h>
 
@@ -214,7 +215,19 @@ void CStatboard::RenderGlobalStats()
 
 	Graphics()->MapScreenToSize(StatboardWidth, StatboardHeight);
 
-	Graphics()->DrawRect(x - 10.f, y - 10.f, StatboardContentWidth, StatboardContentHeight, ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 17.0f);
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const ColorRGBA PrevOutline = TextRender()->GetTextOutlineColor();
+	if(IngameGlass)
+	{
+		CUIRect StatRect = {x - 10.f, y - 10.f, StatboardContentWidth, StatboardContentHeight};
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), StatRect, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, 38.0f);
+		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+		TextRender()->TextColor(0.96f, 0.97f, 1.0f, 0.96f);
+	}
+	else
+	{
+		Graphics()->DrawRect(x - 10.f, y - 10.f, StatboardContentWidth, StatboardContentHeight, ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 17.0f);
+	}
 
 	int px = 325;
 
@@ -403,6 +416,11 @@ void CStatboard::RenderGlobalStats()
 			TextRender()->Text(x - TextWidth + px, y + (LineHeight * 0.95f - FontSize) / 2.f, FontSize, aBuf, -1.0f);
 		}
 		y += LineHeight;
+	}
+	if(IngameGlass)
+	{
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextOutlineColor(PrevOutline);
 	}
 }
 

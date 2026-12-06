@@ -4,6 +4,7 @@
 #include <base/math.h>
 
 #include <engine/font_icons.h>
+#include <engine/friends.h>
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
 #include <engine/textrender.h>
@@ -31,12 +32,11 @@ bool CPlayerStatus::SettingsOpen(int ClientId) const
 
 void CPlayerStatus::OnRender()
 {
-	if(g_Config.m_TcShowSettingsGear == 0 && g_Config.m_MeStackTeeHint == 0)
-		return;
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 	if(g_Config.m_TcShowSettingsGear != 0)
 		RenderGears();
+	RenderBlacklistSkulls();
 	if(g_Config.m_MeStackTeeHint != 0)
 		RenderStackTeeHint();
 }
@@ -105,6 +105,91 @@ void CPlayerStatus::RenderGears()
 	}
 	if(Any)
 		Graphics()->MapScreen(PrevRect);
+}
+
+void CPlayerStatus::RenderBlacklistSkulls()
+{
+	if(GameClient()->m_GameConsole.IsActive() || GameClient()->Foes()->NumFriends() <= 0)
+		return;
+
+	// 先快速扫一遍当前服是否有存活的黑名单角色，无命中时绝不压入任何 MapScreen 渲染命令
+	bool HasActiveFoe = false;
+	for(int i = 0; i < MAX_CLIENTS; ++i)
+	{
+		const CNetObj_PlayerInfo *pInfo = GameClient()->m_Snap.m_apPlayerInfos[i];
+		if(pInfo && !pInfo->m_Local && GameClient()->m_Snap.m_aCharacters[i].m_Active && GameClient()->m_aClients[i].m_Foe)
+		{
+			HasActiveFoe = true;
+			break;
+		}
+	}
+	if(!HasActiveFoe)
+		return;
+
+	const CScreenRect PrevRect = Graphics()->GetScreen();
+	const vec2 Center = GameClient()->m_Camera.m_Center;
+	const CScreenRect WorldRect = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), GameClient()->m_Camera.m_Zoom);
+
+	vec2 aSkullPixels[MAX_CLIENTS];
+	int NumSkulls = 0;
+	for(int i = 0; i < MAX_CLIENTS; ++i)
+	{
+		const CNetObj_PlayerInfo *pInfo = GameClient()->m_Snap.m_apPlayerInfos[i];
+		if(!pInfo || pInfo->m_Local)
+			continue;
+		if(!GameClient()->m_Snap.m_aCharacters[i].m_Active)
+			continue;
+		if(!GameClient()->m_aClients[i].m_Foe)
+			continue;
+
+		float OffsetY = -46.0f;
+		if(g_Config.m_ClNamePlates != 0)
+		{
+			const float PlateH = GameClient()->m_NamePlates.GetNamePlateHeight(i);
+			if(PlateH > 0.0f)
+				OffsetY = std::min(OffsetY, -(float)g_Config.m_ClNamePlatesOffset - PlateH - 16.0f);
+		}
+		if(g_Config.m_TcShowSettingsGear != 0 && SettingsOpen(i) && std::abs(OffsetY - (-46.0f)) < 24.0f)
+			OffsetY = std::min(OffsetY, -74.0f);
+
+		const vec2 Pos = GameClient()->m_aClients[i].m_RenderPos + vec2(0.0f, OffsetY);
+		if(!WorldRect.Inside(Pos))
+			continue;
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(0.65f, 0.12f, 0.14f, 0.42f);
+		Graphics()->DrawCircle(Pos.x, Pos.y, 14.5f, 32);
+		Graphics()->SetColor(0.08f, 0.03f, 0.05f, 0.68f);
+		Graphics()->DrawCircle(Pos.x, Pos.y, 13.0f, 32);
+		Graphics()->QuadsEnd();
+
+		const float Scale = Graphics()->ScreenHeight() / WorldRect.Height();
+		aSkullPixels[NumSkulls++] = vec2(
+			(Pos.x - WorldRect.m_TopLeft.x) * Graphics()->ScreenWidth() / WorldRect.Width(),
+			(Pos.y - WorldRect.m_TopLeft.y) * Scale);
+	}
+	if(NumSkulls > 0)
+	{
+		Graphics()->MapScreen(CScreenRect(0.0f, 0.0f, (float)Graphics()->ScreenWidth(), (float)Graphics()->ScreenHeight()));
+		const float SkullSize = std::clamp(20.0f * Graphics()->ScreenHeight() / WorldRect.Height(), 10.0f, 96.0f);
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		TextRender()->TextColor(ColorRGBA(1.0f, 0.32f, 0.30f, 0.96f));
+		static float s_CachedSkullSize = -1.0f;
+		static float s_CachedSkullWidth = 0.0f;
+		if(std::abs(SkullSize - s_CachedSkullSize) > 0.05f)
+		{
+			s_CachedSkullSize = SkullSize;
+			s_CachedSkullWidth = TextRender()->TextWidth(SkullSize, FontIcon::SKULL, -1, -1.0f);
+		}
+		for(int SkullIndex = 0; SkullIndex < NumSkulls; ++SkullIndex)
+		{
+			const vec2 &Skull = aSkullPixels[SkullIndex];
+			TextRender()->Text(Skull.x - s_CachedSkullWidth / 2.0f, Skull.y - SkullSize / 2.0f, SkullSize, FontIcon::SKULL, -1.0f);
+		}
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+	}
+	Graphics()->MapScreen(PrevRect);
 }
 
 void CPlayerStatus::RenderStackTeeHint()

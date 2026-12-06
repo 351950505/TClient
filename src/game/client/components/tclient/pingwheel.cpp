@@ -14,6 +14,7 @@
 
 #include <game/client/components/chat.h>
 #include <game/client/components/controls.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/render.h>
 #include <game/localization.h>
@@ -710,11 +711,32 @@ void CPingWheel::OnRender()
 
 	Ui()->MapScreen();
 
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.35f * Phase);
-	Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, 190.0f * Phase, 64);
-	Graphics()->QuadsEnd();
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(IngameGlass)
+	{
+		TClientLiquidGlass::DrawWheelDisc(Graphics(), ScreenCenter, 190.0f * Phase, Phase, 38.0f * Phase);
+		for(int Signal = 0; Signal < NUM_SIGNALS; ++Signal)
+		{
+			if(aLayout[Signal] == m_SelectedSignal)
+			{
+				const float ItemAngle = 2.0f * pi * Signal / (float)NUM_SIGNALS;
+				const vec2 SelPos = ScreenCenter + direction(ItemAngle) * 115.0f * Phase;
+				const float HaloR = 38.0f * Phase;
+				const CUIRect Halo{SelPos.x - HaloR, SelPos.y - HaloR, HaloR * 2.0f, HaloR * 2.0f};
+				const ColorRGBA Acc = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.24f * Phase);
+				TClientLiquidGlass::DrawRoundedGradient(Graphics(), Halo, Acc, Acc, Acc, Acc, IGraphics::CORNER_ALL, HaloR);
+				break;
+			}
+		}
+	}
+	else
+	{
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.35f * Phase);
+		Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, 190.0f * Phase, 64);
+		Graphics()->QuadsEnd();
+	}
 
 	for(int Signal = 0; Signal < NUM_SIGNALS; Signal++)
 	{

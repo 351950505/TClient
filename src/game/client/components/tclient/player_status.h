@@ -15,6 +15,7 @@ public:
 
 private:
 	void RenderGears();
+	void RenderBlacklistSkulls();
 	void RenderStackTeeHint();
 };
 

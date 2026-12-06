@@ -28,34 +28,36 @@ private:
 	int m_ListBoxItemsPerRow;
 	bool m_ListBoxItemSelected;
 	bool m_ListBoxItemActivated;
-	bool m_ScrollbarShown;
-	float m_AutoSpacing;
-	CScrollRegion m_ScrollRegion;
-	int m_BackgroundCorners;
-	float m_ScrollbarWidth;
-	float m_ScrollbarMargin;
-	bool m_HasHeader;
-	bool m_Active;
+		bool m_ScrollbarShown;
+		float m_AutoSpacing;
+		CScrollRegion m_ScrollRegion;
+		int m_BackgroundCorners;
+		float m_ScrollbarWidth;
+		float m_ScrollbarMargin;
+		bool m_HasHeader;
+		bool m_Active;
+		bool m_DrawDefaultHighlight;
 
-protected:
-	CListboxItem DoNextRow();
+	protected:
+		CListboxItem DoNextRow();
 
-public:
-	CListBox();
-	void Reset();
+	public:
+		CListBox();
+		void Reset();
 
-	void DoHeader(const CUIRect *pRect, const char *pTitle, float HeaderHeight = 20.0f, float Spacing = 2.0f);
-	void DoAutoSpacing(float Spacing = 20.0f) { m_AutoSpacing = Spacing; }
-	void DoSpacing(float Spacing = 20.0f);
-	void DoStart(float RowHeight, int NumItems, int ItemsPerRow, int RowsPerScroll, int SelectedIndex, const CUIRect *pRect = nullptr, bool Background = true, int BackgroundCorners = IGraphics::CORNER_ALL, bool ForceShowScrollbar = false);
-	void ScrollToSelected() { m_ListBoxUpdateScroll = true; }
-	CListboxItem DoNextItem(const void *pId, bool Selected = false, float CornerRadius = 5.0f);
-	CListboxItem DoSubheader();
-	int DoEnd();
+		void DoHeader(const CUIRect *pRect, const char *pTitle, float HeaderHeight = 20.0f, float Spacing = 2.0f);
+		void DoAutoSpacing(float Spacing = 20.0f) { m_AutoSpacing = Spacing; }
+		void DoSpacing(float Spacing = 20.0f);
+		void DoStart(float RowHeight, int NumItems, int ItemsPerRow, int RowsPerScroll, int SelectedIndex, const CUIRect *pRect = nullptr, bool Background = true, int BackgroundCorners = IGraphics::CORNER_ALL, bool ForceShowScrollbar = false);
+		void ScrollToSelected() { m_ListBoxUpdateScroll = true; }
+		CListboxItem DoNextItem(const void *pId, bool Selected = false, float CornerRadius = 5.0f);
+		CListboxItem DoSubheader();
+		int DoEnd();
 
-	// Active state must be set before calling DoStart.
-	bool Active() const { return m_Active; }
-	void SetActive(bool Active) { m_Active = Active; }
+		// Active state must be set before calling DoStart.
+		bool Active() const { return m_Active; }
+		void SetActive(bool Active) { m_Active = Active; }
+		void SetDrawDefaultHighlight(bool Draw) { m_DrawDefaultHighlight = Draw; }
 
 	bool WasItemSelected() const { return m_ListBoxItemSelected; }
 	bool WasItemActivated() const { return m_ListBoxItemActivated; }

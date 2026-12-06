@@ -16,6 +16,7 @@
 #include <game/client/components/mapimages.h>
 #include <game/client/components/nameplates.h>
 #include <game/client/components/skins.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tooltips.h>
 #include <game/client/gameclient.h>
 #include <game/client/skin.h>
@@ -38,11 +39,11 @@ enum
 void CMenus::RenderSettingsAppearance(CUIRect MainView)
 {
 	char aBuf[128];
-	static int s_CurTab = 0;
 
 	CUIRect TabBar, LeftView, RightView, Button;
 
-	MainView.HSplitTop(20.0f, &TabBar, &MainView);
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 20.0f, &TabBar, &MainView);
 	const float TabWidth = TabBar.w / (float)NUMBER_OF_APPEARANCE_TABS;
 	static CButtonContainer s_aPageTabs[NUMBER_OF_APPEARANCE_TABS] = {};
 	const char *apTabNames[NUMBER_OF_APPEARANCE_TABS] = {
@@ -53,29 +54,75 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		Localize("Info Messages"),
 		Localize("Laser")};
 
-	for(int Tab = APPEARANCE_TAB_HUD; Tab < NUMBER_OF_APPEARANCE_TABS; ++Tab)
+	if(LiquidGlass)
 	{
-		TabBar.VSplitLeft(TabWidth, &Button, &TabBar);
-		const int Corners = Tab == APPEARANCE_TAB_HUD ? IGraphics::CORNER_L : (Tab == NUMBER_OF_APPEARANCE_TABS - 1 ? IGraphics::CORNER_R : IGraphics::CORNER_NONE);
-		if(DoButton_MenuTab(&s_aPageTabs[Tab], apTabNames[Tab], s_CurTab == Tab, &Button, Corners, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		TClientLiquidGlass::DrawSurface(Graphics(), TabBar, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, TabBar.h * 0.5f);
+		CUIRect Inner = TabBar;
+		Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
+		CUIRect aRects[NUMBER_OF_APPEARANCE_TABS];
+		const float W = Inner.w / (float)NUMBER_OF_APPEARANCE_TABS;
+		for(int Tab = 0; Tab < NUMBER_OF_APPEARANCE_TABS; ++Tab)
+			Inner.VSplitLeft(W, &aRects[Tab], &Inner);
+		m_SettingsAppearanceSubTab = std::clamp(m_SettingsAppearanceSubTab, 0, NUMBER_OF_APPEARANCE_TABS - 1);
 		{
-			s_CurTab = Tab;
+			CUIRect TargetLens = aRects[m_SettingsAppearanceSubTab];
+			TargetLens.Margin(TClientLiquidGlass::Px(1.0f), &TargetLens);
+			static TClientLiquidGlass::SLensAnimator s_AppearanceLens;
+			bool Stretching = false;
+			const CUIRect Lens = s_AppearanceLens.Sample(m_SettingsAppearanceSubTab, TargetLens, &Stretching);
+			TClientLiquidGlass::DrawSegLens(Graphics(), Lens, Stretching);
+		}
+		for(int Tab = 0; Tab < NUMBER_OF_APPEARANCE_TABS; ++Tab)
+		{
+			const bool Sel = m_SettingsAppearanceSubTab == Tab;
+			if(Ui()->DoButtonLogic(&s_aPageTabs[Tab], Sel, &aRects[Tab], BUTTONFLAG_LEFT))
+				m_SettingsAppearanceSubTab = Tab;
+			if(!Sel && Ui()->HotItem() == &s_aPageTabs[Tab])
+				aRects[Tab].Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, aRects[Tab].h * 0.5f);
+			TextRender()->TextColor(Sel ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+			Ui()->DoLabel(&aRects[Tab], apTabNames[Tab], TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		}
+	}
+	else
+	{
+		for(int Tab = APPEARANCE_TAB_HUD; Tab < NUMBER_OF_APPEARANCE_TABS; ++Tab)
+		{
+			TabBar.VSplitLeft(TabWidth, &Button, &TabBar);
+			const int Corners = Tab == APPEARANCE_TAB_HUD ? IGraphics::CORNER_L : (Tab == NUMBER_OF_APPEARANCE_TABS - 1 ? IGraphics::CORNER_R : IGraphics::CORNER_NONE);
+			if(DoButton_MenuTab(&s_aPageTabs[Tab], apTabNames[Tab], m_SettingsAppearanceSubTab == Tab, &Button, Corners, nullptr, nullptr, nullptr, nullptr, 4.0f))
+			{
+				m_SettingsAppearanceSubTab = Tab;
+			}
 		}
 	}
 
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f, nullptr, &MainView);
 
-	const float LineSize = 20.0f;
-	const float ColorPickerLineSize = 25.0f;
-	const float HeadlineFontSize = 20.0f;
-	const float HeadlineHeight = 30.0f;
-	const float MarginSmall = 5.0f;
-	const float MarginBetweenViews = 20.0f;
+	const float LineSize = LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 20.0f;
+	const float ColorPickerLineSize = LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 25.0f;
+	const float HeadlineFontSize = LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 20.0f;
+	const float HeadlineHeight = LiquidGlass ? TClientLiquidGlass::Px(30.0f) : 30.0f;
+	const float MarginSmall = LiquidGlass ? TClientLiquidGlass::Px(5.0f) : 5.0f;
+	const float MarginBetweenViews = LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 20.0f;
 
-	const float ColorPickerLabelSize = 13.0f;
-	const float ColorPickerLineSpacing = 5.0f;
+	const float ColorPickerLabelSize = LiquidGlass ? TClientLiquidGlass::Px(13.0f) : 13.0f;
+	const float ColorPickerLineSpacing = LiquidGlass ? TClientLiquidGlass::Px(5.0f) : 5.0f;
 
-	if(s_CurTab == APPEARANCE_TAB_HUD)
+	// 页签固定，每个子页的内容独立滚动并裁剪。
+	static CScrollRegion s_aScrollRegions[NUMBER_OF_APPEARANCE_TABS];
+	if(LiquidGlass)
+	{
+		CScrollRegionParams ScrollParams;
+		ScrollParams.m_ScrollUnit = 3.0f * LineSize;
+		ScrollParams.m_ScrollbarThickness = TClientLiquidGlass::Px(12.0f);
+		ScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(3.0f);
+		ScrollParams.m_SliderMinSize = TClientLiquidGlass::Px(25.0f);
+		s_aScrollRegions[m_SettingsAppearanceSubTab].Begin(&MainView, &ScrollParams);
+	}
+	float ContentBottom = MainView.y;
+
+	if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_HUD)
 	{
 		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 
@@ -151,12 +198,19 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 			Ui()->DoScrollbarOption(&g_Config.m_ClFreezeBarsAlphaInsideFreeze, &g_Config.m_ClFreezeBarsAlphaInsideFreeze, &Button, Localize("Opacity of freeze bars inside freeze"), 0, 100, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_MULTILINE, "%");
 		}
 	}
-	else if(s_CurTab == APPEARANCE_TAB_CHAT)
+	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_CHAT)
 	{
 		CChat &Chat = GameClient()->m_Chat;
 		CUIRect TopView, PreviewView;
-		MainView.HSplitBottom(220.0f, &TopView, &PreviewView);
-		TopView.HSplitBottom(MarginBetweenViews, &TopView, nullptr);
+		if(LiquidGlass)
+		{
+			TopView = MainView;
+		}
+		else
+		{
+			MainView.HSplitBottom(220.0f, &TopView, &PreviewView);
+			TopView.HSplitBottom(MarginBetweenViews, &TopView, nullptr);
+		}
 		TopView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 
 		// ***** Chat ***** //
@@ -226,12 +280,21 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		DoLine_ColorPicker(&s_ClientMessageColor, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &RightView, aBuf, &g_Config.m_ClMessageClientColor, ColorRGBA(0.5f, 0.78f, 1.0f), true, &g_Config.m_TcShowChatClient); // TClient
 
 		// ***** Chat Preview ***** //
+		if(LiquidGlass)
+		{
+			// Flow below the actual settings rows instead of overlapping them at the viewport bottom.
+			PreviewView = MainView;
+			PreviewView.y = std::max(LeftView.y, RightView.y) + MarginBetweenViews;
+			PreviewView.h = HeadlineHeight + 3.0f * MarginSmall;
+		}
 		Ui()->DoLabel_AutoLineSize(Localize("Preview"), HeadlineFontSize,
 			TEXTALIGN_ML, &PreviewView, HeadlineHeight);
 		PreviewView.HSplitTop(MarginSmall, nullptr, &PreviewView);
 
-		// Use the rest of the view for preview
-		PreviewView.Draw(ColorRGBA(1, 1, 1, 0.1f), IGraphics::CORNER_ALL, 5.0f);
+		// Liquid glass sizes the opaque preview card from its visible messages below.
+		const CUIRect PreviewBackground = PreviewView;
+		if(!LiquidGlass)
+			PreviewView.Draw(ColorRGBA(1, 1, 1, 0.1f), IGraphics::CORNER_ALL, 5.0f);
 		PreviewView.Margin(MarginSmall, &PreviewView);
 
 		ColorRGBA SystemColor = color_cast<ColorRGBA, ColorHSLA>(ColorHSLA(g_Config.m_ClMessageSystemColor));
@@ -432,6 +495,33 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		SetLineSkin(3, GameClient()->m_Skins.Find("cammostripes"));
 		SetLineSkin(4, GameClient()->m_Skins.Find("beast"));
 
+		if(LiquidGlass)
+		{
+			float PreviewHeight = 0.0f;
+			auto AddPreviewHeight = [&](int LineIndex) {
+				PreviewHeight += RenderPreview(LineIndex, 0, 0, false).y;
+			};
+			if(g_Config.m_ClShowChatSystem)
+				AddPreviewHeight(PREVIEW_SYS);
+			if(!g_Config.m_ClShowChatFriends)
+			{
+				if(!g_Config.m_ClShowChatTeamMembersOnly)
+					AddPreviewHeight(PREVIEW_HIGHLIGHT);
+				AddPreviewHeight(PREVIEW_TEAM);
+			}
+			if(!g_Config.m_ClShowChatTeamMembersOnly)
+				AddPreviewHeight(PREVIEW_FRIEND);
+			if(!g_Config.m_ClShowChatFriends && !g_Config.m_ClShowChatTeamMembersOnly)
+				AddPreviewHeight(PREVIEW_SPAMMER);
+			if(g_Config.m_TcShowChatClient)
+				AddPreviewHeight(PREVIEW_CLIENT);
+
+			CUIRect Background = PreviewBackground;
+			Background.h = PreviewHeight + 2.0f * MarginSmall;
+			TClientLiquidGlass::DrawSurface(Graphics(), Background, TClientLiquidGlass::ESurface::CARD, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(18.0f));
+			ContentBottom = Background.y + Background.h;
+		}
+
 		// Backgrounds first
 		if(!g_Config.m_ClChatOld)
 		{
@@ -513,7 +603,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
-	else if(s_CurTab == APPEARANCE_TAB_NAME_PLATE)
+	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_NAME_PLATE)
 	{
 		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 
@@ -599,6 +689,11 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 			Ui()->DoScrollbarOption(&g_Config.m_ClDirectionSize, &g_Config.m_ClDirectionSize, &Button, Localize("Size of key press icons"), -50, 100);
 
 		// ***** Name Plate Preview ***** //
+		if(LiquidGlass)
+		{
+			// Size this bottom-anchored preview from the consumed settings height, not a guessed canvas.
+			RightView.h = std::max(RightView.h, LeftView.y - RightView.y);
+		}
 		Ui()->DoLabel_AutoLineSize(Localize("Preview"), HeadlineFontSize,
 			TEXTALIGN_ML, &RightView, HeadlineHeight);
 		RightView.HSplitTop(2.0f * MarginSmall, nullptr, &RightView);
@@ -607,6 +702,8 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		RightView.HSplitBottom(LineSize, &RightView, &Button);
 		if(DoButton_CheckBox(&m_DummyNamePlatePreview, g_Config.m_ClDummy ? Localize("Preview player's name plate") : Localize("Preview dummy's name plate"), m_DummyNamePlatePreview, &Button))
 			m_DummyNamePlatePreview = !m_DummyNamePlatePreview;
+		if(LiquidGlass)
+			ContentBottom = Button.y + Button.h;
 
 		int Dummy = g_Config.m_ClDummy != (m_DummyNamePlatePreview ? 1 : 0);
 
@@ -614,7 +711,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 
 		GameClient()->m_NamePlates.RenderNamePlatePreview(Position, Dummy);
 	}
-	else if(s_CurTab == APPEARANCE_TAB_HOOK_COLLISION)
+	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_HOOK_COLLISION)
 	{
 		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 
@@ -805,7 +902,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		if(DoButton_CheckBox(&s_HookCollPressed, Localize("Preview 'Hook collisions' being pressed"), s_HookCollPressed, &Button))
 			s_HookCollPressed = !s_HookCollPressed;
 	}
-	else if(s_CurTab == APPEARANCE_TAB_INFO_MESSAGES)
+	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_INFO_MESSAGES)
 	{
 		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 
@@ -831,7 +928,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		DoLine_ColorPicker(&s_KillMessageNormalColorId, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &LeftView, Localize("Normal Color"), &g_Config.m_ClKillMessageNormalColor, ColorRGBA(1.0f, 1.0f, 1.0f), false);
 		DoLine_ColorPicker(&s_KillMessageHighlightColorId, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &LeftView, Localize("Highlight Color"), &g_Config.m_ClKillMessageHighlightColor, ColorRGBA(1.0f, 1.0f, 1.0f), false);
 	}
-	else if(s_CurTab == APPEARANCE_TAB_LASER)
+	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_LASER)
 	{
 		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 
@@ -923,6 +1020,15 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		RightView.HSplitTop(LaserPreviewHeight, &LaserPreview, &RightView);
 		RightView.HSplitTop(2 * MarginSmall, nullptr, &RightView);
 		DoLaserPreview(&LaserPreview, LaserDraggerOutlineColor, LaserDraggerInnerColor, LASERTYPE_DRAGGER);
+	}
+
+	if(LiquidGlass)
+	{
+		// 行控件会消费各自的间距，按最终排版位置登记高度，不估算行数。
+		ContentBottom = std::max(ContentBottom, std::max(LeftView.y, RightView.y));
+		const CUIRect Content = {MainView.x, MainView.y, MainView.w, ContentBottom - MainView.y + TClientLiquidGlass::Px(16.0f)};
+		s_aScrollRegions[m_SettingsAppearanceSubTab].AddRect(Content);
+		s_aScrollRegions[m_SettingsAppearanceSubTab].End();
 	}
 }
 

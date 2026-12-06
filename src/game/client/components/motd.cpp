@@ -15,6 +15,7 @@
 #include <generated/protocol.h>
 
 #include <game/client/components/important_alert.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 
 #include <algorithm>
@@ -78,17 +79,25 @@ void CMotd::OnRender()
 	const float RectY = 160.0f;
 	m_TouchRect = CUIRect{RectX / ScreenWidth, RectY / ScreenHeight, RectWidth / ScreenWidth, RectHeight / ScreenHeight};
 
-	if(m_RectQuadContainer == -1)
+	if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
 	{
-		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.5f);
-		m_RectQuadContainer = Graphics()->CreateRectQuadContainer(RectX, RectY, RectWidth, RectHeight, FontSize, IGraphics::CORNER_ALL);
-		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		CUIRect MotdRect = {RectX, RectY, RectWidth, RectHeight};
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), MotdRect, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, 40.0f);
 	}
-
-	if(m_RectQuadContainer != -1)
+	else
 	{
-		Graphics()->TextureClear();
-		Graphics()->RenderQuadContainer(m_RectQuadContainer, -1);
+		if(m_RectQuadContainer == -1)
+		{
+			Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.5f);
+			m_RectQuadContainer = Graphics()->CreateRectQuadContainer(RectX, RectY, RectWidth, RectHeight, FontSize, IGraphics::CORNER_ALL);
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		}
+
+		if(m_RectQuadContainer != -1)
+		{
+			Graphics()->TextureClear();
+			Graphics()->RenderQuadContainer(m_RectQuadContainer, -1);
+		}
 	}
 
 	if(!m_TextContainerIndex.Valid())
@@ -104,7 +113,12 @@ void CMotd::OnRender()
 	}
 
 	if(m_TextContainerIndex.Valid())
-		TextRender()->RenderTextContainer(m_TextContainerIndex, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor());
+	{
+		if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+			TextRender()->RenderTextContainer(m_TextContainerIndex, ColorRGBA(0.96f, 0.97f, 1.0f, 0.96f), ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
+		else
+			TextRender()->RenderTextContainer(m_TextContainerIndex, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor());
+	}
 }
 
 void CMotd::OnMessage(int MsgType, void *pRawMsg)

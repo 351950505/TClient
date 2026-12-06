@@ -42,6 +42,7 @@
 #include "components/spectator.h"
 #include "components/statboard.h"
 #include "components/tclient/hook_tile_highlight.h"
+#include "components/tclient/liquid_glass.h"
 #include "components/voting.h"
 #include "lineinput.h"
 #include "prediction/entities/character.h"
@@ -866,6 +867,56 @@ void CGameClient::OnRender()
 
 	const ColorRGBA ClearColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClOverlayEntities ? g_Config.m_ClBackgroundEntitiesColor : g_Config.m_ClBackgroundColor));
 	Graphics()->Clear(ClearColor.r, ClearColor.g, ClearColor.b);
+
+	const bool AnyGlassOverlayVisible =
+		Client()->State() != IClient::STATE_ONLINE ||
+		m_Menus.IsActive() || m_Scoreboard.IsActive() || m_Spectator.IsActive() ||
+		m_Voting.IsVoting() || m_Motd.IsActive() || m_Statboard.IsActive() ||
+		m_Emoticon.IsActive() || m_BindWheel.IsActive() || m_PingWheel.IsActive() ||
+		m_GameConsole.IsActive();
+	if(AnyGlassOverlayVisible && TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		static int64_t s_LastBackdropSampleTick = 0;
+		static int s_LastOverlayEntities = -1;
+		static int s_LastClientState = -1;
+		const int64_t Now = time_get();
+		const int CurState = Client()->State();
+		if(CurState != s_LastClientState || g_Config.m_ClOverlayEntities != s_LastOverlayEntities || Now - s_LastBackdropSampleTick >= time_freq() / 20)
+		{
+			s_LastBackdropSampleTick = Now;
+			s_LastOverlayEntities = g_Config.m_ClOverlayEntities;
+			s_LastClientState = CurState;
+
+			if(CurState == IClient::STATE_ONLINE || CurState == IClient::STATE_DEMOPLAYBACK)
+			{
+				const ColorRGBA RegBg = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClBackgroundColor));
+				const ColorRGBA EntBg = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClBackgroundEntitiesColor));
+				ColorRGBA MapTop = RegBg;
+				ColorRGBA MapBottom = RegBg;
+				if(g_Config.m_ClOverlayEntities < 100 && g_Config.m_ClBackgroundShowTilesLayers)
+				{
+					const bool UseCustomBg = g_Config.m_ClBackgroundEntities[0] != '\0' && str_comp(g_Config.m_ClBackgroundEntities, CURRENT_MAP) != 0;
+					if(!(UseCustomBg ? m_Background.SampleBackdropColors(MapTop, MapBottom) : m_MapLayersBackground.SampleBackdropColors(MapTop, MapBottom)))
+					{
+						MapTop = RegBg;
+						MapBottom = RegBg;
+					}
+				}
+				const float EntMix = std::clamp(g_Config.m_ClOverlayEntities / 100.0f, 0.0f, 1.0f);
+				const ColorRGBA Top(mix(MapTop.r, EntBg.r, EntMix), mix(MapTop.g, EntBg.g, EntMix), mix(MapTop.b, EntBg.b, EntMix), 1.0f);
+				const ColorRGBA Bottom(mix(MapBottom.r, EntBg.r, EntMix), mix(MapBottom.g, EntBg.g, EntMix), mix(MapBottom.b, EntBg.b, EntMix), 1.0f);
+				TClientLiquidGlass::UpdateAdaptiveBackdrop(Top, Bottom);
+			}
+			else
+			{
+				ColorRGBA MenuTop = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_UiColor, true));
+				ColorRGBA MenuBottom = MenuTop;
+				m_MenuBackground.SampleBackdropColors(MenuTop, MenuBottom);
+				TClientLiquidGlass::UpdateAdaptiveBackdrop(MenuTop, MenuBottom);
+			}
+		}
+		TClientLiquidGlass::StepAdaptiveBackdrop();
+	}
 
 	// check if multi view got activated
 	if(!m_MultiView.m_IsInit && m_MultiViewActivated)

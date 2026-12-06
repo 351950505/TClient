@@ -27,7 +27,7 @@ python -X utf8 -I -B tclient_scripts/verify_tclient.py affected --build-dir buil
 python -X utf8 -I -B tclient_scripts/verify_tclient.py full --build-dir build-vs2026-1795
 ```
 
-构建目录名字只是本机例子；使用前核对其 `CMakeCache.txt` 属于当前源码。工具不自动新建构建配置或安装工具。构建复用缓存里的 CMake 路径，限制 `--parallel 2`；Visual Studio 还传 `/p:CL_MPCount=1` 和 `/nr:false`，关闭本轮 MSBuild 节点复用，避免构建退出后遗留工作进程。Windows 进程树统一设为 BelowNormal。
+构建目录名字只是本机例子；使用前核对其 `CMakeCache.txt` 属于当前源码。工具不自动新建构建配置或安装工具。构建复用缓存里的 CMake 路径，默认 `--jobs 2`（`--parallel 2`，Visual Studio 同时传 `/p:CL_MPCount=1`）；开发或降载需要时可显式传 `--jobs <N>`（`N >= 1`，大于 2 时同步放开 `CL_MPCount=N`），并始终传 `/nr:false` 关闭本轮 MSBuild 节点复用，避免构建退出后遗留工作进程。Windows 进程树统一设为 BelowNormal 且携带 `CREATE_NO_WINDOW` 无窗口运行。
 
 可用 `--repo` 明确源码根目录。报告默认写到系统临时目录，命令结束时打印路径；也可以用 `--output-dir` 指定**源码仓库外、尚不存在的新目录**，不会覆盖旧报告。
 

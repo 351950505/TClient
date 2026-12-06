@@ -26,6 +26,7 @@
 #include <game/client/components/skins.h>
 #include <game/client/components/sounds.h>
 #include <game/client/components/tclient/colored_parts.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tclient/modern_ui.h>
 #include <game/client/components/tclient/pingwheel.h>
 #include <game/client/gameclient.h>
@@ -126,6 +127,10 @@ void CChat::ClearLines()
 		Line.Reset(*this);
 	m_PrevScoreBoardShowed = false;
 	m_PrevShowChat = false;
+	m_WasWantLargeArea = false;
+	m_KeepLargeArea = false;
+	m_LargeAreaCloseAlpha = 0.0f;
+	m_LargeAreaCloseTime = 0;
 	m_ModernScroll = 0;
 	m_ModernHover = false;
 	m_ModernHoveredLine = -1;
@@ -572,6 +577,13 @@ void CChat::EnableMode(int Team)
 	}
 }
 
+void CChat::EnableModeWithText(int Team, const char *pText)
+{
+	EnableMode(Team);
+	if(m_Mode != MODE_NONE && pText)
+		m_Input.Set(pText);
+}
+
 void CChat::DisableMode()
 {
 	if(m_Mode != MODE_NONE)
@@ -1006,7 +1018,7 @@ void CChat::OnPrepareLines(float y)
 	float FontSize = this->FontSize();
 
 	const bool IsScoreBoardOpen = GameClient()->m_Scoreboard.IsActive() && (Graphics()->ScreenAspect() > 1.7f); // only assume scoreboard when screen ratio is widescreen(something around 16:9)
-	const bool ShowLargeArea = (g_Config.m_TcModernChat && m_ModernHover) || m_Show || (m_Mode != MODE_NONE && g_Config.m_ClShowChat == 1) || g_Config.m_ClShowChat == 2;
+	const bool ShowLargeArea = m_KeepLargeArea || (g_Config.m_TcModernChat && m_ModernHover) || m_Show || (m_Mode != MODE_NONE && g_Config.m_ClShowChat == 1) || g_Config.m_ClShowChat == 2;
 	const bool ForceRecreate = IsScoreBoardOpen != m_PrevScoreBoardShowed || ShowLargeArea != m_PrevShowChat;
 	m_PrevScoreBoardShowed = IsScoreBoardOpen;
 	m_PrevShowChat = ShowLargeArea;
@@ -1319,8 +1331,7 @@ void CChat::OnPrepareLines(float y)
 				FullWidth += std::max(LineCursor.m_LongestLineWidth, AppendCursor.m_LongestLineWidth);
 			}
 			Line.m_ModernWidth = FullWidth;
-			Graphics()->SetColor(1, 1, 1, 1);
-			Line.m_QuadContainerIndex = Graphics()->CreateRectQuadContainer(Begin, y, FullWidth, Line.m_aYOffset[OffsetType], MessageRounding(), IGraphics::CORNER_ALL);
+			Line.m_QuadContainerIndex = -1;
 		}
 
 		TextRender()->SetRenderFlags(CurRenderFlags);
@@ -1368,18 +1379,10 @@ void CChat::OnRender()
 		CTextCursor InputCursor;
 		InputCursor.SetPosition(vec2(x, y));
 		InputCursor.m_FontSize = ScaledFontSize;
-		InputCursor.m_LineWidth = Width - 190.0f;
-
-		// TClient
 		InputCursor.m_LineWidth = std::max(Width - 190.0f, 190.0f);
 
-		if(m_Mode == MODE_ALL)
-			TextRender()->TextEx(&InputCursor, Localize("All"));
-		else if(m_Mode == MODE_TEAM)
-			TextRender()->TextEx(&InputCursor, Localize("Team"));
-		else
-			TextRender()->TextEx(&InputCursor, Localize("Chat"));
-
+		const char *pModeLabel = m_Mode == MODE_ALL ? Localize("All") : (m_Mode == MODE_TEAM ? Localize("Team") : Localize("Chat"));
+		TextRender()->TextEx(&InputCursor, pModeLabel);
 		TextRender()->TextEx(&InputCursor, ": ");
 
 		const float MessageMaxWidth = InputCursor.m_LineWidth - (InputCursor.m_X - InputCursor.m_StartX);
@@ -1449,15 +1452,58 @@ void CChat::OnRender()
 	const vec2 ChatMouse((Mouse.x - Screen.x) * Width / Screen.w, (Mouse.y - Screen.y) * Height / Screen.h);
 	m_ModernHover = g_Config.m_TcModernChat && GameClient()->m_Menus.CanInteractWithChat() && !Ui()->IsPopupOpen() && ChatMouse.x >= 5.0f && ChatMouse.x <= 5.0f + g_Config.m_ClChatWidth && ChatMouse.y >= 50.0f && ChatMouse.y <= y;
 	m_ModernHoveredLine = -1;
-	if(!m_ModernHover && m_Mode == MODE_NONE && !m_Show)
+
+	static constexpr float IDLE_FADE_START_SECONDS = 13.5f;
+	static constexpr float IDLE_FADE_DURATION_SECONDS = 2.5f;
+	static constexpr float IDLE_TOTAL_SECONDS = IDLE_FADE_START_SECONDS + IDLE_FADE_DURATION_SECONDS;
+	static constexpr float CLOSE_HOLD_SECONDS = 0.6f;
+	static constexpr float CLOSE_FADE_SECONDS = 1.4f;
+	static constexpr float CLOSE_TOTAL_SECONDS = CLOSE_HOLD_SECONDS + CLOSE_FADE_SECONDS;
+
+	const int64_t Now = time();
+	const bool WantLargeArea = (g_Config.m_TcModernChat && m_ModernHover) || m_Show || (m_Mode != MODE_NONE && g_Config.m_ClShowChat == 1) || g_Config.m_ClShowChat == 2;
+	if(WantLargeArea)
+	{
+		m_WasWantLargeArea = true;
+		m_LargeAreaCloseTime = 0;
+		m_LargeAreaCloseAlpha = 1.0f;
+	}
+	else
+	{
+		if(m_WasWantLargeArea)
+		{
+			m_WasWantLargeArea = false;
+			m_LargeAreaCloseTime = Now;
+		}
+		if(m_LargeAreaCloseTime > 0)
+		{
+			const float Elapsed = (Now - m_LargeAreaCloseTime) / (float)time_freq();
+			if(Elapsed < CLOSE_TOTAL_SECONDS)
+			{
+				const float t = std::clamp((Elapsed - CLOSE_HOLD_SECONDS) / CLOSE_FADE_SECONDS, 0.0f, 1.0f);
+				m_LargeAreaCloseAlpha = 1.0f - t * t * (3.0f - 2.0f * t);
+			}
+			else
+			{
+				m_LargeAreaCloseTime = 0;
+				m_LargeAreaCloseAlpha = 0.0f;
+			}
+		}
+		else
+		{
+			m_LargeAreaCloseAlpha = 0.0f;
+		}
+	}
+	m_KeepLargeArea = WantLargeArea || m_LargeAreaCloseTime > 0;
+	if(!m_KeepLargeArea)
 		m_ModernScroll = 0;
 
 	OnPrepareLines(y);
 
 	bool IsScoreBoardOpen = GameClient()->m_Scoreboard.IsActive() && (Graphics()->ScreenAspect() > 1.7f); // only assume scoreboard when screen ratio is widescreen(something around 16:9)
 
-	int64_t Now = time();
-	float HeightLimit = IsScoreBoardOpen ? 180.0f : (m_PrevShowChat ? 50.0f : 200.0f);
+	float HeightLimit = IsScoreBoardOpen ? 180.0f : (m_PrevShowChat ? CHAT_HEIGHT_MIN : CHAT_HEIGHT_FULL);
+	float CollapsedHeightLimit = IsScoreBoardOpen ? 180.0f : CHAT_HEIGHT_FULL;
 	int OffsetType = IsScoreBoardOpen ? 1 : 0;
 
 	float RealMsgPaddingX = MessagePaddingX();
@@ -1475,20 +1521,8 @@ void CChat::OnRender()
 	m_ModernScroll = std::clamp(m_ModernScroll, 0, std::max(0, AvailableLines - 1));
 	const int FirstLine = g_Config.m_TcModernChat && m_PrevShowChat ? m_ModernScroll : 0;
 
-	// 现代聊天卡片合并为单次批次：原来每条消息各发两次完整绘制批次，消息多时
-	// 每帧几十次管线提交；先收集再统一绘制，文字仍按原顺序画在卡片之上。
 	m_ModernHoveredLine = -1;
-	struct SChatCard
-	{
-		float m_Y;
-		float m_Blend;
-		float m_Width;
-		float m_Height;
-		int m_LineIndex;
-	};
-	SChatCard aCards[MAX_LINES];
-	int CardCount = 0;
-	if(g_Config.m_TcModernChat)
+	if(g_Config.m_TcModernChat && m_ModernHover)
 	{
 		float ScanY = y;
 		for(int i = FirstLine; i < MAX_LINES; i++)
@@ -1502,30 +1536,10 @@ void CChat::OnRender()
 			ScanY -= Line.m_aYOffset[OffsetType];
 			if(ScanY < HeightLimit && !(g_Config.m_TcModernChat && m_PrevShowChat))
 				break;
-			float CardBlend = Now > Line.m_Time + 14 * time_freq() && !m_PrevShowChat ? 1.0f - (Now - Line.m_Time - 14 * time_freq()) / (2.0f * time_freq()) : 1.0f;
-			CardBlend *= std::clamp((ScanY - HeightLimit) / 12.0f, 0.0f, 1.0f);
-			aCards[CardCount] = {ScanY, CardBlend, std::max(Line.m_ModernWidth, 10.0f), Line.m_aYOffset[OffsetType], LineIndex};
-			if(m_ModernHover && ChatMouse.x <= x + aCards[CardCount].m_Width && ChatMouse.y >= aCards[CardCount].m_Y && ChatMouse.y < aCards[CardCount].m_Y + aCards[CardCount].m_Height)
+			const float HitWidth = std::max(Line.m_ModernWidth, 10.0f);
+			const float HitHeight = Line.m_aYOffset[OffsetType];
+			if(ChatMouse.x <= x + HitWidth && ChatMouse.y >= ScanY && ChatMouse.y < ScanY + HitHeight)
 				m_ModernHoveredLine = LineIndex;
-			++CardCount;
-		}
-		if(CardCount > 0)
-		{
-			Graphics()->TextureClear();
-			Graphics()->QuadsBegin();
-			for(int Card = 0; Card < CardCount; ++Card)
-			{
-				const SChatCard &Entry = aCards[Card];
-				const ColorRGBA BackgroundColor = TClientModernUi::Background(Entry.m_Blend * 0.65f);
-				Graphics()->DrawRectExt4(x, Entry.m_Y, Entry.m_Width, Entry.m_Height,
-					BackgroundColor, BackgroundColor, BackgroundColor, BackgroundColor,
-					MessageRounding(), IGraphics::CORNER_ALL);
-				const ColorRGBA BorderColor = m_aLines[Entry.m_LineIndex].m_ModernBorder.WithMultipliedAlpha(Entry.m_Blend);
-				Graphics()->DrawRectExt4(x, Entry.m_Y + 1.0f, 1.0f, std::max(0.0f, Entry.m_Height - 2.0f),
-					BorderColor, BorderColor, BorderColor, BorderColor,
-					0.5f, IGraphics::CORNER_ALL);
-			}
-			Graphics()->QuadsEnd();
 		}
 	}
 
@@ -1535,7 +1549,8 @@ void CChat::OnRender()
 		CLine &Line = m_aLines[LineIndex];
 		if(!Line.m_Initialized)
 			break;
-		if(Now > Line.m_Time + 16 * time_freq() && !m_PrevShowChat)
+		const float AgeSeconds = (Now - Line.m_Time) / (float)time_freq();
+		if(AgeSeconds > IDLE_TOTAL_SECONDS && !m_PrevShowChat)
 			break;
 
 		y -= Line.m_aYOffset[OffsetType];
@@ -1544,20 +1559,27 @@ void CChat::OnRender()
 		if(y < HeightLimit)
 			break;
 
-		float Blend = Now > Line.m_Time + 14 * time_freq() && !m_PrevShowChat ? 1.0f - (Now - Line.m_Time - 14 * time_freq()) / (2.0f * time_freq()) : 1.0f;
-		if(g_Config.m_TcModernChat)
-			Blend *= std::clamp((y - HeightLimit) / 12.0f, 0.0f, 1.0f); // 卡片已在上方单批绘制，这里只保留文字/tee 的淡出
-
-		// Draw backgrounds for messages in one batch
-		if(!g_Config.m_ClChatOld && !g_Config.m_TcModernChat)
+		float IdleBlend = 1.0f;
+		if(AgeSeconds >= IDLE_TOTAL_SECONDS)
+			IdleBlend = 0.0f;
+		else if(AgeSeconds > IDLE_FADE_START_SECONDS)
 		{
-			Graphics()->TextureClear();
-			if(Line.m_QuadContainerIndex != -1)
-			{
-				Graphics()->SetColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClChatBackgroundColor, true)).WithMultipliedAlpha(Blend));
-				Graphics()->RenderQuadContainerEx(Line.m_QuadContainerIndex, 0, -1, 0, ((y + RealMsgPaddingY / 2.0f) - Line.m_TextYOffset));
-			}
+			const float t = std::clamp((AgeSeconds - IDLE_FADE_START_SECONDS) / IDLE_FADE_DURATION_SECONDS, 0.0f, 1.0f);
+			IdleBlend = 1.0f - t * t * (3.0f - 2.0f * t);
 		}
+
+		float CollapsedBlend = (FirstLine == 0 && y >= CollapsedHeightLimit) ? IdleBlend : 0.0f;
+		if(g_Config.m_TcModernChat && CollapsedBlend > 0.0f)
+			CollapsedBlend *= std::clamp((y - CollapsedHeightLimit) / 12.0f, 0.0f, 1.0f);
+
+		float Blend = CollapsedBlend;
+		if(m_PrevShowChat)
+		{
+			const float ExpandedBlend = g_Config.m_TcModernChat ? std::clamp((y - HeightLimit) / 12.0f, 0.0f, 1.0f) : 1.0f;
+			Blend = std::max(CollapsedBlend, ExpandedBlend * m_LargeAreaCloseAlpha);
+		}
+		if(Blend <= 0.001f)
+			continue;
 
 		if(Line.m_TextContainerIndex.Valid())
 		{

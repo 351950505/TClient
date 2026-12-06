@@ -10,6 +10,7 @@
 #include <game/client/component.h>
 #include <game/client/ui.h>
 #include <game/client/ui_rect.h>
+#include <game/client/ui_scrollregion.h>
 
 class CScoreboard : public CComponent
 {
@@ -28,7 +29,8 @@ class CScoreboard : public CComponent
 	void RenderTitleBar(CUIRect TitleBar, int Team, const char *pTitle);
 	void RenderGoals(CUIRect Goals);
 	void RenderSpectators(CUIRect Spectators);
-	void RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart, int CountEnd, CScoreboardRenderState &State, int NumPlayersForSize = -1);
+	void RenderFriendsPanel(CUIRect Panel);
+	void RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart, int CountEnd, CScoreboardRenderState &State, int NumPlayersForSize = -1, CScrollRegion *pScrollRegion = nullptr, bool RenderHeadlineOnly = false, bool ExternalScroll = false);
 	void RenderRecordingNotification(float x);
 
 	static void ConKeyScoreboard(IConsole::IResult *pResult, void *pUserData);
@@ -55,6 +57,11 @@ class CScoreboard : public CComponent
 	CButtonContainer m_MediaPrevButton;
 	CButtonContainer m_MediaPlayButton;
 	CButtonContainer m_MediaNextButton;
+
+	CScrollRegion m_FriendsScrollRegion;
+	CScrollRegion m_MainScrollRegion;
+	CScrollRegion m_RedScrollRegion;
+	CScrollRegion m_BlueScrollRegion;
 
 	class CScoreboardPopupContext : public SPopupMenuId
 	{
@@ -92,10 +99,14 @@ class CScoreboard : public CComponent
 	public:
 		char m_PlayerButtonId;
 		char m_SpectatorSecondLineButtonId;
+		char m_FriendButtonId;
+		char m_FriendSpectateButtonId;
+		char m_FriendWhisperButtonId;
 
 		CCachedText m_Score;
 		CCachedText m_ScoreMillis;
 		CCachedText m_Name;
+		CCachedText m_FriendName;
 		CCachedText m_MuteMark;
 		CCachedText m_VoteMark;
 		CCachedText m_ReadyMark;

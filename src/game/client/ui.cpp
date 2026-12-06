@@ -17,6 +17,7 @@
 #include <engine/shared/config.h>
 
 #include <game/client/components/tclient/gradient.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/localization.h>
 
 #include <limits>
@@ -514,6 +515,7 @@ void CUi::UpdateClipping()
 	if(IsClipped())
 	{
 		const CUIRect *pRect = ClipArea();
+		TClientLiquidGlass::SetClipRect(pRect);
 		const float XScale = Graphics()->ScreenWidth() / Screen()->w;
 		const float YScale = Graphics()->ScreenHeight() / Screen()->h;
 
@@ -525,6 +527,7 @@ void CUi::UpdateClipping()
 	}
 	else
 	{
+		TClientLiquidGlass::SetClipRect(nullptr);
 		Graphics()->ClipDisable();
 	}
 }
@@ -817,6 +820,9 @@ vec2 CUi::CalcAlignedCursorPos(const CUIRect *pRect, vec2 TextSize, int Align, c
 
 CLabelResult CUi::DoLabel(const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps) const
 {
+	if(pText[0] == '\0' || IsRectClipped(*pRect, Size + 4.0f))
+		return CLabelResult{.m_Truncated = false};
+
 	const int Flags = GetFlagsForLabelProperties(LabelProps, nullptr);
 	const SCursorAndBoundingBox TextBounds = CalcFontSizeCursorHeightAndBoundingBox(TextRender(), pText, Flags, Size, pRect->w, LabelProps);
 	const vec2 CursorPos = CalcAlignedCursorPos(pRect, TextBounds.m_TextSize, Align, TextBounds.m_LineCount == 1 ? &TextBounds.m_BiggestCharacterHeight : nullptr);
@@ -827,45 +833,61 @@ CLabelResult CUi::DoLabel(const CUIRect *pRect, const char *pText, float Size, i
 	Cursor.m_Flags |= Flags;
 	Cursor.m_vColorSplits = LabelProps.m_vColorSplits;
 	Cursor.m_LineWidth = (float)LabelProps.m_MaxWidth;
-	TextRender()->TextEx(&Cursor, pText, -1);
-	return CLabelResult{.m_Truncated = Cursor.m_Truncated};
-}
-
-void CUi::DoLabel(CUIElement::SUIElementRect &RectEl, const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps, int StrLen, const CTextCursor *pReadCursor) const
-{
-	const int Flags = GetFlagsForLabelProperties(LabelProps, pReadCursor);
-	const SCursorAndBoundingBox TextBounds = CalcFontSizeCursorHeightAndBoundingBox(TextRender(), pText, Flags, Size, pRect->w, LabelProps);
-
-	CTextCursor Cursor;
-	if(pReadCursor)
-	{
-		Cursor = *pReadCursor;
+		if(TClientLiquidGlass::IsFrameActive() || TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		{
+			// TextEx 会强制套用默认黑描边；液态玻璃界面与浮层显式传入透明描边，裸地图文字保持原样。
+			const unsigned OldFlags = TextRender()->GetRenderFlags();
+			TextRender()->SetRenderFlags(OldFlags | ETextRenderFlags::TEXT_RENDER_FLAG_ONE_TIME_USE);
+			STextContainerIndex Container;
+			TextRender()->CreateTextContainer(Container, &Cursor, pText);
+			TextRender()->SetRenderFlags(OldFlags);
+			if(Container.Valid())
+			{
+				TextRender()->RenderTextContainer(Container, TextRender()->DefaultTextColor(), ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
+				TextRender()->DeleteTextContainer(Container);
+			}
+		}
+		else
+			TextRender()->TextEx(&Cursor, pText, -1);
+		return CLabelResult{.m_Truncated = Cursor.m_Truncated};
 	}
-	else
+
+	void CUi::DoLabel(CUIElement::SUIElementRect &RectEl, const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps, int StrLen, const CTextCursor *pReadCursor) const
 	{
-		Cursor.SetPosition(CalcAlignedCursorPos(pRect, TextBounds.m_TextSize, Align));
-		Cursor.m_FontSize = Size;
-		Cursor.m_Flags |= Flags;
+		const int Flags = GetFlagsForLabelProperties(LabelProps, pReadCursor);
+		const SCursorAndBoundingBox TextBounds = CalcFontSizeCursorHeightAndBoundingBox(TextRender(), pText, Flags, Size, pRect->w, LabelProps);
+
+		CTextCursor Cursor;
+		if(pReadCursor)
+		{
+			Cursor = *pReadCursor;
+		}
+		else
+		{
+			Cursor.SetPosition(CalcAlignedCursorPos(pRect, TextBounds.m_TextSize, Align));
+			Cursor.m_FontSize = Size;
+			Cursor.m_Flags |= Flags;
+		}
+		if(!LabelProps.m_vColorSplits.empty())
+			Cursor.m_vColorSplits = LabelProps.m_vColorSplits;
+		Cursor.m_LineWidth = LabelProps.m_MaxWidth;
+
+		RectEl.m_TextColor = TextRender()->GetTextColor();
+		RectEl.m_TextOutlineColor = (TClientLiquidGlass::IsFrameActive() || TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0)) ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->GetTextOutlineColor();
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+		TextRender()->CreateTextContainer(RectEl.m_UITextContainer, &Cursor, pText, StrLen);
+		TextRender()->TextColor(RectEl.m_TextColor);
+		TextRender()->TextOutlineColor(RectEl.m_TextOutlineColor);
+		RectEl.m_Cursor = Cursor;
 	}
-	if(!LabelProps.m_vColorSplits.empty())
-		Cursor.m_vColorSplits = LabelProps.m_vColorSplits;
-	Cursor.m_LineWidth = LabelProps.m_MaxWidth;
 
-	RectEl.m_TextColor = TextRender()->GetTextColor();
-	RectEl.m_TextOutlineColor = TextRender()->GetTextOutlineColor();
-	TextRender()->TextColor(TextRender()->DefaultTextColor());
-	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
-	TextRender()->CreateTextContainer(RectEl.m_UITextContainer, &Cursor, pText, StrLen);
-	TextRender()->TextColor(RectEl.m_TextColor);
-	TextRender()->TextOutlineColor(RectEl.m_TextOutlineColor);
-	RectEl.m_Cursor = Cursor;
-}
-
-void CUi::DoLabelStreamed(CUIElement::SUIElementRect &RectEl, const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps, int StrLen, const CTextCursor *pReadCursor) const
-{
-	const int ReadCursorGlyphCount = pReadCursor == nullptr ? -1 : pReadCursor->m_GlyphCount;
-	bool NeedsRecreate = false;
-	bool ColorChanged = RectEl.m_TextColor != TextRender()->GetTextColor() || RectEl.m_TextOutlineColor != TextRender()->GetTextOutlineColor();
+	void CUi::DoLabelStreamed(CUIElement::SUIElementRect &RectEl, const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps, int StrLen, const CTextCursor *pReadCursor) const
+	{
+		const int ReadCursorGlyphCount = pReadCursor == nullptr ? -1 : pReadCursor->m_GlyphCount;
+		bool NeedsRecreate = false;
+		const ColorRGBA OutlineColor = (TClientLiquidGlass::IsFrameActive() || TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0)) ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->GetTextOutlineColor();
+		bool ColorChanged = RectEl.m_TextColor != TextRender()->GetTextColor() || RectEl.m_TextOutlineColor != OutlineColor;
 	const bool HasExplicitColorSplits = !LabelProps.m_vColorSplits.empty() || (pReadCursor != nullptr && !pReadCursor->m_vColorSplits.empty());
 	// 空标签不参与逐桶重建，避免每帧空转。
 	int GradientPhaseBucket = -1;
@@ -1015,8 +1037,16 @@ bool CUi::DoEditBox(CLineInput *pLineInput, const CUIRect *pRect, float FontSize
 		pMouseSelection->m_Offset.x = ScrollOffset;
 	}
 
-	// Render
-	pRect->Draw(ms_LightButtonColorFunction.GetColor(Active, HotItem() == pLineInput), Corners, 3.0f);
+		// Render
+				if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+				{
+					const float Radius = Corners == IGraphics::CORNER_ALL ? std::min(TClientLiquidGlass::Px(10.0f), pRect->h * 0.5f) : TClientLiquidGlass::Px(8.0f);
+					const ColorRGBA Fill = Active ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.14f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.095f);
+					const ColorRGBA Border = Active ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.85f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.16f);
+					TClientLiquidGlass::DrawOutlinedPill(Graphics(), *pRect, Fill, Border, Corners, Radius, 1.0f);
+				}
+		else
+			pRect->Draw(ms_LightButtonColorFunction.GetColor(Active, HotItem() == pLineInput), Corners, 3.0f);
 	ClipEnable(pRect);
 	Textbox.x -= ScrollOffset;
 	const STextBoundingBox BoundingBox = pLineInput->Render(&Textbox, FontSize, TEXTALIGN_ML, Changed || CursorChanged, -1.0f, 0.0f, vColorSplits);
@@ -1040,45 +1070,177 @@ bool CUi::DoEditBox(CLineInput *pLineInput, const CUIRect *pRect, float FontSize
 	return Changed;
 }
 
-bool CUi::DoClearableEditBox(CLineInput *pLineInput, const CUIRect *pRect, float FontSize, int Corners, const std::vector<STextColorSplit> &vColorSplits)
-{
-	CUIRect EditBox, ClearButton;
-	pRect->VSplitRight(pRect->h, &EditBox, &ClearButton);
-
-	bool ReturnValue = DoEditBox(pLineInput, &EditBox, FontSize, Corners & ~IGraphics::CORNER_R, vColorSplits);
-
-	ClearButton.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.33f * ButtonColorMul(pLineInput->GetClearButtonId())), Corners & ~IGraphics::CORNER_L, 3.0f);
-	TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-	DoLabel(&ClearButton, "×", ClearButton.h * CUi::ms_FontmodHeight * 0.8f, TEXTALIGN_MC);
-	TextRender()->SetRenderFlags(0);
-	if(DoButtonLogic(pLineInput->GetClearButtonId(), 0, &ClearButton, BUTTONFLAG_LEFT))
+	bool CUi::DoClearableEditBox(CLineInput *pLineInput, const CUIRect *pRect, float FontSize, int Corners, const std::vector<STextColorSplit> &vColorSplits)
 	{
-		pLineInput->Clear();
-		SetActiveItem(pLineInput);
-		ReturnValue = true;
+		CUIRect EditBox, ClearButton;
+		pRect->VSplitRight(pRect->h, &EditBox, &ClearButton);
+
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+			if(LiquidGlass)
+			{
+				const bool Active = m_pLastActiveItem == pLineInput;
+				const float Radius = pRect->h * 0.5f;
+				const ColorRGBA Fill(1.0f, 1.0f, 1.0f, Active ? 0.14f : 0.095f);
+				const ColorRGBA Border = Active ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.18f);
+				TClientLiquidGlass::DrawOutlinedPill(Graphics(), *pRect, Fill, Border, Corners, Radius, 1.0f);
+
+			// 仅处理输入与文本绘制，跳过重复矩形底图
+			const bool Inside = MouseHovered(&EditBox);
+			const bool Changed = pLineInput->WasChanged();
+			const bool CursorChanged = pLineInput->WasCursorChanged();
+			CUIRect Textbox;
+			EditBox.VMargin(TClientLiquidGlass::Px(8.0f), &Textbox);
+			if(pLineInput->GetEmptyText() && str_comp(pLineInput->GetEmptyText(), Localize("Search")) == 0)
+			{
+				// 搜索框左侧留出放大镜图标位置，避免文字压住放大镜
+				Textbox.VSplitLeft(TClientLiquidGlass::Px(22.0f), nullptr, &Textbox);
+			}
+			bool JustGotActive = false;
+			if(CheckActiveItem(pLineInput))
+			{
+				if(MouseButton(0))
+				{
+					if(pLineInput->IsActive() && (Input()->HasComposition() || Input()->GetCandidateCount()))
+					{
+						Input()->StopTextInput();
+						Input()->StartTextInput();
+					}
+				}
+				else
+					SetActiveItem(nullptr);
+			}
+			else if(HotItem() == pLineInput)
+			{
+				if(MouseButton(0))
+				{
+					if(!Active)
+						JustGotActive = true;
+					SetActiveItem(pLineInput);
+				}
+			}
+			if(Inside && !MouseButton(0))
+				SetHotItem(pLineInput);
+			if(Enabled() && Active && !JustGotActive)
+				pLineInput->Activate(EInputPriority::UI);
+			else
+				pLineInput->Deactivate();
+
+			float ScrollOffset = pLineInput->GetScrollOffset();
+			float ScrollOffsetChange = pLineInput->GetScrollOffsetChange();
+			CLineInput::SMouseSelection *pMouseSelection = pLineInput->GetMouseSelection();
+			if(Inside && !pMouseSelection->m_Selecting && MouseButtonClicked(0))
+			{
+				pMouseSelection->m_Selecting = true;
+				pMouseSelection->m_PressMouse = MousePos();
+				pMouseSelection->m_Offset.x = ScrollOffset;
+			}
+			if(pMouseSelection->m_Selecting)
+			{
+				pMouseSelection->m_ReleaseMouse = MousePos();
+				if(!MouseButton(0))
+				{
+					pMouseSelection->m_Selecting = false;
+					if(Active)
+						Input()->EnsureScreenKeyboardShown();
+				}
+			}
+			if(ScrollOffset != pMouseSelection->m_Offset.x)
+			{
+				pMouseSelection->m_PressMouse.x -= ScrollOffset - pMouseSelection->m_Offset.x;
+				pMouseSelection->m_Offset.x = ScrollOffset;
+			}
+			ClipEnable(&EditBox);
+			Textbox.x -= ScrollOffset;
+			const STextBoundingBox BoundingBox = pLineInput->Render(&Textbox, FontSize, TEXTALIGN_ML, Changed || CursorChanged, -1.0f, 0.0f, vColorSplits);
+			ClipDisable();
+			if(Active && !JustGotActive && (Changed || CursorChanged || Input()->HasComposition()))
+			{
+				const float CaretPositionX = pLineInput->GetCaretPosition().x - Textbox.x - ScrollOffset - ScrollOffsetChange;
+				if(CaretPositionX > Textbox.w)
+					ScrollOffsetChange += CaretPositionX - Textbox.w;
+				else if(CaretPositionX < 0.0f)
+					ScrollOffsetChange += CaretPositionX;
+			}
+			DoSmoothScrollLogic(&ScrollOffset, &ScrollOffsetChange, Textbox.w, BoundingBox.m_W, true);
+			pLineInput->SetScrollOffset(ScrollOffset);
+			pLineInput->SetScrollOffsetChange(ScrollOffsetChange);
+
+			bool ReturnValue = Changed;
+			if(!pLineInput->IsEmpty())
+			{
+				if(HotItem() == pLineInput->GetClearButtonId())
+					ClearButton.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.14f), IGraphics::CORNER_ALL, ClearButton.h * 0.5f);
+				TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
+				TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+				DoLabel(&ClearButton, "×", ClearButton.h * CUi::ms_FontmodHeight * 0.75f, TEXTALIGN_MC);
+				TextRender()->SetRenderFlags(0);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(DoButtonLogic(pLineInput->GetClearButtonId(), 0, &ClearButton, BUTTONFLAG_LEFT))
+				{
+					pLineInput->Clear();
+					SetActiveItem(pLineInput);
+					ReturnValue = true;
+				}
+			}
+			return ReturnValue;
+		}
+
+		bool ReturnValue = DoEditBox(pLineInput, &EditBox, FontSize, Corners & ~IGraphics::CORNER_R, vColorSplits);
+
+		ClearButton.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.33f * ButtonColorMul(pLineInput->GetClearButtonId())), Corners & ~IGraphics::CORNER_L, 3.0f);
+		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+		DoLabel(&ClearButton, "×", ClearButton.h * CUi::ms_FontmodHeight * 0.8f, TEXTALIGN_MC);
+		TextRender()->SetRenderFlags(0);
+		if(DoButtonLogic(pLineInput->GetClearButtonId(), 0, &ClearButton, BUTTONFLAG_LEFT))
+		{
+			pLineInput->Clear();
+			SetActiveItem(pLineInput);
+			ReturnValue = true;
+		}
+
+		return ReturnValue;
 	}
 
-	return ReturnValue;
-}
-
-bool CUi::DoEditBox_Search(CLineInput *pLineInput, const CUIRect *pRect, float FontSize, bool HotkeyEnabled)
-{
-	CUIRect QuickSearch = *pRect;
-	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-	TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-	DoLabel(&QuickSearch, FontIcon::MAGNIFYING_GLASS, FontSize, TEXTALIGN_ML);
-	const float SearchWidth = TextRender()->TextWidth(FontSize, FontIcon::MAGNIFYING_GLASS);
-	TextRender()->SetRenderFlags(0);
-	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	QuickSearch.VSplitLeft(SearchWidth + 5.0f, nullptr, &QuickSearch);
-	if(HotkeyEnabled && Input()->ModifierIsPressed() && Input()->KeyPress(KEY_F))
+	bool CUi::DoEditBox_Search(CLineInput *pLineInput, const CUIRect *pRect, float FontSize, bool HotkeyEnabled)
 	{
-		SetActiveItem(pLineInput);
-		pLineInput->SelectAll();
+		if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		{
+			CUIRect QuickSearch = *pRect;
+			if(HotkeyEnabled && Input()->ModifierIsPressed() && Input()->KeyPress(KEY_F))
+			{
+				SetActiveItem(pLineInput);
+				pLineInput->SelectAll();
+			}
+			pLineInput->SetEmptyText(Localize("Search"));
+			const bool Changed = DoClearableEditBox(pLineInput, &QuickSearch, FontSize);
+			// 把放大镜叠画在胶囊左内侧，让外框是一整根 search-field 胶囊
+			CUIRect IconRect = QuickSearch;
+			IconRect.VSplitLeft(TClientLiquidGlass::Px(26.0f), &IconRect, nullptr);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+			DoLabel(&IconRect, FontIcon::MAGNIFYING_GLASS, FontSize * 0.9f, TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			return Changed;
+		}
+		CUIRect QuickSearch = *pRect;
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+		DoLabel(&QuickSearch, FontIcon::MAGNIFYING_GLASS, FontSize, TEXTALIGN_ML);
+		const float SearchWidth = TextRender()->TextWidth(FontSize, FontIcon::MAGNIFYING_GLASS);
+		TextRender()->SetRenderFlags(0);
+		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		QuickSearch.VSplitLeft(SearchWidth + 5.0f, nullptr, &QuickSearch);
+		if(HotkeyEnabled && Input()->ModifierIsPressed() && Input()->KeyPress(KEY_F))
+		{
+			SetActiveItem(pLineInput);
+			pLineInput->SelectAll();
+		}
+		pLineInput->SetEmptyText(Localize("Search"));
+		return DoClearableEditBox(pLineInput, &QuickSearch, FontSize);
 	}
-	pLineInput->SetEmptyText(Localize("Search"));
-	return DoClearableEditBox(pLineInput, &QuickSearch, FontSize);
-}
 
 int CUi::DoButton_Menu(CUIElement &UIElement, const CButtonContainer *pId, const std::function<const char *()> &GetTextLambda, const CUIRect *pRect, const SMenuButtonProperties &Props)
 {
@@ -1144,29 +1306,40 @@ int CUi::DoButton_Menu(CUIElement &UIElement, const CButtonContainer *pId, const
 				NewRect.m_Height = pRect->h;
 				NewRect.m_Rounding = Props.m_Rounding;
 				NewRect.m_Corners = Props.m_Corners;
-				if(i == 0)
-				{
-					if(pText == nullptr)
-						pText = GetTextLambda();
-					NewRect.m_Text = pText;
-					if(Props.m_UseIconFont)
-						TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-					DoLabel(NewRect, &Text, pText, Text.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
-					if(Props.m_UseIconFont)
-						TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-				}
+					if(i == 0)
+					{
+						if(pText == nullptr)
+							pText = GetTextLambda();
+						NewRect.m_Text = pText;
+						if(Props.m_UseIconFont)
+							TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+						const bool DropDownGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+						const float LabelSz = DropDownGlass ? std::min(Text.h * CUi::ms_FontmodHeight, TClientLiquidGlass::Px(12.5f)) : Text.h * CUi::ms_FontmodHeight;
+						DoLabel(NewRect, &Text, pText, LabelSz, TEXTALIGN_MC);
+						if(Props.m_UseIconFont)
+							TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+					}
 			}
 			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 		}
 	}
 	// render
-	size_t Index = 2;
-	if(CheckActiveItem(pId))
-		Index = 0;
-	else if(HotItem() == pId)
-		Index = 1;
-	Graphics()->TextureClear();
-	Graphics()->RenderQuadContainer(UIElement.Rect(Index)->m_UIRectQuadContainer, -1);
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		if(LiquidGlass)
+		{
+			const bool Hot = CheckActiveItem(pId) || HotItem() == pId;
+			TClientLiquidGlass::DrawPillButton(Graphics(), *pRect, Hot, Props.m_Checked != 0, g_Config.m_TcUiLiquidGlass, Props.m_Corners, Props.m_Rounding);
+		}
+	else
+	{
+		size_t Index = 2;
+		if(CheckActiveItem(pId))
+			Index = 0;
+		else if(HotItem() == pId)
+			Index = 1;
+		Graphics()->TextureClear();
+		Graphics()->RenderQuadContainer(UIElement.Rect(Index)->m_UIRectQuadContainer, -1);
+	}
 	if(Props.m_ShowDropDownIcon)
 	{
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
@@ -1176,7 +1349,7 @@ int CUi::DoButton_Menu(CUIElement &UIElement, const CButtonContainer *pId, const
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	}
 	ColorRGBA ColorText(TextRender()->DefaultTextColor());
-	ColorRGBA ColorTextOutline(TextRender()->DefaultTextOutlineColor());
+	ColorRGBA ColorTextOutline(LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor());
 	if(UIElement.Rect(0)->m_UITextContainer.Valid())
 		TextRender()->RenderTextContainer(UIElement.Rect(0)->m_UITextContainer, ColorText, ColorTextOutline);
 	return DoButtonLogic(pId, Props.m_Checked, pRect, Props.m_Flags);
@@ -1184,11 +1357,12 @@ int CUi::DoButton_Menu(CUIElement &UIElement, const CButtonContainer *pId, const
 
 void CUi::DrawButton_FontIcon(const char *pText, const CUIRect *pRect, ColorRGBA Color, int Corners, bool Enabled) const
 {
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	pRect->Draw(Color, Corners, 5.0f);
 
 	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 	TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING);
-	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+	TextRender()->TextOutlineColor(LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor());
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 	CUIRect Label;
@@ -1200,7 +1374,7 @@ void CUi::DrawButton_FontIcon(const char *pText, const CUIRect *pRect, ColorRGBA
 		TextRender()->TextColor(ColorRGBA(1.0f, 0.0f, 0.0f, 1.0f));
 		TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
 		DoLabel(&Label, FontIcon::SLASH, Label.h * ms_FontmodHeight, TEXTALIGN_MC);
-		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+		TextRender()->TextOutlineColor(LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor());
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
@@ -1210,13 +1384,33 @@ void CUi::DrawButton_FontIcon(const char *pText, const CUIRect *pRect, ColorRGBA
 
 int CUi::DoButton_FontIcon(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, const unsigned Flags, int Corners, bool Enabled, const std::optional<ColorRGBA> ButtonColor)
 {
-	DrawButton_FontIcon(pText, pRect, ButtonColor.value_or(ColorRGBA(1.0f, 1.0f, 1.0f, (Checked ? 0.1f : 0.5f) * ButtonColorMul(pButtonContainer))), Corners, Enabled);
+	ColorRGBA Color = ButtonColor.value_or(ColorRGBA(1.0f, 1.0f, 1.0f, (Checked ? 0.1f : 0.5f) * ButtonColorMul(pButtonContainer)));
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0) && !ButtonColor.has_value())
+	{
+		// 玻璃模式下图标按钮默认透明：旧默认值是白 0.5 底，
+		// 在深色玻璃上就是一个刺眼的白方块（截图右上角的心形）。
+		if(Checked)
+			Color = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.22f);
+		else if(HotItem() == pButtonContainer || CheckActiveItem(pButtonContainer))
+			Color = ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f * ButtonColorMul(pButtonContainer));
+		else
+			Color = ColorRGBA(1.0f, 1.0f, 1.0f, 0.0f);
+	}
+	DrawButton_FontIcon(pText, pRect, Color, Corners, Enabled);
 	return DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
 }
 
 int CUi::DoButton_PopupMenu(CButtonContainer *pButtonContainer, const char *pText, const CUIRect *pRect, float Size, int Align, float Padding, bool TransparentInactive, bool Enabled, const std::optional<ColorRGBA> ButtonColor)
 {
-	if(!TransparentInactive || CheckActiveItem(pButtonContainer) || HotItem() == pButtonContainer)
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		const bool Hot = Enabled && (CheckActiveItem(pButtonContainer) || HotItem() == pButtonContainer);
+		if(!TransparentInactive)
+			pRect->Draw(TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.22f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(7.0f));
+		else if(Hot)
+			pRect->Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(7.0f));
+	}
+	else if(!TransparentInactive || CheckActiveItem(pButtonContainer) || HotItem() == pButtonContainer)
 		pRect->Draw(ButtonColor.value_or(Enabled ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f * ButtonColorMul(pButtonContainer)) : ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f)), IGraphics::CORNER_ALL, 3.0f);
 
 	CUIRect Label;
@@ -1422,8 +1616,22 @@ float CUi::DoScrollbarV(const void *pId, const CUIRect *pRect, float Current)
 	}
 
 	// render
-	Rail.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, Rail.w / 2.0f);
-	Handle.Draw(ms_ScrollBarColorFunction.GetColor(CheckActiveItem(pId), HotItem() == pId), IGraphics::CORNER_ALL, Handle.w / 2.0f);
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		const bool BarActive = CheckActiveItem(pId) || HotItem() == pId;
+		const float ThumbW = std::min(Handle.w, BarActive ? TClientLiquidGlass::Px(6.0f) : TClientLiquidGlass::Px(4.5f));
+		CUIRect ThinHandle = Handle;
+		ThinHandle.x = Rail.x + (Rail.w - ThumbW) * 0.5f;
+		ThinHandle.w = ThumbW;
+			if(BarActive)
+				Rail.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, Rail.w / 2.0f);
+			ThinHandle.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, CheckActiveItem(pId) ? 0.65f : (HotItem() == pId ? 0.48f : 0.28f)), IGraphics::CORNER_ALL, ThumbW / 2.0f);
+	}
+	else
+	{
+		Rail.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, Rail.w / 2.0f);
+		Handle.Draw(ms_ScrollBarColorFunction.GetColor(CheckActiveItem(pId), HotItem() == pId), IGraphics::CORNER_ALL, Handle.w / 2.0f);
+	}
 
 	return ReturnValue;
 }
@@ -1431,6 +1639,7 @@ float CUi::DoScrollbarV(const void *pId, const CUIRect *pRect, float Current)
 float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, const ColorRGBA *pColorInner, float Step)
 {
 	Current = std::clamp(Current, 0.0f, 1.0f);
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 
 	// layout
 	CUIRect Rail;
@@ -1441,16 +1650,30 @@ float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, co
 
 	CUIRect Handle;
 	Rail.VSplitLeft(pColorInner ? 8.0f : std::clamp(33.0f, Rail.h, Rail.w / 3.0f), &Handle, nullptr);
-	Handle.x += (Rail.w - Handle.w) * Current;
+		if(LiquidGlass && !pColorInner)
+		{
+			Handle.w = std::min(TClientLiquidGlass::Px(18.0f), Rail.w);
+			Handle.h = std::min(TClientLiquidGlass::Px(18.0f), pRect->h);
+			Handle.y = pRect->y + (pRect->h - Handle.h) / 2.0f;
+		}
+		Handle.x += (Rail.w - Handle.w) * Current;
 
-	CUIRect HandleArea = Handle;
-	if(!pColorInner)
-	{
-		HandleArea.h = pRect->h * 0.9f;
-		HandleArea.y = pRect->y + pRect->h * 0.05f;
-		HandleArea.w += 6.0f;
-		HandleArea.x -= 3.0f;
-	}
+		CUIRect HandleArea = Handle;
+		if(!pColorInner)
+		{
+			if(LiquidGlass)
+			{
+				HandleArea.w += TClientLiquidGlass::Px(6.0f);
+				HandleArea.x -= TClientLiquidGlass::Px(3.0f);
+			}
+			else
+			{
+				HandleArea.h = pRect->h * 0.9f;
+				HandleArea.y = pRect->y + pRect->h * 0.05f;
+				HandleArea.w += 6.0f;
+				HandleArea.x -= 3.0f;
+			}
+		}
 
 	// logic
 	const bool InsideRail = MouseHovered(&Rail);
@@ -1520,6 +1743,9 @@ float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, co
 	}
 
 	// render
+	if(IsRectClipped(*pRect, 8.0f))
+		return ReturnValue;
+
 	const ColorRGBA HandleColor = ms_ScrollBarColorFunction.GetColor(CheckActiveItem(pId), HotItem() == pId);
 	if(pColorInner)
 	{
@@ -1530,11 +1756,45 @@ float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, co
 		Slider.Margin(2.0f, &Slider);
 		Slider.Draw(pColorInner->Multiply(HandleColor), IGraphics::CORNER_ALL, 3.0f);
 	}
-	else
-	{
-		Rail.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, Rail.h / 2.0f);
-		Handle.Draw(HandleColor, IGraphics::CORNER_ALL, Rail.h / 2.0f);
-	}
+		else
+		{
+				if(LiquidGlass)
+				{
+					const bool SliderHot = HotItem() == pId || CheckActiveItem(pId);
+					const bool SliderDragging = CheckActiveItem(pId);
+					static std::unordered_map<const void *, TClientLiquidGlass::SScalarSpring> s_TrackHeightSprings;
+					static std::unordered_map<const void *, TClientLiquidGlass::SScalarSpring> s_ThumbWidthSprings;
+					const float TargetTrackH = SliderHot ? TClientLiquidGlass::Px(8.5f) : TClientLiquidGlass::Px(5.5f);
+					const float AnimTrackH = s_TrackHeightSprings[pId].Sample(TargetTrackH, 220.0f, TClientLiquidGlass::ECurve::SPRING);
+					CUIRect Track = Rail;
+					Track.h = std::min(AnimTrackH, pRect->h);
+						Track.y = pRect->y + (pRect->h - Track.h) / 2.0f;
+						Track.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.20f), IGraphics::CORNER_ALL, Track.h / 2.0f);
+						CUIRect Filled = Track;
+						Filled.w = std::max(Track.h, Track.w * ReturnValue);
+						if(ReturnValue > 0.001f)
+							Filled.Draw(TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.92f), IGraphics::CORNER_ALL, Track.h / 2.0f);
+
+						const float BaseThumbW = std::min(TClientLiquidGlass::Px(15.0f), Rail.w);
+						const float DragThumbW = std::min(TClientLiquidGlass::Px(21.0f), Rail.w);
+						const float AnimThumbW = s_ThumbWidthSprings[pId].Sample(SliderDragging ? DragThumbW : BaseThumbW, 220.0f, TClientLiquidGlass::ECurve::SPRING);
+						const float AnimThumbH = SliderDragging ? std::min(TClientLiquidGlass::Px(16.5f), pRect->h) : std::min(TClientLiquidGlass::Px(15.0f), pRect->h);
+						CUIRect Thumb;
+						Thumb.w = AnimThumbW;
+						Thumb.h = AnimThumbH;
+						Thumb.y = pRect->y + (pRect->h - Thumb.h) / 2.0f;
+						Thumb.x = Rail.x + (Rail.w - Thumb.w) * ReturnValue;
+						if(SliderDragging)
+							TClientLiquidGlass::DrawOutlinedPill(Graphics(), Thumb, ColorRGBA(1.0f, 1.0f, 1.0f, 0.68f), ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f), IGraphics::CORNER_ALL, Thumb.h / 2.0f, TClientLiquidGlass::Px(1.5f));
+						else
+							TClientLiquidGlass::DrawOutlinedPill(Graphics(), Thumb, ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f), ColorRGBA(0.0f, 0.0f, 0.0f, 0.16f), IGraphics::CORNER_ALL, Thumb.h / 2.0f, 0.8f);
+				}
+			else
+			{
+				Rail.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, Rail.h / 2.0f);
+				Handle.Draw(HandleColor, IGraphics::CORNER_ALL, Rail.h / 2.0f);
+			}
+		}
 
 	return ReturnValue;
 }
@@ -1603,14 +1863,30 @@ bool CUi::DoScrollbarOption(const void *pId, int *pOption, const CUIRect *pRect,
 		Value = std::clamp(Value, Min, Max);
 	}
 
-	CUIRect Label, ScrollBar;
-	if(MultiLine)
-		pRect->HSplitMid(&Label, &ScrollBar);
-	else
-		pRect->VSplitMid(&Label, &ScrollBar, std::min(10.0f, pRect->w * 0.05f));
+		CUIRect Label, ScrollBar;
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		if(LiquidGlass && pRect->w > TClientLiquidGlass::Px(130.0f))
+		{
+			if(HotItem() == pId || CheckActiveItem(pId))
+			{
+				CUIRect RowBg = *pRect;
+				RowBg.VMargin(-TClientLiquidGlass::Px(6.0f), &RowBg);
+				if(RowBg.h < TClientLiquidGlass::Px(24.0f))
+					RowBg.HMargin(-(TClientLiquidGlass::Px(24.0f) - RowBg.h) * 0.5f, &RowBg);
+				RowBg.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.075f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f));
+			}
+			if(MultiLine)
+				pRect->HSplitMid(&Label, &ScrollBar);
+			else
+				pRect->VSplitMid(&Label, &ScrollBar, std::min(TClientLiquidGlass::Px(10.0f), pRect->w * 0.05f));
+		}
+		else if(MultiLine)
+			pRect->HSplitMid(&Label, &ScrollBar);
+		else
+			pRect->VSplitMid(&Label, &ScrollBar, std::min(10.0f, pRect->w * 0.05f));
 
-	const float FontSize = Label.h * CUi::ms_FontmodHeight * 0.8f;
-	DoLabel(&Label, aBuf, FontSize, TEXTALIGN_ML);
+		const float FontSize = LiquidGlass ? std::min(TClientLiquidGlass::Px(12.5f), std::max(TClientLiquidGlass::Px(10.5f), Label.h * 0.60f)) : Label.h * CUi::ms_FontmodHeight * 0.8f;
+		DoLabel(&Label, aBuf, FontSize, TEXTALIGN_ML);
 
 	// Ctrl 细调的最小步长：按滑条量程换算成 0~1 的相对步长。
 	// 整数滑条（量程 >= 100）步长 1；小量程整数（如 1~40）也是 1；
@@ -1724,6 +2000,11 @@ void CCachedText::Render(ITextRender *pTextRender, vec2 Pos, ColorRGBA Color) co
 {
 	if(!m_TextContainerIndex.Valid())
 		return;
+	if(TClientLiquidGlass::IsFrameActive())
+	{
+		pTextRender->RenderTextContainer(m_TextContainerIndex, Color, ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f), Pos.x, Pos.y);
+		return;
+	}
 	// The quads are built with the default color, so the outline has to be faded here
 	// instead of inheriting the alpha from the baked vertex color.
 	pTextRender->RenderTextContainer(m_TextContainerIndex, Color, pTextRender->DefaultTextOutlineColor().WithMultipliedAlpha(Color.a), Pos.x, Pos.y);

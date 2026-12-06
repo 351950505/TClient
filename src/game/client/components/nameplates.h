@@ -18,6 +18,7 @@ private:
 public:
 	void RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *pPlayerInfo, float Alpha);
 	void RenderNamePlatePreview(vec2 Position, int Dummy);
+	float GetNamePlateHeight(int ClientId) const;
 	void ResetNamePlates();
 	int Sizeof() const override { return sizeof(*this); }
 	void OnWindowResize() override;

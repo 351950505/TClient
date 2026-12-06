@@ -20,6 +20,7 @@
 #include <game/client/components/motd.h>
 #include <game/client/components/statboard.h>
 #include <game/client/components/tclient/gradient.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/localization.h>
@@ -115,6 +116,10 @@ void CScoreboard::OnReset()
 	m_Active = false;
 	m_MouseUnlocked = false;
 	m_LastMousePos = std::nullopt;
+	m_FriendsScrollRegion.Reset();
+	m_MainScrollRegion.Reset();
+	m_RedScrollRegion.Reset();
+	m_BlueScrollRegion.Reset();
 }
 
 void CScoreboard::ResetTexts()
@@ -124,6 +129,7 @@ void CScoreboard::ResetTexts()
 		Player.m_Score.Reset(TextRender());
 		Player.m_ScoreMillis.Reset(TextRender());
 		Player.m_Name.Reset(TextRender());
+		Player.m_FriendName.Reset(TextRender());
 		Player.m_MuteMark.Reset(TextRender());
 		Player.m_VoteMark.Reset(TextRender());
 		Player.m_ReadyMark.Reset(TextRender());
@@ -225,7 +231,8 @@ void CScoreboard::RenderTitle(CUIRect TitleLabel, int Team, const char *pTitle, 
 		}
 		if(Ui()->HotItem() == &m_MapTitleButtonId)
 		{
-			TitleLabel.Draw(ColorRGBA(0.7f, 0.7f, 0.7f, 0.3f), IGraphics::CORNER_ALL, 5.0f);
+			const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+			TitleLabel.Draw(IngameGlass ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.14f) : ColorRGBA(0.7f, 0.7f, 0.7f, 0.3f), IGraphics::CORNER_ALL, IngameGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f);
 		}
 	}
 
@@ -314,8 +321,16 @@ void CScoreboard::RenderTitleBar(CUIRect TitleBar, int Team, const char *pTitle)
 
 void CScoreboard::RenderGoals(CUIRect Goals)
 {
-	Goals.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 7.5f);
-	Goals.VMargin(5.0f, &Goals);
+	if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), Goals, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Goals.h * 0.5f);
+		Goals.VMargin(10.0f, &Goals);
+	}
+	else
+	{
+		Goals.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 7.5f);
+		Goals.VMargin(5.0f, &Goals);
+	}
 
 	const float FontSize = 10.0f;
 	const CNetObj_GameInfo *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
@@ -342,8 +357,18 @@ void CScoreboard::RenderGoals(CUIRect Goals)
 
 void CScoreboard::RenderSpectators(CUIRect Spectators)
 {
-	Spectators.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 7.5f);
-	constexpr float SpectatorCut = 5.0f;
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const ColorRGBA PrevOutlineColor = TextRender()->GetTextOutlineColor();
+	const ColorRGBA SpecBaseTextColor = IngameGlass ? ColorRGBA(0.95f, 0.96f, 0.99f, 0.92f) : TextRender()->DefaultTextColor();
+	if(IngameGlass)
+	{
+		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+		TextRender()->TextColor(SpecBaseTextColor);
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), Spectators, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(18.0f));
+	}
+	else
+		Spectators.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 7.5f);
+	const float SpectatorCut = IngameGlass ? 8.0f : 5.0f;
 	Spectators.Margin(SpectatorCut, &Spectators);
 
 	CTextCursor Cursor;
@@ -356,6 +381,8 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 	for(const CNetObj_PlayerInfo *pInfo : GameClient()->m_Snap.m_apInfoByName)
 	{
 		if(!pInfo || pInfo->m_Team != TEAM_SPECTATORS)
+			continue;
+		if(IngameGlass && pInfo->m_ClientId >= 0 && pInfo->m_ClientId < MAX_CLIENTS && GameClient()->m_aClients[pInfo->m_ClientId].m_Friend)
 			continue;
 		++RemainingSpectators;
 	}
@@ -371,6 +398,8 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 	for(const CNetObj_PlayerInfo *pInfo : GameClient()->m_Snap.m_apInfoByName)
 	{
 		if(!pInfo || pInfo->m_Team != TEAM_SPECTATORS)
+			continue;
+		if(IngameGlass && pInfo->m_ClientId >= 0 && pInfo->m_ClientId < MAX_CLIENTS && GameClient()->m_aClients[pInfo->m_ClientId].m_Friend)
 			continue;
 
 		if(CommaNeeded)
@@ -413,13 +442,13 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 				}
 				else
 				{
-					TextRender()->TextColor(ColorRGBA(0.7f, 0.7f, 0.7f));
+					TextRender()->TextColor(IngameGlass ? ColorRGBA(0.84f, 0.87f, 0.93f, 0.72f) : ColorRGBA(0.7f, 0.7f, 0.7f));
 				}
 
 				TextRender()->TextEx(&Cursor, pClanName);
 				TextRender()->TextEx(&Cursor, " ");
 
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				TextRender()->TextColor(SpecBaseTextColor);
 			}
 		}
 
@@ -431,7 +460,7 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 		char aNameBuf[MAX_NAME_LENGTH];
 		GameClient()->StreamerName(pInfo->m_ClientId, aNameBuf, sizeof(aNameBuf));
 		TextRender()->TextEx(&Cursor, aNameBuf);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextColor(SpecBaseTextColor);
 
 		CommaNeeded = true;
 		--RemainingSpectators;
@@ -491,12 +520,19 @@ void CScoreboard::RenderSpectators(CUIRect Spectators)
 			}
 		}
 	}
+	if(IngameGlass)
+	{
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextOutlineColor(PrevOutlineColor);
+	}
 }
 
-void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart, int CountEnd, CScoreboardRenderState &State, int NumPlayersForSize)
+void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart, int CountEnd, CScoreboardRenderState &State, int NumPlayersForSize, CScrollRegion *pScrollRegion, bool RenderHeadlineOnly, bool ExternalScroll)
 {
 	dbg_assert(Team == TEAM_RED || Team == TEAM_BLUE, "Team invalid");
 
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const bool UseScroll = IngameGlass && pScrollRegion != nullptr;
 	const CNetObj_GameInfo *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
 	const CNetObj_GameData *pGameDataObj = GameClient()->m_Snap.m_pGameDataObj;
 	const bool TimeScore = GameClient()->m_GameInfo.m_TimeScore;
@@ -519,8 +555,8 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 	{
 		LineHeight = 30.0f;
 		TeeSizeMod = 0.5f;
-		Spacing = 8.0f;
-		RoundRadius = 5.0f;
+		Spacing = IngameGlass ? 6.0f : 8.0f;
+		RoundRadius = IngameGlass ? 6.0f : 5.0f;
 		FontSize = 12.0f;
 	}
 	else if(NumPlayers <= 12)
@@ -528,16 +564,25 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 		LineHeight = 25.0f;
 		TeeSizeMod = 0.45f;
 		Spacing = 2.5f;
-		RoundRadius = 5.0f;
+		RoundRadius = IngameGlass ? 6.0f : 5.0f;
 		FontSize = 12.0f;
 	}
 	else if(NumPlayers <= 16)
 	{
 		LineHeight = 20.0f;
 		TeeSizeMod = 0.4f;
-		Spacing = 0.0f;
-		RoundRadius = 2.5f;
-		FontSize = 12.0f;
+		Spacing = IngameGlass ? 1.0f : 0.0f;
+		RoundRadius = IngameGlass ? 5.0f : 2.5f;
+		FontSize = IngameGlass ? 11.5f : 12.0f;
+	}
+	else if(UseScroll)
+	{
+		// 人多场景（如 40 人满房）保持可读行高并走独立滚动，不再压缩成极小字号。
+		LineHeight = 19.5f;
+		TeeSizeMod = 0.36f;
+		Spacing = 1.5f;
+		RoundRadius = 5.0f;
+		FontSize = 10.5f;
 	}
 	else if(NumPlayers <= 24)
 	{
@@ -572,18 +617,32 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 		FontSize = 5.0f;
 	}
 
+	const float HeadlineFontsize = 11.0f;
+	CUIRect Headline = Scoreboard;
+	if(!ExternalScroll)
+	{
+		Scoreboard.HSplitTop(HeadlineFontsize * 2.0f, &Headline, &Scoreboard);
+	}
+
+	CUIRect LayoutRect = ExternalScroll ? Scoreboard : Headline;
+	if(UseScroll && !ExternalScroll && !RenderHeadlineOnly && pScrollRegion->ScrollbarShown())
+	{
+		LayoutRect.VSplitRight(10.0f, &LayoutRect, nullptr);
+	}
+
 	// Reserve the enlarged badge before the full score/time column; dense rows cap its size.
 	const float BadgeSize = std::min(FontSize * 1.75f, LineHeight);
 	const float ScoreMargin = g_Config.m_MeClientBadge ? std::max(MARGIN, BadgeSize + 4.0f) : MARGIN;
-	const float ScoreOffset = Scoreboard.x + ScoreMargin;
+	const float ScoreOffset = LayoutRect.x + ScoreMargin;
 	const float ScoreLength = TextRender()->TextWidth(FontSize, UseTime ? "00:00:00" : "99999");
 	const float TeeOffset = ScoreOffset + ScoreLength + MARGIN;
 	const float TeeLength = 60.0f * TeeSizeMod;
 	const float NameOffset = TeeOffset + TeeLength;
-	const float CountryLength = (LineHeight - Spacing - TeeSizeMod * 5.0f) * 2.0f;
+	// Liquid Glass 计分板不显示地区国旗列，把横向空间留给名字与战队。
+	const float CountryLength = IngameGlass ? 0.0f : (LineHeight - Spacing - TeeSizeMod * 5.0f) * 2.0f;
 	const float PingLength = 27.5f;
-	const float PingOffset = Scoreboard.x + Scoreboard.w - PingLength - MARGIN;
-	const float CountryOffset = PingOffset - CountryLength;
+	const float PingOffset = LayoutRect.x + LayoutRect.w - PingLength - MARGIN;
+	const float CountryOffset = IngameGlass ? (PingOffset - 4.0f) : (PingOffset - CountryLength);
 
 	float NameLength = (LowScoreboardWidth ? 90.0f : 150.0f) - TeeLength;
 	const float MinMiddleGap = 5.0f; // 2.5 before and after clan
@@ -598,19 +657,36 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 	const float ClanLength = std::max(0.0f, CountryOffset - ClanOffset - 2.5f);
 
 	// render headlines
-	const float HeadlineFontsize = 11.0f;
-	CUIRect Headline;
-	Scoreboard.HSplitTop(HeadlineFontsize * 2.0f, &Headline, &Scoreboard);
-	const float HeadlineY = Headline.y + Headline.h / 2.0f - HeadlineFontsize / 2.0f;
-	const ColorRGBA HeadlineColor = TextRender()->DefaultTextColor();
-	m_HeadlineScore.Update(TextRender(), UseTime ? Localize("Time") : Localize("Score"), HeadlineFontsize);
-	m_HeadlineName.Update(TextRender(), Localize("Name"), HeadlineFontsize);
-	m_HeadlineClan.Update(TextRender(), Localize("Clan"), HeadlineFontsize);
-	m_HeadlinePing.Update(TextRender(), Localize("Ping"), HeadlineFontsize);
-	m_HeadlineScore.Render(TextRender(), vec2(ScoreOffset + ScoreLength - m_HeadlineScore.Width(), HeadlineY), HeadlineColor);
-	m_HeadlineName.Render(TextRender(), vec2(NameOffset, HeadlineY), HeadlineColor);
-	m_HeadlineClan.Render(TextRender(), vec2(ClanOffset + (ClanLength - m_HeadlineClan.Width()) / 2.0f, HeadlineY), HeadlineColor);
-	m_HeadlinePing.Render(TextRender(), vec2(PingOffset + PingLength - m_HeadlinePing.Width(), HeadlineY), HeadlineColor);
+	if(!ExternalScroll)
+	{
+		const float HeadlineY = Headline.y + Headline.h / 2.0f - HeadlineFontsize / 2.0f;
+		const ColorRGBA HeadlineColor = IngameGlass ? ColorRGBA(0.84f, 0.86f, 0.90f, 0.78f) : TextRender()->DefaultTextColor();
+		m_HeadlineScore.Update(TextRender(), UseTime ? Localize("Time") : Localize("Score"), HeadlineFontsize);
+		m_HeadlineName.Update(TextRender(), Localize("Name"), HeadlineFontsize);
+		m_HeadlineClan.Update(TextRender(), Localize("Clan"), HeadlineFontsize);
+		m_HeadlinePing.Update(TextRender(), Localize("Ping"), HeadlineFontsize);
+		m_HeadlineScore.Render(TextRender(), vec2(ScoreOffset + ScoreLength - m_HeadlineScore.Width(), HeadlineY), HeadlineColor);
+		m_HeadlineName.Render(TextRender(), vec2(NameOffset, HeadlineY), HeadlineColor);
+		m_HeadlineClan.Render(TextRender(), vec2(ClanOffset + (ClanLength - m_HeadlineClan.Width()) / 2.0f, HeadlineY), HeadlineColor);
+		m_HeadlinePing.Render(TextRender(), vec2(PingOffset + PingLength - m_HeadlinePing.Width(), HeadlineY), HeadlineColor);
+		if(IngameGlass && !RenderHeadlineOnly)
+		{
+			TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Headline);
+		}
+	}
+
+	if(RenderHeadlineOnly)
+		return;
+
+	if(UseScroll && !ExternalScroll)
+	{
+		CScrollRegionParams ScrollParams;
+		ScrollParams.m_ScrollbarThickness = 8.0f;
+		ScrollParams.m_ScrollbarMargin = 2.0f;
+		ScrollParams.m_ScrollbarNoOuterMargin = true;
+		ScrollParams.m_ScrollUnit = (LineHeight + Spacing) * 3.0f;
+		pScrollRegion->Begin(&Scoreboard, &ScrollParams);
+	}
 
 	// render player entries
 	int CountRendered = 0;
@@ -620,13 +696,17 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 	char aBuf[64];
 	int MaxTeamSize = GameClient()->MaxTeamSize();
 
+	const auto IsSeparatedFriend = [&](const CNetObj_PlayerInfo *pCandidate) {
+		return IngameGlass && pCandidate && pCandidate->m_ClientId >= 0 && pCandidate->m_ClientId < MAX_CLIENTS && GameClient()->m_aClients[pCandidate->m_ClientId].m_Friend;
+	};
+
 	for(int RenderDead = 0; RenderDead < 2; RenderDead++)
 	{
 		for(int i = 0; i < MAX_CLIENTS; i++)
 		{
 			// make sure that we render the correct team
 			const CNetObj_PlayerInfo *pInfo = GameClient()->m_Snap.m_apInfoByDDTeamScore[i];
-			if(!pInfo || pInfo->m_Team != Team)
+			if(!pInfo || pInfo->m_Team != Team || IsSeparatedFriend(pInfo))
 				continue;
 			bool IsDead = Client()->m_TranslationContext.m_aClients[pInfo->m_ClientId].m_PlayerFlags7 & protocol7::PLAYERFLAG_DEAD;
 			if(!RenderDead && IsDead)
@@ -646,7 +726,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 			for(int j = i + 1; j < MAX_CLIENTS; j++)
 			{
 				const CNetObj_PlayerInfo *pInfoNext = GameClient()->m_Snap.m_apInfoByDDTeamScore[j];
-				if(!pInfoNext || pInfoNext->m_Team != Team)
+				if(!pInfoNext || pInfoNext->m_Team != Team || IsSeparatedFriend(pInfoNext))
 					continue;
 
 				NextDDTeam = GameClient()->m_Teams.Team(pInfoNext->m_ClientId);
@@ -658,7 +738,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				for(int j = i - 1; j >= 0; j--)
 				{
 					const CNetObj_PlayerInfo *pInfoPrev = GameClient()->m_Snap.m_apInfoByDDTeamScore[j];
-					if(!pInfoPrev || pInfoPrev->m_Team != Team)
+					if(!pInfoPrev || pInfoPrev->m_Team != Team || IsSeparatedFriend(pInfoPrev))
 						continue;
 
 					PrevDDTeam = GameClient()->m_Teams.Team(pInfoPrev->m_ClientId);
@@ -669,11 +749,12 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 			CUIRect RowAndSpacing, Row;
 			Scoreboard.HSplitTop(LineHeight + Spacing, &RowAndSpacing, &Scoreboard);
 			RowAndSpacing.HSplitTop(LineHeight, &Row, nullptr);
+			const bool RowVisible = !UseScroll || pScrollRegion->AddRect(RowAndSpacing);
 
 			// team background
 			if(DDTeam != TEAM_FLOCK)
 			{
-				const ColorRGBA Color = GameClient()->GetDDTeamColor(DDTeam).WithAlpha(0.5f);
+				const ColorRGBA Color = GameClient()->GetDDTeamColor(DDTeam).WithAlpha(IngameGlass ? 0.30f : 0.5f);
 				int TeamRectCorners = 0;
 				if(PrevDDTeam != DDTeam)
 				{
@@ -683,13 +764,20 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				}
 				if(NextDDTeam != DDTeam)
 					TeamRectCorners |= IGraphics::CORNER_B;
-				RowAndSpacing.Draw(Color, TeamRectCorners, RoundRadius);
+				if(RowVisible)
+					RowAndSpacing.Draw(Color, TeamRectCorners, RoundRadius);
 
 				CurrentDDTeamSize++;
 
 				if(NextDDTeam != DDTeam)
 				{
 					const float TeamFontSize = FontSize / 1.5f;
+					const ColorRGBA PrevOut = TextRender()->GetTextOutlineColor();
+					if(IngameGlass)
+					{
+						TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+						TextRender()->TextColor(0.95f, 0.96f, 0.99f, 0.92f);
+					}
 
 					if(NumPlayers > 8)
 					{
@@ -712,17 +800,35 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 						TextRender()->Text(Row.x + Row.w / 2.0f - TextRender()->TextWidth(TeamFontSize, aBuf) / 2.0f + 5.0f, Row.y + Row.h, TeamFontSize, aBuf);
 					}
 
+					if(IngameGlass)
+						TextRender()->TextOutlineColor(PrevOut);
 					CurrentDDTeamSize = 0;
 				}
 			}
 			PrevDDTeam = DDTeam;
+
+			if(!RowVisible)
+			{
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(CountRendered == CountEnd)
+					break;
+				continue;
+			}
 
 			// background so it's easy to find the local player or the followed one in spectator mode
 			if((!GameClient()->m_Snap.m_SpecInfo.m_Active && pInfo->m_Local) ||
 				(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW && pInfo->m_Local) ||
 				(GameClient()->m_Snap.m_SpecInfo.m_Active && pInfo->m_ClientId == GameClient()->m_Snap.m_SpecInfo.m_SpectatorId))
 			{
-				Row.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, RoundRadius);
+				if(IngameGlass)
+				{
+					const ColorRGBA AccentCol = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass, Row.x, Row.y);
+					TClientLiquidGlass::DrawOutlinedPill(Graphics(), Row, AccentCol.WithAlpha(0.20f), AccentCol.WithAlpha(0.48f), IGraphics::CORNER_ALL, RoundRadius, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+				}
+				else
+				{
+					Row.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_ALL, RoundRadius);
+				}
 			}
 
 			const CGameClient::CClientData &ClientData = GameClient()->m_aClients[pInfo->m_ClientId];
@@ -746,7 +852,7 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				if(Ui()->HotItem() == &Player.m_PlayerButtonId ||
 					(Ui()->IsPopupOpen(&m_ScoreboardPopupContext) && m_ScoreboardPopupContext.m_ClientId == pInfo->m_ClientId))
 				{
-					Row.Draw(ColorRGBA(0.7f, 0.7f, 0.7f, 0.7f), IGraphics::CORNER_ALL, RoundRadius);
+					Row.Draw(IngameGlass ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.14f) : ColorRGBA(0.7f, 0.7f, 0.7f, 0.7f), IGraphics::CORNER_ALL, RoundRadius);
 				}
 			}
 
@@ -955,8 +1061,8 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 				}
 			}
 
-			// country flag（主播模式下整格不画：传 -1 只会画一张灰旗，仍然暴露"这里原本有国旗"）
-			if(!GameClient()->StreamerDefaultFlags())
+			// country flag（Liquid Glass 下不显示地区列；经典模式主播下同样不画）
+			if(!IngameGlass && !GameClient()->StreamerDefaultFlags())
 				GameClient()->m_CountryFlags.Render(ClientData.m_Country, ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f),
 					CountryOffset, Row.y + (Spacing + TeeSizeMod * 5.0f) / 2.0f, CountryLength, Row.h - Spacing - TeeSizeMod * 5.0f);
 
@@ -976,6 +1082,11 @@ void CScoreboard::RenderScoreboard(CUIRect Scoreboard, int Team, int CountStart,
 		}
 		if(CountRendered == CountEnd)
 			break;
+	}
+
+	if(UseScroll && !ExternalScroll)
+	{
+		pScrollRegion->End();
 	}
 }
 
@@ -1004,16 +1115,20 @@ void CScoreboard::RenderRecordingNotification(float x)
 		return;
 
 	const float FontSize = 10.0f;
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 
-	CUIRect Rect = {x, 0.0f, TextRender()->TextWidth(FontSize, aBuf) + 30.0f, 25.0f};
-	Rect.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_B, 7.5f);
+	CUIRect Rect = {x, IngameGlass ? 4.0f : 0.0f, TextRender()->TextWidth(FontSize, aBuf) + 30.0f, IngameGlass ? 23.0f : 25.0f};
+	if(IngameGlass)
+		TClientLiquidGlass::DrawHudGlass(Graphics(), Rect, IGraphics::CORNER_ALL, Rect.h * 0.5f);
+	else
+		Rect.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_B, 7.5f);
 	Rect.VSplitLeft(10.0f, nullptr, &Rect);
 	Rect.VSplitRight(5.0f, &Rect, nullptr);
 
 	CUIRect Circle;
-	Rect.VSplitLeft(10.0f, &Circle, &Rect);
+	Rect.VSplitLeft(IngameGlass ? 8.5f : 10.0f, &Circle, &Rect);
 	Circle.HMargin((Circle.h - Circle.w) / 2.0f, &Circle);
-	Circle.Draw(ColorRGBA(1.0f, 0.0f, 0.0f, 1.0f), IGraphics::CORNER_ALL, Circle.h / 2.0f);
+	Circle.Draw(IngameGlass ? ColorRGBA(1.0f, 0.27f, 0.23f, 1.0f) : ColorRGBA(1.0f, 0.0f, 0.0f, 1.0f), IGraphics::CORNER_ALL, Circle.h / 2.0f);
 
 	Rect.VSplitLeft(5.0f, nullptr, &Rect);
 	Ui()->DoLabel(&Rect, aBuf, FontSize, TEXTALIGN_ML);
@@ -1030,7 +1145,10 @@ void CScoreboard::RenderMediaPanel(CUIRect Panel)
 	const float Gap = 3.0f;
 	const float Pad = 7.0f;
 
-	Panel.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.55f), IGraphics::CORNER_ALL, 6.0f);
+	if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), Panel, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Panel.w * 0.5f);
+	else
+		Panel.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.55f), IGraphics::CORNER_ALL, 6.0f);
 
 	CUIRect Inner = Panel;
 	Inner.Margin(Pad, &Inner);
@@ -1065,6 +1183,338 @@ void CScoreboard::RenderMediaPanel(CUIRect Panel)
 	}
 }
 
+void CScoreboard::RenderFriendsPanel(CUIRect Panel)
+{
+	TClientLiquidGlass::DrawIngameSurface(Graphics(), Panel, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(22.0f));
+
+	const CNetObj_PlayerInfo *apFriends[MAX_CLIENTS];
+	bool aAdded[MAX_CLIENTS] = {};
+	int NumFriends = 0;
+
+	for(int i = 0; i < MAX_CLIENTS; ++i)
+	{
+		const CNetObj_PlayerInfo *pInfo = GameClient()->m_Snap.m_apInfoByDDTeamScore[i];
+		if(!pInfo || pInfo->m_Team == TEAM_SPECTATORS || pInfo->m_ClientId < 0 || pInfo->m_ClientId >= MAX_CLIENTS)
+			continue;
+		if(aAdded[pInfo->m_ClientId] || !GameClient()->m_aClients[pInfo->m_ClientId].m_Friend)
+			continue;
+		aAdded[pInfo->m_ClientId] = true;
+		apFriends[NumFriends++] = pInfo;
+	}
+	for(const CNetObj_PlayerInfo *pInfo : GameClient()->m_Snap.m_apInfoByName)
+	{
+		if(!pInfo || pInfo->m_Team != TEAM_SPECTATORS || pInfo->m_ClientId < 0 || pInfo->m_ClientId >= MAX_CLIENTS)
+			continue;
+		if(aAdded[pInfo->m_ClientId] || !GameClient()->m_aClients[pInfo->m_ClientId].m_Friend)
+			continue;
+		aAdded[pInfo->m_ClientId] = true;
+		apFriends[NumFriends++] = pInfo;
+	}
+
+	CUIRect Header, Body;
+	Panel.HSplitTop(30.0f, &Header, &Body);
+	TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Header);
+
+	CUIRect HeaderInner = Header;
+	HeaderInner.VMargin(10.0f, &HeaderInner);
+	char aCount[16];
+	str_format(aCount, sizeof(aCount), "%d", NumFriends);
+	const float CountFontSize = 10.0f;
+	const float BadgeW = std::max(20.0f, TextRender()->TextWidth(CountFontSize, aCount) + 10.0f);
+	CUIRect TitleRect, BadgeRect;
+	HeaderInner.VSplitRight(BadgeW, &TitleRect, &BadgeRect);
+	BadgeRect.HMargin((BadgeRect.h - 16.0f) * 0.5f, &BadgeRect);
+	const ColorRGBA AccentCol = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass, BadgeRect.x, BadgeRect.y);
+	if(NumFriends > 0)
+		TClientLiquidGlass::DrawOutlinedPill(Graphics(), BadgeRect, AccentCol.WithAlpha(0.22f), AccentCol.WithAlpha(0.48f), IGraphics::CORNER_ALL, BadgeRect.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+	else
+		BadgeRect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, BadgeRect.h * 0.5f);
+
+	TextRender()->TextColor(ColorRGBA(0.96f, 0.97f, 0.99f, 0.95f));
+	Ui()->DoLabel(&TitleRect, Localize("Friends"), 12.5f, TEXTALIGN_ML);
+	TextRender()->TextColor(NumFriends > 0 ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.80f, 0.84f, 0.90f, 0.60f));
+	Ui()->DoLabel(&BadgeRect, aCount, CountFontSize, TEXTALIGN_MC);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+
+	Body.Margin(6.0f, &Body);
+	if(NumFriends == 0)
+	{
+		TextRender()->TextColor(ColorRGBA(0.82f, 0.85f, 0.90f, 0.42f));
+		Ui()->DoLabel(&Body, "-", 14.0f, TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return;
+	}
+
+	const float LineHeight = 24.0f;
+	const float Spacing = 2.0f;
+	const float FontSize = 10.5f;
+	const float TeeSizeMod = 0.36f;
+	const float TeeLength = 60.0f * TeeSizeMod;
+	const float BadgeSize = std::min(FontSize * 1.75f, LineHeight);
+	const float BadgeSlotWidth = g_Config.m_MeClientBadge ? (BadgeSize + 3.0f) : 0.0f;
+	const CNetObj_GameInfo *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
+	const bool Race7 = Client()->IsSixup() && pGameInfoObj && (pGameInfoObj->m_GameFlags & protocol7::GAMEFLAG_RACE);
+	const bool TimeScore = GameClient()->m_GameInfo.m_TimeScore;
+	const bool MillisecondScore = GameClient()->m_ReceivedDDNetPlayerFinishTimes;
+	const bool TrueMilliseconds = GameClient()->m_ReceivedDDNetPlayerFinishTimesMillis;
+	const bool UseTime = Race7 || TimeScore || MillisecondScore;
+	const float ScoreWidth = TextRender()->TextWidth(FontSize, UseTime ? "00:00:00" : "99999") + 4.0f;
+
+	CScrollRegionParams ScrollParams;
+	ScrollParams.m_ScrollbarThickness = 8.0f;
+	ScrollParams.m_ScrollbarMargin = 2.0f;
+	ScrollParams.m_ScrollbarNoOuterMargin = true;
+	ScrollParams.m_ScrollUnit = (LineHeight + Spacing) * 3.0f;
+	m_FriendsScrollRegion.Begin(&Body, &ScrollParams);
+
+	for(int i = 0; i < NumFriends; ++i)
+	{
+		const CNetObj_PlayerInfo *pInfo = apFriends[i];
+		const CGameClient::CClientData &ClientData = GameClient()->m_aClients[pInfo->m_ClientId];
+		CPlayerElement &Player = m_aPlayers[pInfo->m_ClientId];
+
+		CUIRect RowAndSpacing, Row;
+		Body.HSplitTop(LineHeight + Spacing, &RowAndSpacing, &Body);
+		RowAndSpacing.HSplitTop(LineHeight, &Row, nullptr);
+		if(!m_FriendsScrollRegion.AddRect(RowAndSpacing))
+			continue;
+
+		const bool IsSpec = pInfo->m_Team == TEAM_SPECTATORS;
+		const bool IsLocal = GameClient()->m_aLocalIds[0] == pInfo->m_ClientId ||
+				     (Client()->DummyConnected() && GameClient()->m_aLocalIds[1] == pInfo->m_ClientId);
+		const bool IsDead = !IsSpec && (Client()->m_TranslationContext.m_aClients[pInfo->m_ClientId].m_PlayerFlags7 & protocol7::PLAYERFLAG_DEAD);
+		const bool Highlighted = (!GameClient()->m_Snap.m_SpecInfo.m_Active && pInfo->m_Local) ||
+					 (GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW && pInfo->m_Local) ||
+					 (GameClient()->m_Snap.m_SpecInfo.m_Active && pInfo->m_ClientId == GameClient()->m_Snap.m_SpecInfo.m_SpectatorId);
+
+		if(Highlighted)
+		{
+			const ColorRGBA RowAccent = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass, Row.x, Row.y);
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), Row, RowAccent.WithAlpha(0.20f), RowAccent.WithAlpha(0.48f), IGraphics::CORNER_ALL, 6.0f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		}
+
+		const bool RowHovered = m_MouseUnlocked && Ui()->MouseHovered(&Row) && !Ui()->IsPopupOpen();
+		const bool ShowHoverActions = RowHovered && !IsLocal && Client()->State() == IClient::STATE_ONLINE;
+		const bool ShowSpecBtn = ShowHoverActions && !IsSpec;
+		const float MiniBtnSize = 18.0f;
+		const float MiniGap = 3.0f;
+		const float ActionsWidth = ShowHoverActions ? (ShowSpecBtn ? (MiniBtnSize * 2.0f + MiniGap) : MiniBtnSize) : 0.0f;
+
+		if(m_MouseUnlocked)
+		{
+			CUIRect RowClickRect = Row;
+			if(ActionsWidth > 0.0f)
+				RowClickRect.VSplitRight(ActionsWidth + 6.0f, &RowClickRect, nullptr);
+
+			const int ButtonResult = Ui()->DoButtonLogic(&Player.m_FriendButtonId, 0, &RowClickRect, BUTTONFLAG_LEFT | BUTTONFLAG_RIGHT);
+			if(ButtonResult != 0)
+			{
+				m_ScoreboardPopupContext.m_pScoreboard = this;
+				m_ScoreboardPopupContext.m_ClientId = pInfo->m_ClientId;
+				m_ScoreboardPopupContext.m_IsLocal = IsLocal;
+				m_ScoreboardPopupContext.m_IsSpectating = IsSpec;
+
+				Ui()->DoPopupMenu(&m_ScoreboardPopupContext, Ui()->MouseX(), Ui()->MouseY(), 110.0f,
+					m_ScoreboardPopupContext.m_IsLocal ? 58.5f : 116.5f, &m_ScoreboardPopupContext, CScoreboardPopupContext::Render);
+			}
+
+			if(RowHovered || Ui()->HotItem() == &Player.m_FriendButtonId ||
+				(Ui()->IsPopupOpen(&m_ScoreboardPopupContext) && m_ScoreboardPopupContext.m_ClientId == pInfo->m_ClientId))
+			{
+				Row.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.14f), IGraphics::CORNER_ALL, 6.0f);
+			}
+		}
+
+		CUIRect Inner = Row;
+		Inner.VMargin(4.0f, &Inner);
+		CUIRect BadgeRect, ScoreRect, TeeRect, StatusRect, NameRect;
+		Inner.VSplitLeft(BadgeSlotWidth, &BadgeRect, &NameRect);
+		NameRect.VSplitLeft(ScoreWidth, &ScoreRect, &NameRect);
+		NameRect.VSplitLeft(4.0f, nullptr, &NameRect);
+		NameRect.VSplitLeft(TeeLength, &TeeRect, &NameRect);
+		NameRect.VSplitRight(ShowHoverActions ? (ActionsWidth + 2.0f) : 26.0f, &NameRect, &StatusRect);
+		NameRect.VSplitLeft(3.0f, nullptr, &NameRect);
+		NameRect.VSplitRight(3.0f, &NameRect, nullptr);
+
+		// Client badge (TClient penguin)
+		if(g_Config.m_MeClientBadge && pInfo->m_ClientId >= 0 && GameClient()->m_ClientBadge.IsTClientUser(pInfo->m_ClientId))
+		{
+			const float BadgeAlpha = (IsSpec || IsDead) ? 0.62f : 1.0f;
+			GameClient()->m_ClientBadge.RenderBadge(vec2(BadgeRect.x, Row.y + (Row.h - BadgeSize) * 0.5f), BadgeSize, BadgeAlpha);
+		}
+
+		// Finish time / Score (spectating friends show eye badge here)
+		const ColorRGBA ScoreColor(0.95f, 0.96f, 0.99f, (IsSpec || IsDead) ? 0.56f : 0.94f);
+		if(IsSpec)
+		{
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->TextColor(ColorRGBA(0.76f, 0.80f, 0.86f, 0.68f));
+			Ui()->DoLabel(&ScoreRect, FontIcon::EYE, 9.5f, TEXTALIGN_MR);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		}
+		else if(Race7)
+		{
+			Ui()->RenderTime(ScoreRect, FontSize, pInfo->m_Score / 1000, pInfo->m_Score == protocol7::FinishTime::NOT_FINISHED, pInfo->m_Score % 1000, true,
+				Player.m_Score, Player.m_ScoreMillis, ScoreColor);
+		}
+		else if(MillisecondScore)
+		{
+			Ui()->RenderTime(ScoreRect, FontSize, ClientData.m_FinishTimeSeconds, ClientData.m_FinishTimeSeconds == FinishTime::NOT_FINISHED_MILLIS, ClientData.m_FinishTimeMillis, TrueMilliseconds,
+				Player.m_Score, Player.m_ScoreMillis, ScoreColor);
+		}
+		else if(TimeScore)
+		{
+			Ui()->RenderTime(ScoreRect, FontSize, pInfo->m_Score, pInfo->m_Score == FinishTime::NOT_FINISHED_TIMESCORE, -1, false,
+				Player.m_Score, Player.m_ScoreMillis, ScoreColor);
+		}
+		else
+		{
+			char aScoreBuf[32];
+			str_format(aScoreBuf, sizeof(aScoreBuf), "%d", std::clamp(pInfo->m_Score, -999, 99999));
+			Player.m_Score.Update(TextRender(), aScoreBuf, FontSize);
+			Player.m_Score.Render(TextRender(), vec2(ScoreRect.x + ScoreRect.w - Player.m_Score.Width(), ScoreRect.y + (ScoreRect.h - FontSize) * 0.5f), ScoreColor);
+		}
+
+		// Tee
+		if(IsDead)
+		{
+			Graphics()->TextureSet(m_DeadTeeTexture);
+			Graphics()->QuadsBegin();
+			CTeeRenderInfo TeeInfo = ClientData.m_RenderInfo;
+			TeeInfo.m_Size *= TeeSizeMod;
+			IGraphics::CQuadItem QuadItem(TeeRect.x, TeeRect.y + (TeeRect.h - TeeInfo.m_Size) * 0.5f, TeeInfo.m_Size, TeeInfo.m_Size);
+			Graphics()->QuadsDrawTL(&QuadItem, 1);
+			Graphics()->QuadsEnd();
+		}
+		else
+		{
+			CTeeRenderInfo TeeInfo = ClientData.m_RenderInfo;
+			TeeInfo.m_Size *= TeeSizeMod;
+			vec2 OffsetToMid;
+			CRenderTools::GetRenderTeeOffsetToRenderedTee(CAnimState::GetIdle(), &TeeInfo, OffsetToMid);
+			const vec2 TeePos = vec2(TeeRect.x + TeeRect.w * 0.5f, TeeRect.y + TeeRect.h * 0.5f + OffsetToMid.y);
+			RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), TeePos);
+		}
+
+		// Name
+		char aNameBuf[MAX_NAME_LENGTH];
+		GameClient()->StreamerName(pInfo->m_ClientId, aNameBuf, sizeof(aNameBuf));
+		ColorRGBA NameColor = TextRender()->DefaultTextColor();
+		if(IsSpec || IsDead)
+			NameColor.a = 0.62f;
+		if(ClientData.m_AuthLevel)
+			NameColor = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_ClAuthedPlayerColor)).WithMultipliedAlpha(NameColor.a);
+		if(g_Config.m_TcWarList && g_Config.m_TcWarListScoreboard && GameClient()->m_WarList.GetAnyWar(pInfo->m_ClientId))
+			NameColor = GameClient()->m_WarList.GetNameplateColor(pInfo->m_ClientId).WithMultipliedAlpha(NameColor.a);
+
+		const float TextY = NameRect.y + (NameRect.h - FontSize) * 0.5f;
+		Player.m_FriendName.Update(TextRender(), aNameBuf, FontSize, std::max(0.0f, NameRect.w), TEXTFLAG_RENDER | TEXTFLAG_ELLIPSIS_AT_END);
+		Player.m_FriendName.Render(TextRender(), vec2(NameRect.x, TextY), NameColor);
+
+		if(ShowHoverActions)
+		{
+			// 悬停好友行时右侧浮现紧凑快捷操作：一键观战 / 一键密语。
+			CUIRect ActArea = StatusRect;
+			ActArea.HMargin((ActArea.h - MiniBtnSize) * 0.5f, &ActArea);
+			CUIRect WhisperRect;
+			ActArea.VSplitRight(MiniBtnSize, &ActArea, &WhisperRect);
+
+			auto DrawMiniAction = [&](void *pId, const CUIRect &BtnRect, const char *pIcon, const char *pTooltip) -> bool {
+				const int Clicked = Ui()->DoButtonLogic(pId, 0, &BtnRect, BUTTONFLAG_LEFT);
+				const bool Hot = Ui()->HotItem() == pId;
+				TClientLiquidGlass::DrawOutlinedPill(Graphics(), BtnRect,
+					ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.24f : 0.12f),
+					ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.34f : 0.18f),
+					IGraphics::CORNER_ALL, 5.0f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				TextRender()->TextColor(ColorRGBA(0.98f, 0.99f, 1.0f, Hot ? 1.0f : 0.88f));
+				Ui()->DoLabel(&BtnRect, pIcon, 9.0f, TEXTALIGN_MC);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				GameClient()->m_Tooltips.DoToolTip(pId, &BtnRect, pTooltip);
+				return Clicked != 0;
+			};
+
+			if(ShowSpecBtn)
+			{
+				CUIRect SpecRect;
+				ActArea.VSplitRight(MiniGap, &ActArea, nullptr);
+				ActArea.VSplitRight(MiniBtnSize, &ActArea, &SpecRect);
+				if(DrawMiniAction(&Player.m_FriendSpectateButtonId, SpecRect, FontIcon::EYE, Localize("Spectate")))
+				{
+					const bool AlreadyFollowing = GameClient()->m_Snap.m_SpecInfo.m_Active && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == pInfo->m_ClientId;
+					if(AlreadyFollowing)
+					{
+						GameClient()->m_Spectator.Spectate(SPEC_FREEVIEW);
+						Console()->ExecuteLine("say /spec", IConsole::CLIENT_ID_UNSPECIFIED);
+					}
+					else if(GameClient()->m_Snap.m_SpecInfo.m_Active)
+					{
+						GameClient()->m_Spectator.Spectate(pInfo->m_ClientId);
+					}
+					else
+					{
+						char aEscapedCommand[2 * MAX_NAME_LENGTH + 32];
+						str_copy(aEscapedCommand, "say /spec \"");
+						char *pDst = aEscapedCommand + str_length(aEscapedCommand);
+						str_escape(&pDst, ClientData.m_aName, aEscapedCommand + sizeof(aEscapedCommand));
+						str_append(aEscapedCommand, "\"");
+						Console()->ExecuteLine(aEscapedCommand, IConsole::CLIENT_ID_UNSPECIFIED);
+					}
+				}
+			}
+
+			if(DrawMiniAction(&Player.m_FriendWhisperButtonId, WhisperRect, FontIcon::COMMENT, TCLocalize("Whisper")))
+			{
+				char aWhisperPrefix[2 * MAX_NAME_LENGTH + 16];
+				str_copy(aWhisperPrefix, "/w \"");
+				char *pDst = aWhisperPrefix + str_length(aWhisperPrefix);
+				str_escape(&pDst, ClientData.m_aName, aWhisperPrefix + sizeof(aWhisperPrefix));
+				str_append(aWhisperPrefix, "\" ");
+				m_Active = false;
+				LockMouse();
+				GameClient()->m_Chat.EnableModeWithText(0, aWhisperPrefix);
+			}
+		}
+		else
+		{
+			// Right compact status: Spec eye / DDTeam tag / Ping
+			const int DDTeam = IsSpec ? TEAM_FLOCK : GameClient()->m_Teams.Team(pInfo->m_ClientId);
+			if(IsSpec)
+			{
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				TextRender()->TextColor(ColorRGBA(0.76f, 0.80f, 0.86f, 0.65f));
+				Ui()->DoLabel(&StatusRect, FontIcon::EYE, 9.5f, TEXTALIGN_MR);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			}
+			else if(DDTeam != TEAM_FLOCK)
+			{
+				char aTeamBuf[16];
+				if(DDTeam == GameClient()->m_Teams.TeamSuper())
+					str_copy(aTeamBuf, "S");
+				else
+					str_format(aTeamBuf, sizeof(aTeamBuf), "T%d", DDTeam);
+				TextRender()->TextColor(GameClient()->GetDDTeamColor(DDTeam).WithAlpha(0.95f));
+				Ui()->DoLabel(&StatusRect, aTeamBuf, 9.5f, TEXTALIGN_MR);
+			}
+			else
+			{
+				char aPingBuf[16];
+				str_format(aPingBuf, sizeof(aPingBuf), "%d", std::clamp(pInfo->m_Latency, 0, 999));
+				ColorRGBA PingColor = ColorRGBA(0.84f, 0.88f, 0.92f, 0.78f);
+				if(g_Config.m_ClEnablePingColor)
+					PingColor = color_cast<ColorRGBA>(ColorHSLA((300.0f - std::clamp(pInfo->m_Latency, 0, 300)) / 1000.0f, 1.0f, 0.5f));
+				TextRender()->TextColor(PingColor);
+				Ui()->DoLabel(&StatusRect, aPingBuf, 9.5f, TEXTALIGN_MR);
+			}
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		}
+	}
+
+	m_FriendsScrollRegion.End();
+}
+
 void CScoreboard::OnRender()
 {
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
@@ -1084,6 +1534,12 @@ void CScoreboard::OnRender()
 	{
 		Ui()->StartCheck();
 		Ui()->Update();
+		if(!m_MouseUnlocked)
+		{
+			// 未解锁鼠标时滚轮用于切武器，消费掉 UI 滚动热键避免计分板跟着跳动。
+			Ui()->ConsumeHotkey(CUi::HOTKEY_SCROLL_UP);
+			Ui()->ConsumeHotkey(CUi::HOTKEY_SCROLL_DOWN);
+		}
 	}
 
 	// if the score board is active, then we should clear the motd message as well
@@ -1093,16 +1549,67 @@ void CScoreboard::OnRender()
 	const CUIRect Screen = *Ui()->Screen();
 	Ui()->MapScreen();
 
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	TClientLiquidGlass::CFrameScope GlassScope(IngameGlass);
 	const CNetObj_GameInfo *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
 	const bool Teams = GameClient()->IsTeamPlay();
 	const auto &aTeamSize = GameClient()->m_Snap.m_aTeamSize;
-	const int NumPlayers = Teams ? std::max(aTeamSize[TEAM_RED], aTeamSize[TEAM_BLUE]) : aTeamSize[TEAM_RED];
+	int aMainTeamSize[2] = {aTeamSize[TEAM_RED], aTeamSize[TEAM_BLUE]};
+	bool HasOnlineFriends = false;
+	if(IngameGlass)
+	{
+		aMainTeamSize[TEAM_RED] = 0;
+		aMainTeamSize[TEAM_BLUE] = 0;
+		for(const CNetObj_PlayerInfo *pInfo : GameClient()->m_Snap.m_apInfoByDDTeamScore)
+		{
+			if(!pInfo || pInfo->m_ClientId < 0 || pInfo->m_ClientId >= MAX_CLIENTS)
+				continue;
+			if(GameClient()->m_aClients[pInfo->m_ClientId].m_Friend)
+			{
+				HasOnlineFriends = true;
+				continue;
+			}
+			if(pInfo->m_Team == TEAM_RED || pInfo->m_Team == TEAM_BLUE)
+				++aMainTeamSize[pInfo->m_Team];
+		}
+		if(!HasOnlineFriends)
+		{
+			for(const CNetObj_PlayerInfo *pInfo : GameClient()->m_Snap.m_apInfoByName)
+			{
+				if(pInfo && pInfo->m_ClientId >= 0 && pInfo->m_ClientId < MAX_CLIENTS && GameClient()->m_aClients[pInfo->m_ClientId].m_Friend)
+				{
+					HasOnlineFriends = true;
+					break;
+				}
+			}
+		}
+	}
+	const int NumPlayers = Teams ? std::max(aMainTeamSize[TEAM_RED], aMainTeamSize[TEAM_BLUE]) : aMainTeamSize[TEAM_RED];
 
 	const float ScoreboardSmallWidth = 375.0f + 10.0f;
-	const float ScoreboardWidth = !Teams && NumPlayers <= 16 ? ScoreboardSmallWidth : 750.0f;
+	float ScoreboardWidth = !Teams && NumPlayers <= 16 ? ScoreboardSmallWidth : 750.0f;
 	const float TitleHeight = 30.0f;
+	const float BoardHeight = 355.0f + TitleHeight;
 
-	CUIRect Scoreboard = {(Screen.w - ScoreboardWidth) / 2.0f, 75.0f, ScoreboardWidth, 355.0f + TitleHeight};
+	CUIRect FriendsPanel = {0.0f, 75.0f, 0.0f, BoardHeight};
+	CUIRect Scoreboard = {(Screen.w - ScoreboardWidth) / 2.0f, 75.0f, ScoreboardWidth, BoardHeight};
+	if(IngameGlass && HasOnlineFriends)
+	{
+		float FriendsWidth = 244.0f;
+		const float FriendsGap = 10.0f;
+		const float MaxTotalWidth = std::max(320.0f, Screen.w - 20.0f);
+		if(FriendsWidth + FriendsGap + ScoreboardWidth > MaxTotalWidth)
+		{
+			FriendsWidth = 198.0f;
+			ScoreboardWidth = std::max(280.0f, MaxTotalWidth - FriendsWidth - FriendsGap);
+		}
+		const float TotalWidth = FriendsWidth + FriendsGap + ScoreboardWidth;
+		const float StartX = (Screen.w - TotalWidth) * 0.5f;
+		FriendsPanel = {StartX, 75.0f, FriendsWidth, BoardHeight};
+		Scoreboard = {StartX + FriendsWidth + FriendsGap, 75.0f, ScoreboardWidth, BoardHeight};
+		RenderFriendsPanel(FriendsPanel);
+	}
+	const CUIRect ScoreboardOuter = Scoreboard;
 	CScoreboardRenderState RenderState{};
 
 	if(Teams)
@@ -1152,22 +1659,39 @@ void CScoreboard::OnRender()
 		}
 
 		CUIRect RedScoreboard, BlueScoreboard, RedTitle, BlueTitle;
-		Scoreboard.VSplitMid(&RedScoreboard, &BlueScoreboard, 7.5f);
+		Scoreboard.VSplitMid(&RedScoreboard, &BlueScoreboard, IngameGlass ? 10.0f : 7.5f);
+		const CUIRect RedFull = RedScoreboard;
+		const CUIRect BlueFull = BlueScoreboard;
 		RedScoreboard.HSplitTop(TitleHeight, &RedTitle, &RedScoreboard);
 		BlueScoreboard.HSplitTop(TitleHeight, &BlueTitle, &BlueScoreboard);
 
-		RedTitle.Draw(ColorRGBA(0.975f, 0.17f, 0.17f, 0.5f), IGraphics::CORNER_T, 7.5f);
-		BlueTitle.Draw(ColorRGBA(0.17f, 0.46f, 0.975f, 0.5f), IGraphics::CORNER_T, 7.5f);
-		RedScoreboard.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_B, 7.5f);
-		BlueScoreboard.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_B, 7.5f);
+		if(IngameGlass)
+		{
+			const float CardR = TClientLiquidGlass::Px(22.0f);
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), RedFull, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, CardR);
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), BlueFull, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, CardR);
+			const ColorRGBA RedTop(0.95f, 0.22f, 0.24f, 0.42f), RedBot(0.95f, 0.22f, 0.24f, 0.16f);
+			const ColorRGBA BlueTop(0.20f, 0.48f, 0.98f, 0.42f), BlueBot(0.20f, 0.48f, 0.98f, 0.16f);
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), RedTitle, RedTop, RedTop, RedBot, RedBot, IGraphics::CORNER_T, CardR);
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), BlueTitle, BlueTop, BlueTop, BlueBot, BlueBot, IGraphics::CORNER_T, CardR);
+			TClientLiquidGlass::DrawIosRowSeparator(Graphics(), RedTitle);
+			TClientLiquidGlass::DrawIosRowSeparator(Graphics(), BlueTitle);
+		}
+		else
+		{
+			RedTitle.Draw(ColorRGBA(0.975f, 0.17f, 0.17f, 0.5f), IGraphics::CORNER_T, 7.5f);
+			BlueTitle.Draw(ColorRGBA(0.17f, 0.46f, 0.975f, 0.5f), IGraphics::CORNER_T, 7.5f);
+			RedScoreboard.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_B, 7.5f);
+			BlueScoreboard.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_B, 7.5f);
+		}
 
 		RenderTitleBar(RedTitle, TEAM_RED, pRedTeamName == nullptr ? Localize("Red team") : pRedTeamName);
 		RenderTitleBar(BlueTitle, TEAM_BLUE, pBlueTeamName == nullptr ? Localize("Blue team") : pBlueTeamName);
 
-		auto RenderTeamScoreboard = [&](CUIRect TeamScoreboard, int Team, int TeamSize) {
-			if(TeamSize <= 64)
+		auto RenderTeamScoreboard = [&](CUIRect TeamScoreboard, int Team, int TeamSize, CScrollRegion *pTeamScroll) {
+			if(IngameGlass || TeamSize <= 64)
 			{
-				RenderScoreboard(TeamScoreboard, Team, 0, TeamSize, RenderState);
+				RenderScoreboard(TeamScoreboard, Team, 0, TeamSize, RenderState, -1, pTeamScroll);
 			}
 			else
 			{
@@ -1180,12 +1704,15 @@ void CScoreboard::OnRender()
 			}
 		};
 
-		RenderTeamScoreboard(RedScoreboard, TEAM_RED, aTeamSize[TEAM_RED]);
-		RenderTeamScoreboard(BlueScoreboard, TEAM_BLUE, aTeamSize[TEAM_BLUE]);
+		RenderTeamScoreboard(RedScoreboard, TEAM_RED, aMainTeamSize[TEAM_RED], IngameGlass ? &m_RedScrollRegion : nullptr);
+		RenderTeamScoreboard(BlueScoreboard, TEAM_BLUE, aMainTeamSize[TEAM_BLUE], IngameGlass ? &m_BlueScrollRegion : nullptr);
 	}
 	else
 	{
-		Scoreboard.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 7.5f);
+		if(IngameGlass)
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), Scoreboard, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(22.0f));
+		else
+			Scoreboard.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 7.5f);
 
 		const char *pTitle;
 		if(pGameInfoObj && (pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_GAMEOVER))
@@ -1199,39 +1726,107 @@ void CScoreboard::OnRender()
 
 		CUIRect Title;
 		Scoreboard.HSplitTop(TitleHeight, &Title, &Scoreboard);
+		if(IngameGlass)
+			TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Title);
 		RenderTitleBar(Title, TEAM_GAME, pTitle);
 
 		if(NumPlayers <= 16)
 		{
-			RenderScoreboard(Scoreboard, TEAM_GAME, 0, NumPlayers, RenderState);
+			RenderScoreboard(Scoreboard, TEAM_GAME, 0, NumPlayers, RenderState, -1, IngameGlass ? &m_MainScrollRegion : nullptr);
 		}
 		else if(NumPlayers <= 64)
 		{
-			int PlayersPerSide;
-			if(NumPlayers <= 24)
-				PlayersPerSide = 12;
-			else if(NumPlayers <= 32)
-				PlayersPerSide = 16;
-			else if(NumPlayers <= 48)
-				PlayersPerSide = 24;
-			else
-				PlayersPerSide = 32;
+			if(IngameGlass)
+			{
+				const int PlayersPerSide = (NumPlayers + 1) / 2;
+				CUIRect HeadlineRow;
+				Scoreboard.HSplitTop(22.0f, &HeadlineRow, &Scoreboard);
+				CUIRect HeadlineContent = HeadlineRow;
+				if(m_MainScrollRegion.ScrollbarShown())
+					HeadlineContent.VSplitRight(10.0f, &HeadlineContent, nullptr);
+				CUIRect LeftHead, RightHead;
+				HeadlineContent.VSplitMid(&LeftHead, &RightHead);
+				RenderScoreboard(LeftHead, TEAM_GAME, 0, PlayersPerSide, RenderState, PlayersPerSide, &m_MainScrollRegion, true, false);
+				RenderScoreboard(RightHead, TEAM_GAME, PlayersPerSide, NumPlayers, RenderState, PlayersPerSide, &m_MainScrollRegion, true, false);
+				TClientLiquidGlass::DrawIosRowSeparator(Graphics(), HeadlineRow);
 
-			CUIRect LeftScoreboard, RightScoreboard;
-			Scoreboard.VSplitMid(&LeftScoreboard, &RightScoreboard);
-			RenderScoreboard(LeftScoreboard, TEAM_GAME, 0, PlayersPerSide, RenderState);
-			RenderScoreboard(RightScoreboard, TEAM_GAME, PlayersPerSide, 2 * PlayersPerSide, RenderState);
+				CScrollRegionParams ScrollParams;
+				ScrollParams.m_ScrollbarThickness = 8.0f;
+				ScrollParams.m_ScrollbarMargin = 2.0f;
+				ScrollParams.m_ScrollbarNoOuterMargin = true;
+				ScrollParams.m_ScrollUnit = (19.5f + 1.5f) * 3.0f;
+				m_MainScrollRegion.Begin(&Scoreboard, &ScrollParams);
+				CUIRect LeftScoreboard, RightScoreboard;
+				Scoreboard.VSplitMid(&LeftScoreboard, &RightScoreboard);
+				RenderScoreboard(LeftScoreboard, TEAM_GAME, 0, PlayersPerSide, RenderState, PlayersPerSide, &m_MainScrollRegion, false, true);
+				RenderScoreboard(RightScoreboard, TEAM_GAME, PlayersPerSide, NumPlayers, RenderState, PlayersPerSide, &m_MainScrollRegion, false, true);
+				m_MainScrollRegion.End();
+			}
+			else
+			{
+				int PlayersPerSide;
+				if(NumPlayers <= 24)
+					PlayersPerSide = 12;
+				else if(NumPlayers <= 32)
+					PlayersPerSide = 16;
+				else if(NumPlayers <= 48)
+					PlayersPerSide = 24;
+				else
+					PlayersPerSide = 32;
+
+				CUIRect LeftScoreboard, RightScoreboard;
+				Scoreboard.VSplitMid(&LeftScoreboard, &RightScoreboard);
+				RenderScoreboard(LeftScoreboard, TEAM_GAME, 0, PlayersPerSide, RenderState);
+				RenderScoreboard(RightScoreboard, TEAM_GAME, PlayersPerSide, 2 * PlayersPerSide, RenderState);
+			}
 		}
 		else
 		{
 			const int NumColumns = 3;
-			const int PlayersPerColumn = std::ceil(128.0f / NumColumns);
-			CUIRect RemainingScoreboard = Scoreboard;
-			for(int i = 0; i < NumColumns; ++i)
+			const int PlayersPerColumn = (NumPlayers + NumColumns - 1) / NumColumns;
+			if(IngameGlass)
 			{
-				CUIRect Column;
-				RemainingScoreboard.VSplitLeft(Scoreboard.w / NumColumns, &Column, &RemainingScoreboard);
-				RenderScoreboard(Column, TEAM_GAME, i * PlayersPerColumn, (i + 1) * PlayersPerColumn, RenderState);
+				CUIRect HeadlineRow;
+				Scoreboard.HSplitTop(22.0f, &HeadlineRow, &Scoreboard);
+				CUIRect HeadlineContent = HeadlineRow;
+				if(m_MainScrollRegion.ScrollbarShown())
+					HeadlineContent.VSplitRight(10.0f, &HeadlineContent, nullptr);
+				CUIRect RemHead = HeadlineContent;
+				const float ColW = HeadlineContent.w / NumColumns;
+				for(int i = 0; i < NumColumns; ++i)
+				{
+					CUIRect HeadCol;
+					RemHead.VSplitLeft(ColW, &HeadCol, &RemHead);
+					RenderScoreboard(HeadCol, TEAM_GAME, i * PlayersPerColumn, (i + 1) * PlayersPerColumn, RenderState, PlayersPerColumn, &m_MainScrollRegion, true, false);
+				}
+				TClientLiquidGlass::DrawIosRowSeparator(Graphics(), HeadlineRow);
+
+				CScrollRegionParams ScrollParams;
+				ScrollParams.m_ScrollbarThickness = 8.0f;
+				ScrollParams.m_ScrollbarMargin = 2.0f;
+				ScrollParams.m_ScrollbarNoOuterMargin = true;
+				ScrollParams.m_ScrollUnit = (19.5f + 1.5f) * 3.0f;
+				m_MainScrollRegion.Begin(&Scoreboard, &ScrollParams);
+				CUIRect RemainingScoreboard = Scoreboard;
+				const float BodyColW = Scoreboard.w / NumColumns;
+				for(int i = 0; i < NumColumns; ++i)
+				{
+					CUIRect Column;
+					RemainingScoreboard.VSplitLeft(BodyColW, &Column, &RemainingScoreboard);
+					RenderScoreboard(Column, TEAM_GAME, i * PlayersPerColumn, (i + 1) * PlayersPerColumn, RenderState, PlayersPerColumn, &m_MainScrollRegion, false, true);
+				}
+				m_MainScrollRegion.End();
+			}
+			else
+			{
+				const int ClassicPlayersPerColumn = std::ceil(128.0f / NumColumns);
+				CUIRect RemainingScoreboard = Scoreboard;
+				for(int i = 0; i < NumColumns; ++i)
+				{
+					CUIRect Column;
+					RemainingScoreboard.VSplitLeft(Scoreboard.w / NumColumns, &Column, &RemainingScoreboard);
+					RenderScoreboard(Column, TEAM_GAME, i * ClassicPlayersPerColumn, (i + 1) * ClassicPlayersPerColumn, RenderState);
+				}
 			}
 		}
 	}
@@ -1243,21 +1838,24 @@ void CScoreboard::OnRender()
 		// 高 80 = 内边距7 + 3×按钮20 + 2×间距3 + 内边距7
 		const float PanelW = 34.0f;
 		const float PanelH = 80.0f;
-		const float PanelX = Scoreboard.x - PanelW - 10.0f;
+		const float LeftAnchorX = IngameGlass ? FriendsPanel.x : ScoreboardOuter.x;
+		const float PanelX = LeftAnchorX - PanelW - 10.0f;
 		// 窄窗口或高 UI 缩放时 Scoreboard.x 可能小于面板宽度；以前 clamp 到
 		// x=10，结果面板压进计分板左列。空间不足时宁可不画，也不覆盖名单。
 		if(PanelX >= 10.0f)
 		{
 			CUIRect MediaPanel;
 			MediaPanel.x = PanelX;
-			MediaPanel.y = Scoreboard.y;
+			MediaPanel.y = ScoreboardOuter.y;
 			MediaPanel.w = PanelW;
 			MediaPanel.h = PanelH;
 			RenderMediaPanel(MediaPanel);
 		}
 	}
 
-	CUIRect Spectators = {(Screen.w - ScoreboardSmallWidth) / 2.0f, Scoreboard.y + Scoreboard.h + 5.0f, ScoreboardSmallWidth, 100.0f};
+	const float SpecWidth = std::min(ScoreboardSmallWidth, ScoreboardOuter.w);
+	const float SpecX = IngameGlass ? (ScoreboardOuter.x + (ScoreboardOuter.w - SpecWidth) * 0.5f) : ((Screen.w - ScoreboardSmallWidth) / 2.0f);
+	CUIRect Spectators = {SpecX, ScoreboardOuter.y + ScoreboardOuter.h + 5.0f, IngameGlass ? SpecWidth : ScoreboardSmallWidth, 100.0f};
 	if(pGameInfoObj && (pGameInfoObj->m_ScoreLimit || pGameInfoObj->m_TimeLimit || (pGameInfoObj->m_RoundNum && pGameInfoObj->m_RoundCurrent)))
 	{
 		CUIRect Goals;
@@ -1470,9 +2068,17 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 
 	bool IsSpectating = pScoreboard->GameClient()->m_Snap.m_SpecInfo.m_Active && pScoreboard->GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == pPopupContext->m_ClientId;
 	ColorRGBA SpectateButtonColor = ColorRGBA(1.0f, 1.0f, 1.0f, (IsSpectating ? 0.25f : 0.5f) * pUi->ButtonColorMul(&pPopupContext->m_SpectateButton));
+	CUIRect FoeButtonRect = Container;
+	const bool ShowFoeButton = !pPopupContext->m_IsLocal;
 	if(!pPopupContext->m_IsSpectating)
 	{
-		if(pUi->DoButton_PopupMenu(&pPopupContext->m_SpectateButton, Localize("Spectate"), &Container, FontSize, TEXTALIGN_MC, 0.0f, false, true, SpectateButtonColor))
+		CUIRect SpecButtonRect = Container;
+		if(ShowFoeButton)
+		{
+			SpecButtonRect.VSplitRight(24.0f, &SpecButtonRect, &FoeButtonRect);
+			SpecButtonRect.VSplitRight(3.0f, &SpecButtonRect, nullptr);
+		}
+		if(pUi->DoButton_PopupMenu(&pPopupContext->m_SpectateButton, Localize("Spectate"), &SpecButtonRect, FontSize, TEXTALIGN_MC, 0.0f, false, true, SpectateButtonColor))
 		{
 			if(IsSpectating)
 			{
@@ -1498,6 +2104,23 @@ CUi::EPopupMenuFunctionResult CScoreboard::CScoreboardPopupContext::Render(void 
 				}
 			}
 		}
+	}
+	if(ShowFoeButton)
+	{
+		static CButtonContainer s_ScoreboardBlacklistAction;
+		const ColorRGBA FoeBtnCol = Client.m_Foe ?
+			ColorRGBA(0.96f, 0.27f, 0.24f, 0.85f * pUi->ButtonColorMul(&s_ScoreboardBlacklistAction)) :
+			ColorRGBA(1.0f, 1.0f, 1.0f, 0.22f * pUi->ButtonColorMul(&s_ScoreboardBlacklistAction));
+		if(pUi->DoButton_FontIcon(&s_ScoreboardBlacklistAction, FontIcon::SKULL, Client.m_Foe ? 1 : 0, &FoeButtonRect, BUTTONFLAG_LEFT, IGraphics::CORNER_ALL, true, FoeBtnCol))
+		{
+			if(Client.m_Foe)
+				pScoreboard->GameClient()->Foes()->RemoveFriend(Client.m_aName, Client.m_aClan);
+			else
+				pScoreboard->GameClient()->Foes()->AddFriend(Client.m_aName, Client.m_aClan);
+			Client.m_Foe = !Client.m_Foe;
+		}
+		pScoreboard->GameClient()->m_Tooltips.DoToolTip(&s_ScoreboardBlacklistAction, &FoeButtonRect,
+			Client.m_Foe ? TCLocalize("Remove from blacklist") : TCLocalize("Add to blacklist (skull & mute chat)"));
 	}
 
 	return CUi::POPUP_KEEP_OPEN;

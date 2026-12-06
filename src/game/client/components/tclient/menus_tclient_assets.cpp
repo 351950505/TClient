@@ -14,6 +14,7 @@
 #include <engine/textrender.h>
 
 #include <game/client/components/menus.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_scrollregion.h>
@@ -338,12 +339,24 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 	MainView.HSplitBottom(BottomHeight, &Content, &Bottom);
 
 	// ---- 左右两栏 ---------------------------------------------------------
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect LeftPanel, RightPanel;
-	Content.VSplitMid(&LeftPanel, &RightPanel, 8.0f);
-	LeftPanel.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
-	RightPanel.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
-	LeftPanel.Margin(6.0f, &LeftPanel);
-	RightPanel.Margin(6.0f, &RightPanel);
+	Content.VSplitMid(&LeftPanel, &RightPanel, LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 8.0f);
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), LeftPanel);
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), RightPanel);
+		Bottom.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &Bottom);
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), Bottom);
+		Bottom.Margin(TClientLiquidGlass::Px(8.0f), &Bottom);
+	}
+	else
+	{
+		LeftPanel.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
+		RightPanel.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
+	}
+	LeftPanel.Margin(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 6.0f, &LeftPanel);
+	RightPanel.Margin(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 6.0f, &RightPanel);
 
 	CUIRect LeftTitle, LeftCanvas, LeftBottom, LeftSearchRow, LeftAssetRow;
 	LeftPanel.HSplitTop(LineSize, &LeftTitle, &LeftPanel);

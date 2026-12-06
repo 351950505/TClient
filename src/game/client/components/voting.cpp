@@ -12,6 +12,7 @@
 
 #include <game/client/components/scoreboard.h>
 #include <game/client/components/sounds.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tclient/modern_ui.h>
 #include <game/client/gameclient.h>
 #include <game/localization.h>
@@ -347,22 +348,31 @@ void CVoting::Render()
 		return;
 	}
 
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	TClientLiquidGlass::CFrameScope GlassScope(IngameGlass);
 	// TClient
-	if(g_Config.m_TcMiniVoteHud > 0 && !g_Config.m_TcModernVote)
+	if(g_Config.m_TcMiniVoteHud > 0 && !g_Config.m_TcModernVote && !IngameGlass)
 	{
 		GameClient()->m_TClient.RenderMiniVoteHud();
 		return;
 	}
 
-	const bool Modern = g_Config.m_TcModernVote != 0;
-	CUIRect View = {Modern ? 5.0f : 0.0f, 60.0f, Modern ? 140.0f : 120.0f, Modern ? 60.0f : 54.0f};
-	View.Draw(Modern ? TClientModernUi::Background(0.8f) : ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), Modern ? IGraphics::CORNER_ALL : IGraphics::CORNER_R, Modern ? 5.0f : 3.0f);
-	if(Modern)
+	const bool Modern = IngameGlass || g_Config.m_TcModernVote != 0;
+	CUIRect View = {Modern ? 6.0f : 0.0f, 58.0f, Modern ? 144.0f : 120.0f, Modern ? 62.0f : 54.0f};
+	if(IngameGlass)
 	{
-		CUIRect Accent = {View.x, View.y + 5.0f, 1.5f, View.h - 10.0f};
-		Accent.Draw(TClientModernUi::Accent(View.x, View.y), IGraphics::CORNER_ALL, 0.75f);
+		TClientLiquidGlass::DrawHudGlass(Graphics(), View, IGraphics::CORNER_ALL, 8.5f);
 	}
-	View.Margin(Modern ? 6.0f : 3.0f, &View);
+	else
+	{
+		View.Draw(Modern ? TClientModernUi::Background(0.8f) : ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), Modern ? IGraphics::CORNER_ALL : IGraphics::CORNER_R, Modern ? 5.0f : 3.0f);
+		if(Modern)
+		{
+			CUIRect Accent = {View.x, View.y + 5.0f, 1.5f, View.h - 10.0f};
+			Accent.Draw(TClientModernUi::Accent(View.x, View.y), IGraphics::CORNER_ALL, 0.75f);
+		}
+	}
+	View.Margin(Modern ? 6.5f : 3.0f, &View);
 
 	SLabelProperties Props;
 	Props.m_EllipsisAtEnd = true;
@@ -445,9 +455,10 @@ void CVoting::RenderVoteCounts(CUIRect View, float FontSize) const
 
 void CVoting::RenderBars(CUIRect Bars) const
 {
-	if(g_Config.m_TcModernVote)
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(IngameGlass || g_Config.m_TcModernVote)
 	{
-		Bars.Draw(ColorRGBA(1, 1, 1, 0.12f), IGraphics::CORNER_ALL, Bars.h / 2.0f);
+		Bars.Draw(ColorRGBA(1, 1, 1, IngameGlass ? 0.14f : 0.12f), IGraphics::CORNER_ALL, Bars.h / 2.0f);
 		const int Total = std::max(0, m_Total);
 		if(Total > 0)
 		{
@@ -456,9 +467,9 @@ void CVoting::RenderBars(CUIRect Bars) const
 			CUIRect YesArea = {Bars.x, Bars.y, Bars.w * Yes / Total, Bars.h};
 			CUIRect NoArea = {Bars.x + Bars.w - Bars.w * No / Total, Bars.y, Bars.w * No / Total, Bars.h};
 			if(Yes > 0)
-				YesArea.Draw(ColorRGBA(0.25f, 0.85f, 0.5f, 0.95f), IGraphics::CORNER_NONE, 0.0f);
+				YesArea.Draw(ColorRGBA(0.20f, 0.84f, 0.48f, 0.95f), IngameGlass ? IGraphics::CORNER_ALL : IGraphics::CORNER_NONE, IngameGlass ? YesArea.h / 2.0f : 0.0f);
 			if(No > 0)
-				NoArea.Draw(ColorRGBA(0.95f, 0.3f, 0.35f, 0.95f), IGraphics::CORNER_NONE, 0.0f);
+				NoArea.Draw(ColorRGBA(1.0f, 0.28f, 0.34f, 0.95f), IngameGlass ? IGraphics::CORNER_ALL : IGraphics::CORNER_NONE, IngameGlass ? NoArea.h / 2.0f : 0.0f);
 		}
 		return;
 	}

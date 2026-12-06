@@ -1156,6 +1156,60 @@ On Gores, shows your finish progress or that of the player you are watching. No 
 On Gores, show your finish progress. When spectating, show the selected player instead.
 == 只在 Gores 顯示終點進度；觀戰時顯示所選玩家的進度。
 
+Basic · DDNet
+== 基礎 · DDNet
+
+Extensions · TClient
+== 擴充功能 · TClient
+
+Personal
+== 個人
+
+Continue last server
+== 繼續上次的伺服器
+
+Reconnect
+== 重連
+
+Browse servers
+== 瀏覽伺服器列表
+
+Home
+== 主頁
+
+Server list
+== 伺服器列表
+
+Local test server
+== 本機測試服
+
+Client settings
+== 用戶端設定
+
+Demo recordings
+== 重播錄影
+
+Map editor
+== 地圖編輯器
+
+Original coral
+== 原稿珊瑚色
+
+Follow interface accent
+== 跟隨介面強調色
+
+Out-of-game menu style
+== 遊戲外選單樣式
+
+Liquid glass changes only the out-of-game menus. It is disabled by default.
+== 液態玻璃只會影響遊戲外選單，預設為關閉。
+
+Liquid glass changes only the out-of-game menus. This test build has it enabled by default.
+== 液態玻璃只會影響遊戲外選單，本測試版預設開啟。
+
+No matching settings
+== 沒有符合的設定項目
+
 
 
 
@@ -1271,3 +1325,414 @@ Weapon switching
 
 Hammer / gun toggle
 == 錘子 / 手槍切換鍵
+
+Loaded
+== 已拉取
+
++ Add tab
+== + 新增分類
+
+Add category / tag
+== 新增分類／標籤
+
+Copy address
+== 複製位址
+
+Details
+== 詳情
+
+Favorited ★
+== 已收藏 ★
+
+Friends in server
+== 顯示好友所在伺服器
+
+Low ping first
+== 優先低延遲
+
+Refresh list
+== 重新整理列表
+
+Connect server
+== 連線伺服器
+
+Join server
+== 進入伺服器
+
+Filters
+== 篩選
+
+Whisper
+== 密語
+
+%d available
+== %d 人可觀戰
+
+Active sub-team
+== 目前所在分隊
+
+Applies live
+== 即時生效
+
+Audio & Alerts
+== 聲音與提示
+
+Available in Race mode while in game
+== 僅在競速模式出戰時可用
+
+Call this vote
+== 發起此投票
+
+Chat & Social Overlays
+== 聊天與社交疊層
+
+Chat sound volume
+== 聊天提示音量
+
+Classic score/time box in bottom-right
+== 右下角經典分數與時間框
+
+Coordinates and velocity readout
+== 座標與水平/垂直速度讀數
+
+Copied
+== 已複製
+
+Current match & team
+== 目前對局與隊伍
+
+Dummy actions
+== 分身動作提示
+
+Dynamic Island
+== 頂部動態島
+
+Enter spectate
+== 進入觀戰
+
+Estimated race completion percentage
+== 估算競速地圖完成度百分比
+
+Exit spectate
+== 退出觀戰
+
+Focus & Sound Alerts
+== 專注與提示音
+
+Follow custom UI accent
+== 跟隨自訂介面強調色
+
+Following
+== 正在跟隨
+
+Free camera
+== 自由視角
+
+Freeze pain sound
+== 凍結慘叫音效
+
+Freeze progress bar
+== 凍結解凍進度條
+
+Freeze/fail statistics board
+== 凍結與落水統計榜
+
+Frosted chat container and smooth fade
+== 半透聊天框體與平滑漸隱
+
+Game sound volume
+== 遊戲動作音量
+
+HUD & Display
+== HUD 與顯示
+
+Health, shield & ammo
+== 生命、護盾與彈藥
+
+Highlighted chat alert
+== 提及高亮提示音
+
+In-game
+== 對局內
+
+In-game quick settings
+== 對局中快捷設定
+
+In-game settings
+== 局內設定
+
+Kill & respawn
+== 自殺重生
+
+Kill messages
+== 擊殺與過關播報
+
+Left HUD & Core Status
+== 左側武器欄與核心狀態
+
+Left click: toggle empty team / Team 0 · Right click: enter team number
+== 左鍵：切換空隊 / 0 隊 · 右鍵：輸入隊伍號
+
+Liquid Glass Material
+== 液態玻璃材質
+
+Liquid Glass UI
+== 液態玻璃介面
+
+List players currently watching you
+== 列出目前正在觀戰你的玩家
+
+Lock team
+== 鎖定隊伍
+
+Map sound volume
+== 地圖背景音量
+
+Master HUD visibility
+== HUD 總開關
+
+Master volume
+== 主音量
+
+Match time
+== 本局用時
+
+Material & Chat
+== 材質與聊天
+
+Modern chat bubble
+== 現代聊天氣泡
+
+Mute when window inactive
+== 切到背景自動靜音
+
+Network prediction timing indicator
+== 網路預測裕量指示
+
+Ninja bar & timer
+== 忍者進度條與計時
+
+No matching vote options
+== 沒有符合的投票項
+
+No players in game
+== 目前無出戰玩家
+
+Off uses signature coral; On follows theme accent
+== 關閉時使用標誌珊瑚色；開啟時跟隨主題色
+
+Open lobby · Team 0
+== 公共大廳 · 0 隊
+
+Panel surface density
+== 面板底色濃度
+
+Pause tee
+== 暫停角色
+
+Ping wheel volume
+== 標記輪盤音量
+
+Play alert when your name is mentioned
+== 聊天提及你名字時播放提醒
+
+Play long pain sound when shooting in freeze
+== 凍結狀態下開火播放長慘叫音
+
+Play notification sound for all-chat
+== 公共聊天收到訊息時播放提示音
+
+Play notification sound for team chat
+== 隊伍聊天收到訊息時播放提示音
+
+Position & speed
+== 位置與速度遙測
+
+Practice mode
+== 練習模式
+
+Prediction margin
+== 預測裕量指示
+
+Public chat sound
+== 公共聊天提示音
+
+Quick match actions
+== 常用對局指令
+
+Quick settings
+== 快捷設定
+
+Resume game
+== 繼續遊戲
+
+Right Overlays (Classic)
+== 右側資訊疊層（原版佈局）
+
+Save progress
+== 儲存進度
+
+Score display
+== 右下角分數顯示
+
+Select an item to call vote
+== 請先選擇一項投票
+
+Selected:
+== 已選：
+
+Show FPS
+== 顯示幀率 FPS
+
+Show current spectator counter
+== 顯示目前觀戰人數計數
+
+Show dummy hammer/hook indicator
+== 顯示分身錘子與出鉤動作狀態
+
+Show freeze bar under frozen tees
+== 在被凍結角色腳下顯示進度條
+
+Show hearts, armor and ammo count
+== 顯示愛心、護盾與武器彈藥餘量
+
+Show in-game HUD overlays
+== 控制遊戲內全部 HUD 疊層顯隱
+
+Show ninja duration bar in HUD
+== 在武器欄顯示忍者剩餘時間條
+
+Show weapon & finish feed on the right
+== 在右上角顯示擊殺與完賽播報
+
+Silence audio while alt-tabbed
+== 視窗未啟用時自動靜音
+
+Single-key shortcuts
+== 單鍵直達
+
+Spectate target
+== 觀戰選人
+
+Spectating match
+== 正在觀戰對局
+
+Spectator count
+== 觀戰人數計數
+
+Spectator names
+== 觀戰者名單
+
+Switch team
+== 切換隊伍
+
+Team
+== 隊伍
+
+Team chat sound
+== 隊伍聊天提示音
+
+Team match
+== 團隊對抗
+
+Team size
+== 本隊人數
+
+Toggle
+== 切換
+
+Top capsule bar for time, network and media
+== 頂部時間、網路與媒體膠囊條
+
+Top-right real-time frame rate
+== 右上角即時幀率讀數
+
+Turn off to revert immediately to classic UI
+== 關閉後立即切回經典介面
+
+Volume Mixer
+== 音量混音
+
+Zoom
+== 視野縮放
+
+players
+== 人
+
+Add to blacklist (skull & mute chat)
+== 加入黑名單（頭頂骷髏並封鎖發言）
+
+Blacklist
+== 黑名單
+
+Mute chat
+== 禁言
+
+Mute emotes
+== 禁表情
+
+Muted by blacklist
+== 已由黑名單封鎖發言
+
+No matching players
+== 沒有符合的玩家
+
+Remove from blacklist
+== 移出黑名單
+
+Adapt prediction margin to ping & jitter
+== 根據目前延遲與抖動自動調節預測裕量
+
+Aiming & Anti-Latency
+== 瞄準與抗延遲
+
+Apply visual prediction to other players
+== 對其他玩家角色同步套用視覺預測
+
+Clamp visual prediction outside freeze
+== 限制視覺預測不越入凍結磚塊
+
+Client-side prediction to cut visual input lag
+== 本機提前預測輸入以減少操作畫面延遲
+
+Fast Input
+== 快速輸入
+
+High-precision intra-tick aim angle
+== Tick 內高精度滑鼠瞄準角度取樣
+
+NovaPilot adaptive jitter pipeline
+== NovaPilot 自適應抖動緩衝管線
+
+NovaPilot+ adaptive jitter pipeline
+== NovaPilot+ 自適應抖動緩衝管線
+
+Pure visual linear tee interpolation
+== 僅畫面層面的角色線性平滑插值
+
+Resend unconfirmed input packets
+== 重送未確認的輸入封包以抵抗掉包
+
+Separate hook prediction timing
+== 獨立調節出鉤預測時間量
+
+Smooth trajectory curve rendering
+== 平滑曲線軌跡渲染
+
+Space packet copies a few ms apart
+== 將冗餘封包錯峰間隔幾毫秒送出
+
+Update hook angle mid-tick
+== 在 Tick 中途即時重算鉤子方向
+
+Left click: switch to saved team / Team 0 · Right click or wheel: set & remember team number
+== 左鍵：切換常用隊 / 0 隊 · 右鍵或滾輪：設定並永久記住隊伍號
+
+Save
+== 儲存
+
+Chat & Alerts
+== 聊天與提示音
+
+No ghost files for this map
+== 目前地圖暫無影子紀錄

@@ -23,6 +23,17 @@ KNOWN_DISABLED = {
     "ReplaceWords.DISABLED_Cyrillic",
     "ReplaceWords.DISABLED_Spread",
 }
+WINDOWS_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+
+
+def parse_jobs(value):
+    try:
+        jobs = int(value)
+    except (TypeError, ValueError) as error:
+        raise argparse.ArgumentTypeError("--jobs 必须是大于等于 1 的整数") from error
+    if jobs < 1:
+        raise argparse.ArgumentTypeError("--jobs 必须是大于等于 1 的整数")
+    return jobs
 
 
 def digest_bytes(data):
@@ -39,7 +50,7 @@ def file_digest(path):
 
 def git(repo, *args):
     result = subprocess.run(["git", "--no-optional-locks", "-C", str(repo), *args],
-                            capture_output=True, timeout=60)
+                            capture_output=True, timeout=60, creationflags=WINDOWS_NO_WINDOW)
     if result.returncode:
         raise RuntimeError("Git 检查失败：" + result.stderr.decode("utf-8", errors="replace")[-1000:])
     return result.stdout
@@ -111,7 +122,8 @@ def validate_baseline(report, identity, tool_fingerprint, required_ids):
         if digest_bytes(json.dumps(files, sort_keys=True, ensure_ascii=True).encode()) != report["identity"]["fingerprint"]:
             return False, "基线输入指纹不匹配"
         result = subprocess.run(["git", "-C", identity["repo"], "merge-base", "--is-ancestor",
-                                 report["identity"]["head"], identity["head"]], capture_output=True, timeout=30)
+                                 report["identity"]["head"], identity["head"]],
+                                capture_output=True, timeout=30, creationflags=WINDOWS_NO_WINDOW)
         if result.returncode:
             return False, "基线提交不存在或不在当前开发历史中"
         return True, "完整自动回归基线有效（仅用来选测，不复用通过结果）"
@@ -358,7 +370,7 @@ def stop_process(process):
     # Only the PID created by this invocation, never kill by executable name.
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
-                       capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW)
+                       capture_output=True, timeout=15, creationflags=WINDOWS_NO_WINDOW)
     else:
         try:
             os.killpg(process.pid, signal.SIGKILL)
@@ -396,7 +408,7 @@ def wait_log_release(path):
 
 def run_command(argv, cwd, log_path, timeout=120, env=None, allow_msvc_vctip=False):
     started = time.monotonic()
-    kwargs = ({"creationflags": subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+    kwargs = ({"creationflags": WINDOWS_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.BELOW_NORMAL_PRIORITY_CLASS}
               if os.name == "nt" else {"start_new_session": True})
     result = {"status": "PASS", "reason": "命令完成", "returncode": None, "log": str(log_path)}
     job = None
@@ -487,23 +499,27 @@ def read_log(path):
         return stream.read(LOG_LIMIT).decode("utf-8", errors="replace")
 
 
-def test_environment(temporary, parent):
+def test_environment(temporary, parent, jobs=2):
     # Offline mode is forced for all registered suites, not inherited from a
     # potentially network-enabled Cargo configuration in the parent shell.
+    jobs = parse_jobs(jobs)
+    mp_count = "1" if jobs <= 2 else str(jobs)
     clean = {k: v for k, v in parent.items() if not k.upper().startswith(("GTEST_", "TESTBRIDGE_"))}
     return {**clean, "TEMP": temporary, "TMP": temporary, "TMPDIR": temporary,
-            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "CMAKE_BUILD_PARALLEL_LEVEL": "2",
-            "CL_MPCount": "1", "MSBUILDDISABLENODEREUSE": "1",
+            "PYTHONDONTWRITEBYTECODE": "1", "PYTHONUTF8": "1", "CMAKE_BUILD_PARALLEL_LEVEL": str(jobs),
+            "CL_MPCount": mp_count, "MSBUILDDISABLENODEREUSE": "1",
             "VCTIP_DISABLE": "1", "VSCMD_SKIP_SENDTELEMETRY": "1", "DOTNET_CLI_TELEMETRY_OPTOUT": "1",
-            "DOTNET_CLI_USE_MSBUILD_SERVER": "0", "CARGO_NET_OFFLINE": "true", "CARGO_BUILD_JOBS": "2",
+            "DOTNET_CLI_USE_MSBUILD_SERVER": "0", "CARGO_NET_OFFLINE": "true", "CARGO_BUILD_JOBS": str(jobs),
             "GIT_ALLOW_PROTOCOL": "file",
-            "RUST_TEST_THREADS": "2"}
+            "RUST_TEST_THREADS": str(jobs)}
 
 
-def build_command(cmake, build_dir, generator, targets):
-    command = [str(cmake), "--build", str(build_dir), "--config", "Release", "--target", *targets, "--parallel", "2"]
+def build_command(cmake, build_dir, generator, targets, jobs=2):
+    jobs = parse_jobs(jobs)
+    mp_count = 1 if jobs <= 2 else jobs
+    command = [str(cmake), "--build", str(build_dir), "--config", "Release", "--target", *targets, "--parallel", str(jobs)]
     if generator.startswith("Visual Studio"):
-        command += ["--", "/nr:false", "/p:CL_MPCount=1"]
+        command += ["--", "/nr:false", f"/p:CL_MPCount={mp_count}"]
     return command
 
 
@@ -581,7 +597,7 @@ def run_native(repo, build_dir, output, env, binary):
         return result
 
 
-def execute_suite(suite, repo, output, build_dir, built, env):
+def execute_suite(suite, repo, output, build_dir, built, env, jobs=2):
     identifier = suite["id"]
     if suite["type"] == "build":
         if not build_dir:
@@ -602,7 +618,7 @@ def execute_suite(suite, repo, output, build_dir, built, env):
             cmake = cache.get("CMAKE_COMMAND") or shutil.which("cmake")
             if not cmake or not Path(cmake).is_file():
                 return {"status": "BLOCKED", "reason": "缺少 cmake，请先准备构建环境"}
-            result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), ["game-client", "testrunner"]),
+            result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), ["game-client", "testrunner"], jobs=jobs),
                                  repo, output / (identifier + ".log"), 3600, env,
                                  allow_msvc_vctip=cache.get("CMAKE_GENERATOR", "").startswith("Visual Studio"))
             if result["status"] == "PASS":
@@ -643,7 +659,7 @@ def execute_suite(suite, repo, output, build_dir, built, env):
             cmake = cache.get("CMAKE_COMMAND") or shutil.which("cmake")
             if not cmake or not Path(cmake).is_file():
                 return {"status": "BLOCKED", "reason": "当前构建目录的 CMake 不可用"}
-            result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), [suite["target"]]),
+            result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), [suite["target"]], jobs=jobs),
                                  repo, output / (identifier + ".log"), suite.get("timeout", 3600), env)
             if result["status"] == "PASS":
                 result.update(evaluate_output(suite["contract"], read_log(output / (identifier + ".log")),
@@ -726,6 +742,7 @@ def main(argv=None):
     parser.add_argument("--baseline", type=Path, help="上次本工具完整 full 通过的 report.json；只用于选测")
     parser.add_argument("--build-dir", type=Path, help="显式选择现有构建目录；不会自动配置/下载依赖")
     parser.add_argument("--output-dir", type=Path, help="仓库外的新目录；默认系统临时目录")
+    parser.add_argument("--jobs", type=parse_jobs, default=2, help="构建与测试并行度（默认 2）")
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     output = args.output_dir.resolve() if args.output_dir else Path(tempfile.mkdtemp(prefix="tclient-verification-"))
@@ -755,7 +772,7 @@ def main(argv=None):
     else:
         changes = git_changed_paths(repo)
     selection = plan_tests(args.mode, changes, SUITES, trusted_baseline=trusted, baseline_reason=reason)
-    report = {"schema_version": SCHEMA_VERSION, "mode": args.mode, "identity": identity,
+    report = {"schema_version": SCHEMA_VERSION, "mode": args.mode, "jobs": args.jobs, "identity": identity,
               "tool_fingerprint": tool, "baseline_valid": trusted, "baseline_reason": reason,
               "changes": changes, "selection": selection, "results": [], "required_ids": [s["id"] for s in SUITES],
               "automatic_status": "NOT_RUN", "complete": False, "coverage_gaps": COVERAGE_GAPS,
@@ -766,12 +783,12 @@ def main(argv=None):
         return 0
     built = False
     with tempfile.TemporaryDirectory(prefix="tclient-test-tmp-") as temporary:
-        env = test_environment(temporary, os.environ.copy())
+        env = test_environment(temporary, os.environ.copy(), jobs=args.jobs)
         for selected in selection["selected"]:
             suite = next(s for s in SUITES if s["id"] == selected["id"])
             print("运行：" + suite["id"], flush=True)
             try:
-                result = execute_suite(suite, repo, output, build_dir, built, env)
+                result = execute_suite(suite, repo, output, build_dir, built, env, jobs=args.jobs)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 result = {"status": "BLOCKED", "reason": str(error)}
             result.update(id=suite["id"], evidence=suite["evidence"], selected_because=selected["reason"])

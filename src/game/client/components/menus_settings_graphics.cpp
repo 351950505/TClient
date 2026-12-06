@@ -7,6 +7,7 @@
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tooltips.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
@@ -14,6 +15,7 @@
 #include <game/client/ui_scrollregion.h>
 #include <game/localization.h>
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <numeric>
@@ -53,16 +55,35 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 		s_InitDisplayAllVideoModes = g_Config.m_GfxDisplayAllVideoModes;
 	}
 
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect ModeList, ModeLabel;
-	MainView.VSplitLeft(350.0f, &MainView, &ModeList);
-	ModeList.HSplitTop(24.0f, &ModeLabel, &ModeList);
-	MainView.VSplitLeft(340.0f, &MainView, nullptr);
+	if(LiquidGlass)
+	{
+		const float ColumnGap = TClientLiquidGlass::Px(14.0f);
+		const float ModeListWidth = std::clamp(MainView.w * 0.40f, TClientLiquidGlass::Px(180.0f), TClientLiquidGlass::Px(300.0f));
+		MainView.VSplitRight(ModeListWidth, &MainView, &ModeList);
+		MainView.VSplitRight(ColumnGap, &MainView, nullptr);
+		ModeList.HSplitTop(TClientLiquidGlass::Px(24.0f), &ModeLabel, &ModeList);
+	}
+	else if(MainView.w < 700.0f)
+	{
+		const float LeftWidth = MainView.w * 0.56f;
+		MainView.VSplitLeft(LeftWidth, &MainView, &ModeList);
+		ModeList.VSplitLeft(10.0f, nullptr, &ModeList);
+		ModeList.HSplitTop(24.0f, &ModeLabel, &ModeList);
+	}
+	else
+	{
+		MainView.VSplitLeft(350.0f, &MainView, &ModeList);
+		ModeList.HSplitTop(24.0f, &ModeLabel, &ModeList);
+		MainView.VSplitLeft(340.0f, &MainView, nullptr);
+	}
 
 	// display mode list
 	static CListBox s_ListBox;
-	static const float sc_RowHeightResList = 22.0f;
-	static const float sc_FontSizeResListHeader = 12.0f;
-	static const float sc_FontSizeResList = 10.0f;
+	const float RowHeightResList = LiquidGlass ? TClientLiquidGlass::Px(22.0f) : 22.0f;
+	const float FontSizeResListHeader = LiquidGlass ? TClientLiquidGlass::Px(12.0f) : 12.0f;
+	const float FontSizeResList = LiquidGlass ? TClientLiquidGlass::Px(10.5f) : 10.0f;
 
 	{
 		int G = std::gcd(g_Config.m_GfxScreenWidth, g_Config.m_GfxScreenHeight);
@@ -73,12 +94,15 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 			g_Config.m_GfxScreenRefreshRate,
 			g_Config.m_GfxScreenWidth / G,
 			g_Config.m_GfxScreenHeight / G);
-		Ui()->DoLabel(&ModeLabel, aBuf, sc_FontSizeResListHeader, TEXTALIGN_MC);
+		SLabelProperties HeaderProps;
+		HeaderProps.m_MaxWidth = std::max(0.0f, ModeLabel.w);
+		HeaderProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&ModeLabel, aBuf, FontSizeResListHeader, TEXTALIGN_MC, HeaderProps);
 	}
 
 	int OldSelected = -1;
 	s_ListBox.SetActive(!Ui()->IsPopupOpen());
-	s_ListBox.DoStart(sc_RowHeightResList, s_NumNodes, 1, 3, OldSelected, &ModeList);
+	s_ListBox.DoStart(RowHeightResList, s_NumNodes, 1, 3, OldSelected, &ModeList);
 
 	for(int i = 0; i < s_NumNodes; ++i)
 	{
@@ -95,7 +119,10 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 
 		int G = std::gcd(s_aModes[i].m_WindowWidth, s_aModes[i].m_WindowHeight);
 		str_format(aBuf, sizeof(aBuf), " %dx%d @%dhz (%d:%d)", s_aModes[i].m_CanvasWidth, s_aModes[i].m_CanvasHeight, s_aModes[i].m_RefreshRate, s_aModes[i].m_WindowWidth / G, s_aModes[i].m_WindowHeight / G);
-		Ui()->DoLabel(&Item.m_Rect, aBuf, sc_FontSizeResList, TEXTALIGN_ML);
+		SLabelProperties ItemProps;
+		ItemProps.m_MaxWidth = std::max(0.0f, Item.m_Rect.w);
+		ItemProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&Item.m_Rect, aBuf, FontSizeResList, TEXTALIGN_ML, ItemProps);
 	}
 
 	const int NewSelected = s_ListBox.DoEnd();
@@ -105,6 +132,7 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 		g_Config.m_GfxScreenHeight = s_aModes[NewSelected].m_WindowHeight;
 		g_Config.m_GfxScreenRefreshRate = s_aModes[NewSelected].m_RefreshRate;
 		Graphics()->ResizeToScreen();
+		TClientLiquidGlass::SetFrameAspect(Graphics()->ScreenAspect(), TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0));
 	}
 
 	// switches

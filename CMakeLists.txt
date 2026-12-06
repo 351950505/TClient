@@ -146,6 +146,7 @@ option(MYSQL "Enable mysql support" OFF)
 option(TEST_MYSQL "Test mysql support in unit tests (also sets -DMYSQL=ON)" OFF)
 option(AUTOUPDATE "Enable the autoupdater" OFF)
 option(TCLIENT_RELEASE_MIRRORS "Embed mirrors verified for this release build" OFF)
+option(TCLIENT_TEST_GLASS_DEFAULT "UI test packages: default tc_ui_liquid_glass to 1 in this build; release builds keep it off" OFF)
 option(INFORM_UPDATE "Inform about available updates" ON)
 option(VIDEORECORDER "Enable video recording support via FFmpeg" ON)
 option(UPNP "Enable UPnP support" OFF)
@@ -2931,6 +2932,7 @@ if(CLIENT)
     components/tclient/hud_map_progress.h
     components/tclient/island_music.cpp
     components/tclient/island_music.h
+    components/tclient/liquid_glass.h
     components/tclient/lyric_parser.cpp
     components/tclient/lyric_parser.h
     components/tclient/map_progress.h
@@ -2966,6 +2968,8 @@ if(CLIENT)
     components/tclient/scripting.h
     components/tclient/scripting/impl.cpp
     components/tclient/scripting/impl.h
+    components/tclient/settings_search.h
+    components/tclient/settings_search_index.h
     components/tclient/skinprofiles.cpp
     components/tclient/skinprofiles.h
     components/tclient/spectator_friends.h
@@ -3330,6 +3334,13 @@ if(CLIENT)
       message(FATAL_ERROR "Run the release mirror probe before enabling TCLIENT_RELEASE_MIRRORS")
     endif()
     target_compile_definitions(game-client PRIVATE CONF_TCLIENT_RELEASE_MIRRORS)
+  endif()
+
+  if(TCLIENT_TEST_GLASS_DEFAULT)
+    # UI 测试包构建：tc_ui_liquid_glass 默认 1，并在提示文案里说明本测试版默认开启。
+    # 正式构建不打开，默认仍为 0。默认值本身由 engine-shared 的 config.cpp 注册。
+    target_compile_definitions(engine-shared PRIVATE CONF_TCLIENT_TEST_GLASS_DEFAULT)
+    target_compile_definitions(game-client PRIVATE CONF_TCLIENT_TEST_GLASS_DEFAULT)
   endif()
 
   if(GLEW_BUNDLED)
@@ -3801,6 +3812,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     tclient_hook_tile_test.cpp
     tclient_hud_map_progress_test.cpp
     tclient_jitter_buffer_test.cpp
+    tclient_liquid_glass_test.cpp
     tclient_map_progress_test.cpp
     tclient_me_binds_test.cpp
     tclient_prediction_world_copy_test.cpp
@@ -3857,6 +3869,10 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
   )
   target_link_libraries(${TARGET_TESTRUNNER} ${PNG_LIBRARIES} ${GTEST_LIBRARIES} ${LIBS_SERVER})
   target_include_directories(${TARGET_TESTRUNNER} SYSTEM PRIVATE ${GTEST_INCLUDE_DIRS})
+  if(TCLIENT_TEST_GLASS_DEFAULT)
+    # 测试自己也会展开 DefaultConfig::TcUiLiquidGlass，必须看到同一个宏。
+    target_compile_definitions(${TARGET_TESTRUNNER} PRIVATE CONF_TCLIENT_TEST_GLASS_DEFAULT)
+  endif()
 
   if(MSVC AND NOT TCLIENT_RELEASE_MIRRORS)
     set(input_fixture_dir "${PROJECT_BINARY_DIR}/input-pipeline")

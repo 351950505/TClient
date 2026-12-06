@@ -25,6 +25,7 @@ void CListBox::Reset()
 	m_ScrollbarMargin = 5.0f;
 	m_HasHeader = false;
 	m_Active = true;
+	m_DrawDefaultHighlight = true;
 }
 
 void CListBox::DoHeader(const CUIRect *pRect, const char *pTitle, float HeaderHeight, float Spacing)
@@ -166,12 +167,13 @@ CListboxItem CListBox::DoNextItem(const void *pId, bool Selected, float CornerRa
 			}
 		}
 
-		Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, m_Active ? 0.5f : 0.33f), IGraphics::CORNER_ALL, CornerRadius);
-	}
-	if(Ui()->HotItem() == pId && !m_ScrollRegion.Animating())
-	{
-		Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.33f), IGraphics::CORNER_ALL, CornerRadius);
-	}
+			if(m_DrawDefaultHighlight)
+				Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, m_Active ? 0.5f : 0.33f), IGraphics::CORNER_ALL, CornerRadius);
+		}
+		if(m_DrawDefaultHighlight && Ui()->HotItem() == pId && !m_ScrollRegion.Animating())
+		{
+			Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.33f), IGraphics::CORNER_ALL, CornerRadius);
+		}
 
 	return Item;
 }

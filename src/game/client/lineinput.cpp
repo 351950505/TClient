@@ -13,6 +13,8 @@
 #include <engine/keys.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/tclient/liquid_glass.h>
+
 IInput *CLineInput::ms_pInput = nullptr;
 ITextRender *CLineInput::ms_pTextRender = nullptr;
 IGraphics *CLineInput::ms_pGraphics = nullptr;
@@ -424,12 +426,22 @@ STextBoundingBox CLineInput::Render(const CUIRect *pRect, float FontSize, int Al
 
 	const char *pDisplayStr = GetDisplayedString();
 	const bool HasComposition = Input()->HasComposition();
+	const bool GlassInput = TClientLiquidGlass::IsFrameActive();
+	const ColorRGBA PrevOutlineColor = TextRender()->GetTextOutlineColor();
+	if(GlassInput)
+	{
+		TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+		TextRender()->TextColor(0.96f, 0.97f, 1.0f, 0.96f);
+	}
 
 	if(pDisplayStr[0] == '\0' && !HasComposition && m_pEmptyText != nullptr)
 	{
 		pDisplayStr = m_pEmptyText;
 		m_MouseSelection.m_Selecting = false;
-		TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.75f);
+		if(GlassInput)
+			TextRender()->TextColor(0.86f, 0.89f, 0.95f, 0.56f);
+		else
+			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.75f);
 	}
 
 	CTextCursor Cursor;
@@ -547,6 +559,10 @@ STextBoundingBox CLineInput::Render(const CUIRect *pRect, float FontSize, int Al
 	}
 
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	if(GlassInput)
+	{
+		TextRender()->TextOutlineColor(PrevOutlineColor);
+	}
 
 	return Cursor.BoundingBox();
 }

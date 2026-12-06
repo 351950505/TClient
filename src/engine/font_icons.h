@@ -78,6 +78,7 @@ namespace FontIcon
 	inline const char *const RIGHT_FROM_BRACKET = "\uF2F5";
 	inline const char *const RIGHT_TO_BRACKET = "\uF2F6";
 	inline const char *const SLASH = "\uF715";
+	inline const char *const SKULL = "\uF54C";
 	inline const char *const SORT_DOWN = "\uF0DD";
 	inline const char *const SORT_UP = "\uF0DE";
 	inline const char *const SQUARE_MINUS = "\uF146";
@@ -90,6 +91,7 @@ namespace FontIcon
 	inline const char *const UNDO = "\uF2EA";
 	inline const char *const USER = "\uF007";
 	inline const char *const VIDEO = "\uF03D";
+	inline const char *const VOLUME_XMARK = "\uF6A9";
 	inline const char *const XMARK = "\uF00D";
 
 	// TClient

@@ -34,11 +34,15 @@
 #include <game/client/components/key_binder.h>
 #include <game/client/components/menu_background.h>
 #include <game/client/components/menus_checkbox_help.h>
+#include <game/client/components/skins.h>
 #include <game/client/components/sounds.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tclient/modern_ui.h>
 #include <game/client/gameclient.h>
+#include <game/client/render.h>
 #include <game/client/ui_listbox.h>
 #include <game/localization.h>
+#include <game/version.h>
 
 #include <algorithm>
 #include <chrono>
@@ -102,6 +106,9 @@ CMenus::CMenus()
 
 	m_PasswordInput.SetBuffer(g_Config.m_Password, sizeof(g_Config.m_Password));
 	m_PasswordInput.SetHidden(true);
+	m_BrowserCustomCategoryInput.SetBuffer(m_aBrowserCustomCategoryInput, sizeof(m_aBrowserCustomCategoryInput));
+	m_SettingsSearchInput.SetBuffer(m_aSettingsSearchInput, sizeof(m_aSettingsSearchInput));
+	std::fill(std::begin(m_aSettingsSearchBestSubTabs), std::end(m_aSettingsSearchBestSubTabs), -1);
 }
 
 int CMenus::DoButton_Toggle(const void *pId, int Checked, const CUIRect *pRect, bool Active, const unsigned Flags)
@@ -128,12 +135,27 @@ int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText,
 {
 	CUIRect Text = *pRect;
 
-	if(Checked)
+	if(Checked != 0)
 		Color = ColorRGBA(0.6f, 0.6f, 0.6f, 0.5f);
 	else // TClient, why was this not here? ig they never use "checked" anywhere important
 		Color.a *= Ui()->ButtonColorMul(pButtonContainer);
 
-	pRect->Draw(Color, Corners, Rounding);
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		if(LiquidGlass)
+		{
+			if(Ui()->IsRectClipped(*pRect, 6.0f))
+				return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
+			// 规范 §5.3 pill-btn + §4.3 按下缩放 0.962：统一按钮胶囊圆角与字号上限
+			const CUIRect DrawRect = TClientLiquidGlass::ScaleRectCenter(*pRect, TClientLiquidGlass::SamplePressScale(pButtonContainer, Ui()->CheckActiveItem(pButtonContainer), Ui()->HotItem() == pButtonContainer));
+			Text = DrawRect;
+			const bool Hot = Ui()->HotItem() == pButtonContainer || Ui()->CheckActiveItem(pButtonContainer);
+			const float R = Corners == IGraphics::CORNER_ALL ? std::min(TClientLiquidGlass::Px(9.0f), DrawRect.h * 0.5f) : TClientLiquidGlass::Px(6.0f);
+			TClientLiquidGlass::DrawPillButton(Graphics(), DrawRect, Hot, Checked != 0, g_Config.m_TcUiLiquidGlass, Corners, R);
+		}
+		else
+		{
+			pRect->Draw(Color, Corners, Rounding);
+		}
 
 	if(pImageName)
 	{
@@ -157,7 +179,12 @@ int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText,
 
 	Text.HMargin(pRect->h >= 20.0f ? 2.0f : 1.0f, &Text);
 	Text.HMargin((Text.h * FontFactor) / 2.0f, &Text);
-	Ui()->DoLabel(&Text, pText, Text.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+	const float LabelSize = LiquidGlass ? std::min(Text.h * CUi::ms_FontmodHeight, TClientLiquidGlass::Px(12.5f)) : Text.h * CUi::ms_FontmodHeight;
+	if(LiquidGlass)
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+	Ui()->DoLabel(&Text, pText, LabelSize, TEXTALIGN_MC);
+	if(LiquidGlass)
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 	return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
 }
@@ -192,7 +219,17 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 		pAnimator->m_Time = Time;
 	}
 
-	if(Checked)
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(LiquidGlass)
+	{
+		// 页签只是面板上的一层薄片：平面填充即可。
+		// 选中/悬停各叠一整块带描边高光的玻璃面，会把侧栏和胶囊条糊成一片灰。
+		if(Checked)
+			Rect.Draw(TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.22f), Corners, EdgeRounding);
+		else if(MouseInside)
+			Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), Corners, EdgeRounding);
+	}
+	else if(Checked)
 	{
 		ColorRGBA ColorMenuTab = ms_ColorTabbarActive;
 		if(pActiveColor)
@@ -255,6 +292,18 @@ int CMenus::DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pTe
 
 int CMenus::DoButton_GridHeader(const void *pId, const char *pText, int Checked, const CUIRect *pRect, int Align)
 {
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		if(Ui()->HotItem() == pId)
+			pRect->Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(6.0f));
+		CUIRect Temp;
+		pRect->VMargin(TClientLiquidGlass::Px(5.0f), &Temp);
+		TextRender()->TextColor(Checked ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass) : ColorRGBA(0.886f, 0.910f, 0.949f, 0.68f));
+		Ui()->DoLabel(&Temp, pText, std::min(pRect->h * 0.56f, TClientLiquidGlass::Px(11.5f)), Align);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return Ui()->DoButtonLogic(pId, Checked, pRect, BUTTONFLAG_LEFT);
+	}
+
 	if(Checked == 2)
 		pRect->Draw(ColorRGBA(1, 0.98f, 0.5f, 0.55f), IGraphics::CORNER_T, 5.0f);
 	else if(Checked)
@@ -286,6 +335,78 @@ int CMenus::DoButton_Favorite(const void *pButtonId, const void *pParentId, bool
 
 int CMenus::DoButton_CheckBox_Common(const void *pId, const char *pText, const char *pBoxText, const CUIRect *pRect, const unsigned Flags)
 {
+		if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		{
+			if(Ui()->IsRectClipped(*pRect, 6.0f))
+				return Ui()->DoButtonLogic(pId, 0, pRect, Flags);
+			const bool Checkable = *pBoxText == 'X';
+			const bool Indeterminate = *pBoxText == 'O';
+			const bool IsNumericControl = (*pBoxText >= '0' && *pBoxText <= '9') || *pBoxText == '-';
+			const bool IsSettingsRow = ((!m_ShowStart && m_MenuPage == PAGE_SETTINGS) || (Client()->State() == IClient::STATE_ONLINE && m_GamePage == PAGE_SETTINGS)) && pRect->w > TClientLiquidGlass::Px(130.0f);
+			CUIRect WorkRect = *pRect;
+			if(IsSettingsRow && !m_InIosGroupCard && (Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId)))
+			{
+				CUIRect RowBg = *pRect;
+				RowBg.VMargin(-TClientLiquidGlass::Px(6.0f), &RowBg);
+				if(RowBg.h < TClientLiquidGlass::Px(24.0f))
+					RowBg.HMargin(-(TClientLiquidGlass::Px(24.0f) - RowBg.h) * 0.5f, &RowBg);
+				RowBg.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.075f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f));
+			}
+			CUIRect Label = WorkRect;
+			const float ControlHeight = std::min(std::max(TClientLiquidGlass::Px(16.0f), WorkRect.h - TClientLiquidGlass::Px(3.0f)), TClientLiquidGlass::Px(20.0f));
+			const float ControlWidth = IsNumericControl ? std::max(ControlHeight, TClientLiquidGlass::Px(32.0f)) : ControlHeight * 1.78f;
+			CUIRect Control;
+			Label.VSplitRight(ControlWidth, &Label, &Control);
+			Label.VSplitRight(std::min(TClientLiquidGlass::Px(8.0f), Label.w), &Label, nullptr);
+
+			if(IsNumericControl)
+			{
+				CUIRect Chip = Control;
+				Chip.HMargin((Chip.h - ControlHeight) / 2.0f, &Chip);
+				Chip.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, ControlHeight / 2.0f);
+				Ui()->DoLabel(&Chip, pBoxText, std::min(Chip.h * 0.58f, TClientLiquidGlass::Px(12.0f)), TEXTALIGN_MC);
+			}
+			else
+			{
+				Control.HMargin((Control.h - ControlHeight) / 2.0f, &Control);
+				const float KnobPad = ControlHeight * 0.105f;
+				const float KnobSize = std::max(TClientLiquidGlass::Px(10.0f), ControlHeight - 2.0f * KnobPad);
+				const bool Pressed = Ui()->CheckActiveItem(pId);
+
+				static std::unordered_map<const void *, TClientLiquidGlass::SScalarSpring> s_ToggleSprings;
+				static std::unordered_map<const void *, TClientLiquidGlass::SScalarSpring> s_StretchSprings;
+				const float TargetPos = Checkable ? 1.0f : (Indeterminate ? 0.5f : 0.0f);
+				const float AnimPos = s_ToggleSprings[pId].Sample(TargetPos, 300.0f, TClientLiquidGlass::ECurve::SPRING);
+				const float StretchRatio = s_StretchSprings[pId].Sample(Pressed ? 1.28f : 1.0f, 180.0f, TClientLiquidGlass::ECurve::EASE);
+
+				const ColorRGBA OffColor(0.47f, 0.49f, 0.55f, 0.38f * Ui()->ButtonColorMul(pId));
+				const ColorRGBA OnColor(0.2039f, 0.7804f, 0.3490f, Ui()->ButtonColorMul(pId));
+				const ColorRGBA TrackFill = Indeterminate ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.75f) : ColorRGBA(OffColor.r + (OnColor.r - OffColor.r) * AnimPos, OffColor.g + (OnColor.g - OffColor.g) * AnimPos, OffColor.b + (OnColor.b - OffColor.b) * AnimPos, OffColor.a + (OnColor.a - OffColor.a) * AnimPos);
+				TClientLiquidGlass::DrawRoundedGradient(Graphics(), Control, TrackFill, TrackFill, TrackFill, TrackFill, IGraphics::CORNER_ALL, Control.h * 0.5f);
+
+				CUIRect Knob;
+				Knob.h = KnobSize;
+				Knob.w = std::min(Control.w - 2.0f * KnobPad, KnobSize * StretchRatio);
+				Knob.y = Control.y + (Control.h - Knob.h) / 2.0f;
+				const float Travel = std::max(0.0f, Control.w - 2.0f * KnobPad - Knob.w);
+				Knob.x = Control.x + KnobPad + Travel * std::clamp(AnimPos, 0.0f, 1.0f);
+				CUIRect KnobShadow = Knob;
+				KnobShadow.y += TClientLiquidGlass::Px(1.0f);
+				const ColorRGBA ShadowCol(0.0f, 0.0f, 0.0f, 0.22f);
+				TClientLiquidGlass::DrawRoundedGradient(Graphics(), KnobShadow, ShadowCol, ShadowCol, ShadowCol, ShadowCol, IGraphics::CORNER_ALL, KnobShadow.h * 0.5f);
+				const ColorRGBA KnobCol(1.0f, 1.0f, 1.0f, Pressed ? 0.92f : 1.0f);
+				TClientLiquidGlass::DrawRoundedGradient(Graphics(), Knob, KnobCol, KnobCol, KnobCol, KnobCol, IGraphics::CORNER_ALL, Knob.h * 0.5f);
+			}
+
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+			SLabelProperties LabelProps;
+			LabelProps.m_MaxWidth = Label.w;
+			LabelProps.m_EllipsisAtEnd = true;
+			Ui()->DoLabel(&Label, pText, std::min(TClientLiquidGlass::Px(12.5f), std::max(TClientLiquidGlass::Px(10.5f), pRect->h * 0.60f)), TEXTALIGN_ML, LabelProps);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			return Ui()->DoButtonLogic(pId, 0, pRect, Flags);
+		}
+
 	CUIRect Box, Label;
 	pRect->VSplitLeft(pRect->h, &Box, &Label);
 	Label.VSplitLeft(5.0f, nullptr, &Label);
@@ -319,14 +440,22 @@ bool CMenus::DoLine_RadioMenu(CUIRect &View, const char *pLabel, std::vector<CBu
 	dbg_assert(vButtonContainers.size() == vValues.size(), "vButtonContainers and vValues must have the same size");
 	dbg_assert(vButtonContainers.size() == vLabels.size(), "vButtonContainers and vLabels must have the same size");
 	const int N = vButtonContainers.size();
-	const float Spacing = 2.0f;
-	const float ButtonHeight = 20.0f;
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const float Spacing = LiquidGlass ? TClientLiquidGlass::Px(3.0f) : 2.0f;
+	const float ButtonHeight = LiquidGlass ? TClientLiquidGlass::Px(26.0f) : 20.0f;
 	CUIRect Label, Buttons;
 	View.HSplitTop(Spacing, nullptr, &View);
 	View.HSplitTop(ButtonHeight, &Buttons, &View);
-	Buttons.VSplitMid(&Label, &Buttons, 10.0f);
-	Buttons.HMargin(2.0f, &Buttons);
-	Ui()->DoLabel(&Label, pLabel, 13.0f, TEXTALIGN_ML);
+	Buttons.VSplitMid(&Label, &Buttons, LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f);
+	Buttons.HMargin(LiquidGlass ? TClientLiquidGlass::Px(2.0f) : 2.0f, &Buttons);
+	if(LiquidGlass)
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+	SLabelProperties RadioProps;
+	RadioProps.m_MaxWidth = Label.w;
+	RadioProps.m_EllipsisAtEnd = true;
+	Ui()->DoLabel(&Label, pLabel, LiquidGlass ? TClientLiquidGlass::Px(12.5f) : 13.0f, TEXTALIGN_ML, RadioProps);
+	if(LiquidGlass)
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	const float W = Buttons.w / N;
 	bool Pressed = false;
 	for(int i = 0; i < N; ++i)
@@ -350,14 +479,23 @@ bool CMenus::DoLine_RadioMenu(CUIRect &View, const char *pLabel, std::vector<CBu
 ColorHSLA CMenus::DoLine_ColorPicker(CButtonContainer *pResetId, const float LineSize, const float LabelSize, const float BottomMargin, CUIRect *pMainRect, const char *pText, unsigned int *pColorValue, const ColorRGBA DefaultColor, bool CheckBoxSpacing, int *pCheckBoxValue, bool Alpha)
 {
 	CUIRect Section, ColorPickerButton, ResetButton, Label;
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const float ActualLine = LiquidGlass ? std::max(LineSize, TClientLiquidGlass::Px(26.0f)) : LineSize;
 
-	pMainRect->HSplitTop(LineSize, &Section, pMainRect);
-	pMainRect->HSplitTop(BottomMargin, nullptr, pMainRect);
+	pMainRect->HSplitTop(ActualLine, &Section, pMainRect);
+	pMainRect->HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(3.0f) : BottomMargin, nullptr, pMainRect);
 
-	Section.VSplitRight(60.0f, &Section, &ResetButton);
-	Section.VSplitRight(8.0f, &Section, nullptr);
-	Section.VSplitRight(Section.h, &Section, &ColorPickerButton);
-	Section.VSplitRight(8.0f, &Label, nullptr);
+	if(LiquidGlass && ((!m_ShowStart && m_MenuPage == PAGE_SETTINGS) || (Client()->State() == IClient::STATE_ONLINE && m_GamePage == PAGE_SETTINGS)) && Section.w > TClientLiquidGlass::Px(130.0f) && !m_InIosGroupCard && (Ui()->HotItem() == pColorValue || Ui()->CheckActiveItem(pColorValue)))
+	{
+		CUIRect RowBg = Section;
+		RowBg.VMargin(-TClientLiquidGlass::Px(6.0f), &RowBg);
+		RowBg.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.075f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f));
+	}
+
+	Section.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(54.0f) : 60.0f, &Section, &ResetButton);
+	Section.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(6.0f) : 8.0f, &Section, nullptr);
+	Section.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : Section.h, &Section, &ColorPickerButton);
+	Section.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(6.0f) : 8.0f, &Label, nullptr);
 
 	if(pCheckBoxValue != nullptr)
 	{
@@ -367,16 +505,24 @@ ColorHSLA CMenus::DoLine_ColorPicker(CButtonContainer *pResetId, const float Lin
 	}
 	else if(CheckBoxSpacing)
 	{
-		Label.VSplitLeft(Label.h + 5.0f, nullptr, &Label);
+		Label.VSplitLeft(LiquidGlass ? 0.0f : (Label.h + 5.0f), nullptr, &Label);
 	}
 	if(pCheckBoxValue == nullptr)
 	{
-		Ui()->DoLabel(&Label, pText, LabelSize, TEXTALIGN_ML);
+		if(LiquidGlass)
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+		SLabelProperties Props;
+		Props.m_MaxWidth = Label.w;
+		Props.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&Label, pText, LiquidGlass ? TClientLiquidGlass::Px(12.5f) : LabelSize, TEXTALIGN_ML, Props);
+		if(LiquidGlass)
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
+	ColorPickerButton.HMargin((ColorPickerButton.h - (LiquidGlass ? TClientLiquidGlass::Px(22.0f) : ColorPickerButton.h)) * 0.5f, &ColorPickerButton);
 	const ColorHSLA PickedColor = DoButton_ColorPicker(&ColorPickerButton, pColorValue, Alpha);
 
-	ResetButton.HMargin(2.0f, &ResetButton);
+	ResetButton.HMargin(LiquidGlass ? TClientLiquidGlass::Px(1.5f) : 2.0f, &ResetButton);
 	if(DoButton_Menu(pResetId, Localize("Reset"), 0, &ResetButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 4.0f, 0.1f, ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f)))
 	{
 		*pColorValue = color_cast<ColorHSLA>(DefaultColor).Pack(Alpha);
@@ -418,7 +564,13 @@ ColorHSLA CMenus::DoButton_ColorPicker(const CUIRect *pRect, unsigned int *pHsla
 int CMenus::DoButton_CheckBoxAutoVMarginAndSet(const void *pId, const char *pText, int *pValue, CUIRect *pRect, float VMargin)
 {
 	CUIRect CheckBoxRect;
-	pRect->HSplitTop(VMargin, &CheckBoxRect, pRect);
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const float RowH = LiquidGlass ? std::max(VMargin, TClientLiquidGlass::Px(m_InIosGroupCard ? 28.0f : 25.0f)) : VMargin;
+	pRect->HSplitTop(RowH, &CheckBoxRect, pRect);
+	if(LiquidGlass)
+	{
+		pRect->HSplitTop(TClientLiquidGlass::Px(m_InIosGroupCard ? 4.0f : 3.0f), nullptr, pRect);
+	}
 
 	int Logic = DoButton_CheckBox_Common(pId, pText, *pValue ? "X" : "", &CheckBoxRect, BUTTONFLAG_LEFT);
 
@@ -428,6 +580,34 @@ int CMenus::DoButton_CheckBoxAutoVMarginAndSet(const void *pId, const char *pTex
 	DoToolTipCheckBoxHelp(pId, &CheckBoxRect, pValue);
 
 	return Logic;
+}
+
+void CMenus::DrawIosSettingsRowFrame(const void *pId, const CUIRect &Rect, const ColorRGBA *pBadgeColor, const char *pBadgeIcon, bool DrawSeparator) const
+{
+	const bool Hot = pId != nullptr && (Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId));
+	if(Hot)
+		Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.085f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(10.0f));
+	if(DrawSeparator && Rect.w > TClientLiquidGlass::Px(28.0f))
+	{
+		TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Rect);
+	}
+	if(pBadgeColor && pBadgeIcon)
+	{
+		CUIRect Badge;
+		const float Side = std::min(Rect.h - TClientLiquidGlass::Px(4.0f), TClientLiquidGlass::Px(22.0f));
+		Badge.w = Side;
+		Badge.h = Side;
+		Badge.x = Rect.x + TClientLiquidGlass::Px(8.0f);
+		Badge.y = Rect.y + (Rect.h - Side) * 0.5f;
+		TClientLiquidGlass::DrawIosRowBadge(Badge, *pBadgeColor);
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+		Ui()->DoLabel(&Badge, pBadgeIcon, Side * 0.54f, TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->SetRenderFlags(0);
+		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+	}
 }
 
 void CMenus::DoToolTipCheckBoxHelp(const void *pId, const CUIRect *pRect, const int *pValue)
@@ -701,6 +881,379 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 	}
 }
 
+	void CMenus::RenderIngameLiquidGlassBar(CUIRect Bar)
+	{
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), Bar, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(20.0f));
+		Bar.Margin(TClientLiquidGlass::Px(6.0f), &Bar);
+
+		struct SIngameTab
+		{
+			int m_Page;
+			const char *m_pLabel;
+		};
+		SIngameTab aTabs[8];
+		int NumTabs = 0;
+		aTabs[NumTabs++] = {PAGE_GAME, Localize("Game")};
+		aTabs[NumTabs++] = {PAGE_PLAYERS, Localize("Players")};
+		aTabs[NumTabs++] = {PAGE_SERVER_INFO, Localize("Server info")};
+		aTabs[NumTabs++] = {PAGE_CALLVOTE, Localize("Call vote")};
+		aTabs[NumTabs++] = {PAGE_NETWORK, Localize("Browser")};
+		if(GameClient()->m_GameInfo.m_Race)
+			aTabs[NumTabs++] = {PAGE_GHOST, Localize("Ghost")};
+		aTabs[NumTabs++] = {PAGE_DEMOS, Localize("Demos")};
+		aTabs[NumTabs++] = {PAGE_SETTINGS, Localize("Settings")};
+
+		// 右侧：返回对局、编辑器、退出游戏
+		CUIRect RightGroup, QuitBtn, EditorBtn, ResumeBtn;
+		Bar.VSplitRight(TClientLiquidGlass::Px(32.0f), &Bar, &QuitBtn);
+		Bar.VSplitRight(TClientLiquidGlass::Px(5.0f), &Bar, nullptr);
+		Bar.VSplitRight(TClientLiquidGlass::Px(32.0f), &Bar, &EditorBtn);
+		Bar.VSplitRight(TClientLiquidGlass::Px(6.0f), &Bar, nullptr);
+		const char *pResumeLabel = Localize("Close");
+		const float ResumeW = std::max(TClientLiquidGlass::Px(64.0f), TextRender()->TextWidth(TClientLiquidGlass::Px(12.0f), pResumeLabel) + TClientLiquidGlass::Px(22.0f));
+		Bar.VSplitRight(ResumeW, &Bar, &ResumeBtn);
+		Bar.VSplitRight(TClientLiquidGlass::Px(8.0f), &Bar, nullptr);
+
+		static CButtonContainer s_ResumeButton, s_IngameEditorButton, s_IngameQuitButton;
+		{
+			const bool Hot = Ui()->HotItem() == &s_ResumeButton || Ui()->CheckActiveItem(&s_ResumeButton);
+			const CUIRect DrawR = TClientLiquidGlass::ScaleRectCenter(ResumeBtn, TClientLiquidGlass::SamplePressScale(&s_ResumeButton, Ui()->CheckActiveItem(&s_ResumeButton), Hot));
+			TClientLiquidGlass::DrawAccent(Graphics(), DrawR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
+			Ui()->DoLabel(&DrawR, pResumeLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Ui()->DoButtonLogic(&s_ResumeButton, 0, &ResumeBtn, BUTTONFLAG_LEFT))
+				SetActive(false);
+		}
+		{
+			const bool Hot = Ui()->HotItem() == &s_IngameEditorButton || Ui()->CheckActiveItem(&s_IngameEditorButton);
+			TClientLiquidGlass::DrawPillButton(Graphics(), EditorBtn, Hot, false, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, EditorBtn.h * 0.5f);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.88f));
+			Ui()->DoLabel(&EditorBtn, FontIcon::PEN_TO_SQUARE, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			if(Ui()->DoButtonLogic(&s_IngameEditorButton, 0, &EditorBtn, BUTTONFLAG_LEFT))
+				g_Config.m_ClEditor = 1;
+			GameClient()->m_Tooltips.DoToolTip(&s_IngameEditorButton, &EditorBtn, Localize("Editor"));
+		}
+		{
+			const bool Hot = Ui()->HotItem() == &s_IngameQuitButton || Ui()->CheckActiveItem(&s_IngameQuitButton);
+			const ColorRGBA QuitFill = Hot ? ColorRGBA(1.0f, 0.27f, 0.23f, 0.42f) : ColorRGBA(1.0f, 0.27f, 0.23f, 0.24f);
+			const ColorRGBA QuitBorder = ColorRGBA(1.0f, 0.42f, 0.38f, Hot ? 0.55f : 0.32f);
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), QuitBtn, QuitFill, QuitBorder, IGraphics::CORNER_ALL, QuitBtn.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor(ColorRGBA(1.0f, 0.82f, 0.80f, 0.96f));
+			Ui()->DoLabel(&QuitBtn, FontIcon::POWER_OFF, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			if(Ui()->DoButtonLogic(&s_IngameQuitButton, 0, &QuitBtn, BUTTONFLAG_LEFT))
+			{
+				if(GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0) || m_MenusIngameTouchControls.UnsavedChanges() || GameClient()->m_TouchControls.HasEditingChanges())
+					m_Popup = POPUP_QUIT;
+				else
+					Client()->Quit();
+			}
+			GameClient()->m_Tooltips.DoToolTip(&s_IngameQuitButton, &QuitBtn, Localize("Quit"));
+		}
+
+		// 左侧：分段滑动镜片页签条
+		const float FontSz = TClientLiquidGlass::Px(12.0f);
+		float TotalTabW = TClientLiquidGlass::Px(6.0f);
+		float aTabWidths[8] = {};
+		for(int i = 0; i < NumTabs; ++i)
+		{
+			aTabWidths[i] = TextRender()->TextWidth(FontSz, aTabs[i].m_pLabel) + TClientLiquidGlass::Px(22.0f);
+			TotalTabW += aTabWidths[i];
+		}
+		CUIRect SegPill = Bar;
+		if(TotalTabW < SegPill.w)
+			SegPill.w = TotalTabW;
+		else if(TotalTabW > SegPill.w && TotalTabW > 0.0f)
+		{
+			const float Scale = (SegPill.w - TClientLiquidGlass::Px(6.0f)) / std::max(1.0f, TotalTabW - TClientLiquidGlass::Px(6.0f));
+			for(int i = 0; i < NumTabs; ++i)
+				aTabWidths[i] *= Scale;
+		}
+		TClientLiquidGlass::DrawSegPill(Graphics(), SegPill);
+		CUIRect SegInner = SegPill;
+		SegInner.Margin(TClientLiquidGlass::Px(3.0f), &SegInner);
+
+		CUIRect aTabRects[8];
+		int ActiveIdx = 0;
+		for(int i = 0; i < NumTabs; ++i)
+		{
+			SegInner.VSplitLeft(i == NumTabs - 1 ? SegInner.w : aTabWidths[i], &aTabRects[i], &SegInner);
+			if(m_GamePage == aTabs[i].m_Page)
+				ActiveIdx = i;
+		}
+		{
+			static TClientLiquidGlass::SLensAnimator s_IngameNavLens;
+			bool Stretching = false;
+			CUIRect TargetLens = aTabRects[ActiveIdx];
+			TargetLens.Margin(TClientLiquidGlass::Px(0.5f), &TargetLens);
+			const CUIRect Lens = s_IngameNavLens.Sample(m_GamePage, TargetLens, &Stretching);
+			TClientLiquidGlass::DrawSegLens(Graphics(), Lens, Stretching);
+		}
+		static CButtonContainer s_aIngameNavButtons[8];
+		for(int i = 0; i < NumTabs; ++i)
+		{
+			const bool Sel = m_GamePage == aTabs[i].m_Page;
+			if(Ui()->DoButtonLogic(&s_aIngameNavButtons[i], Sel, &aTabRects[i], BUTTONFLAG_LEFT))
+			{
+				m_GamePage = aTabs[i].m_Page;
+				if(m_GamePage == PAGE_CALLVOTE)
+					m_ControlPageOpening = true;
+			}
+			if(!Sel && Ui()->HotItem() == &s_aIngameNavButtons[i])
+				aTabRects[i].Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, aTabRects[i].h * 0.5f);
+			TextRender()->TextColor(Sel ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.76f));
+			Ui()->DoLabel(&aTabRects[i], aTabs[i].m_pLabel, FontSz, TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		}
+	}
+
+	void CMenus::RenderLiquidGlassChrome(CUIRect Screen)
+	{
+		// 左上角玩家胶囊：宽度按玩家名与战队文字实际长度自适应，紧凑精致对齐原稿
+		const char *pSubLabel = g_Config.m_PlayerClan[0] != '\0' ? g_Config.m_PlayerClan : Localize("Player");
+		const float NameW = TextRender()->TextWidth(TClientLiquidGlass::Px(12.0f), g_Config.m_PlayerName);
+		const float SubW = TextRender()->TextWidth(TClientLiquidGlass::Px(10.0f), pSubLabel) + TClientLiquidGlass::Px(11.0f);
+		CUIRect Player;
+		Player.x = Screen.x + TClientLiquidGlass::Px(20.0f);
+		Player.y = Screen.y + TClientLiquidGlass::Px(14.0f);
+		Player.w = std::clamp(TClientLiquidGlass::Px(56.0f) + std::max(NameW, SubW), TClientLiquidGlass::Px(128.0f), std::min(TClientLiquidGlass::Px(215.0f), Screen.w * 0.34f));
+		Player.h = TClientLiquidGlass::Px(39.0f);
+		TClientLiquidGlass::DrawSurface(Graphics(), Player, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Player.h / 2.0f);
+
+			CUIRect AvatarRing, Avatar;
+			AvatarRing.w = TClientLiquidGlass::Px(28.0f);
+			AvatarRing.h = AvatarRing.w;
+			AvatarRing.x = Player.x + TClientLiquidGlass::Px(5.5f);
+			AvatarRing.y = Player.y + (Player.h - AvatarRing.h) / 2.0f;
+
+			// 分拆点击区：左侧圆形皮肤头像跳转「设置 -> Tee」，右侧玩家名字区域跳转「设置 -> 玩家」
+			static CButtonContainer s_AvatarChip, s_PlayerChip;
+			const float SplitX = AvatarRing.x + AvatarRing.w + TClientLiquidGlass::Px(4.0f);
+			CUIRect AvatarHit{Player.x, Player.y, SplitX - Player.x, Player.h};
+			CUIRect NameHit{SplitX, Player.y, std::max(0.0f, Player.x + Player.w - SplitX), Player.h};
+			const bool AvatarHot = Ui()->HotItem() == &s_AvatarChip || Ui()->CheckActiveItem(&s_AvatarChip);
+			const bool NameHot = Ui()->HotItem() == &s_PlayerChip || Ui()->CheckActiveItem(&s_PlayerChip);
+
+			if(NameHot)
+			{
+				CUIRect NameGlow = NameHit;
+				NameGlow.Margin(TClientLiquidGlass::Px(3.0f), &NameGlow);
+				NameGlow.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.09f), IGraphics::CORNER_R, NameGlow.h * 0.5f);
+			}
+
+			const CUIRect AvatarDraw = TClientLiquidGlass::ScaleRectCenter(AvatarRing, TClientLiquidGlass::SamplePressScale(&s_AvatarChip, Ui()->CheckActiveItem(&s_AvatarChip), AvatarHot));
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), AvatarDraw,
+				AvatarHot ? ColorRGBA(0.30f, 0.40f, 0.52f, 0.94f) : ColorRGBA(0.24f, 0.32f, 0.42f, 0.85f),
+				AvatarHot ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.95f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.78f),
+				IGraphics::CORNER_ALL, AvatarDraw.w * 0.5f, TClientLiquidGlass::Px(1.5f));
+			Avatar = AvatarDraw;
+			Avatar.Margin(TClientLiquidGlass::Px(2.0f), &Avatar);
+			{
+				CTeeRenderInfo TeeInfo;
+				TeeInfo.Apply(GameClient()->m_Skins.Find(g_Config.m_ClPlayerSkin));
+				TeeInfo.ApplyColors(g_Config.m_ClPlayerUseCustomColor, g_Config.m_ClPlayerColorBody, g_Config.m_ClPlayerColorFeet);
+				TeeInfo.m_Size = Avatar.w * 1.15f;
+				const CAnimState *pIdle = CAnimState::GetIdle();
+				vec2 OffsetToMid;
+				CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdle, &TeeInfo, OffsetToMid);
+				RenderTools()->RenderTee(pIdle, &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), vec2(Avatar.x + Avatar.w * 0.5f, Avatar.y + Avatar.h * 0.5f + OffsetToMid.y));
+			}
+
+			CUIRect PlayerText = Player;
+			PlayerText.x = AvatarRing.x + AvatarRing.w + TClientLiquidGlass::Px(8.0f);
+			PlayerText.w = std::max(0.0f, Player.x + Player.w - PlayerText.x - TClientLiquidGlass::Px(12.0f));
+			PlayerText.HMargin(TClientLiquidGlass::Px(6.5f), &PlayerText);
+			CUIRect PlayerName, PlayerSub, StatusDot;
+			PlayerText.HSplitTop(PlayerText.h * 0.55f, &PlayerName, &PlayerSub);
+			TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, NameHot ? 1.0f : 0.96f));
+			{
+				SLabelProperties NameProps;
+				NameProps.m_MaxWidth = PlayerName.w;
+				NameProps.m_EllipsisAtEnd = true;
+				Ui()->DoLabel(&PlayerName, g_Config.m_PlayerName, TClientLiquidGlass::Px(12.0f), TEXTALIGN_ML, NameProps);
+			}
+			PlayerSub.VSplitLeft(TClientLiquidGlass::Px(5.5f), &StatusDot, &PlayerSub);
+			PlayerSub.VSplitLeft(TClientLiquidGlass::Px(4.5f), nullptr, &PlayerSub);
+			StatusDot.h = StatusDot.w;
+			StatusDot.y = PlayerSub.y + (PlayerSub.h - StatusDot.h) * 0.5f;
+			StatusDot.Draw(ColorRGBA(0.2039f, 0.7804f, 0.3490f, 1.0f), IGraphics::CORNER_ALL, StatusDot.h * 0.5f);
+			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.68f));
+			{
+				SLabelProperties SubProps;
+				SubProps.m_MaxWidth = PlayerSub.w;
+				SubProps.m_EllipsisAtEnd = true;
+				Ui()->DoLabel(&PlayerSub, pSubLabel, TClientLiquidGlass::Px(10.0f), TEXTALIGN_ML, SubProps);
+			}
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+
+			if(Ui()->DoButtonLogic(&s_AvatarChip, 0, &AvatarHit, BUTTONFLAG_LEFT))
+			{
+				m_ShowStart = false;
+				SetMenuPage(PAGE_SETTINGS);
+				g_Config.m_UiSettingsPage = SETTINGS_TEE;
+			}
+			GameClient()->m_Tooltips.DoToolTip(&s_AvatarChip, &AvatarHit, Localize("Tee"));
+
+			if(Ui()->DoButtonLogic(&s_PlayerChip, 0, &NameHit, BUTTONFLAG_LEFT))
+			{
+				m_ShowStart = false;
+				SetMenuPage(PAGE_SETTINGS);
+				g_Config.m_UiSettingsPage = SETTINGS_PLAYER;
+			}
+			GameClient()->m_Tooltips.DoToolTip(&s_PlayerChip, &NameHit, Localize("Player"));
+
+			// 右上角胶囊：紧凑包住圆形功能图标按钮（回放 / 编辑器 / 退出），好友回归浏览器右侧原位页签
+			const float CircleSide = TClientLiquidGlass::Px(28.0f);
+			const float DockGap = TClientLiquidGlass::Px(5.0f);
+			const float DockPad = TClientLiquidGlass::Px(5.5f);
+			CUIRect Actions, Button;
+			Actions.h = TClientLiquidGlass::Px(39.0f);
+			Actions.w = DockPad * 2.0f + 3.0f * CircleSide + 2.0f * DockGap;
+			Actions.x = Screen.x + Screen.w - Actions.w - TClientLiquidGlass::Px(20.0f);
+			Actions.y = Screen.y + TClientLiquidGlass::Px(14.0f);
+			TClientLiquidGlass::DrawSurface(Graphics(), Actions, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Actions.h / 2.0f);
+			Actions.HMargin(TClientLiquidGlass::Px(5.5f), &Actions);
+			Actions.VMargin(DockPad, &Actions);
+
+		auto DrawCircleIconBtn = [&](CButtonContainer *pId, const char *pIcon, const CUIRect &Rect, bool Danger = false) -> bool {
+			const bool Hot = Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId);
+			const CUIRect DrawR = TClientLiquidGlass::ScaleRectCenter(Rect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot));
+			const ColorRGBA Bg = (Danger && Hot) ? ColorRGBA(1.0f, 0.231f, 0.188f, 0.30f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.18f : 0.09f);
+			DrawR.Draw(Bg, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor((Danger && Hot) ? ColorRGBA(1.0f, 0.412f, 0.380f, 1.0f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+			Ui()->DoLabel(&DrawR, pIcon, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			return Ui()->DoButtonLogic(pId, 0, &Rect, BUTTONFLAG_LEFT) != 0;
+		};
+
+		Actions.VSplitLeft(CircleSide, &Button, &Actions);
+		Actions.VSplitLeft(DockGap, nullptr, &Actions);
+		static CButtonContainer s_DemoButton;
+		if(DrawCircleIconBtn(&s_DemoButton, FontIcon::CLAPPERBOARD, Button))
+		{
+			m_ShowStart = false;
+			SetMenuPage(PAGE_DEMOS);
+		}
+		GameClient()->m_Tooltips.DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
+
+		Actions.VSplitLeft(CircleSide, &Button, &Actions);
+		Actions.VSplitLeft(DockGap, nullptr, &Actions);
+		static CButtonContainer s_EditorButton;
+		if(DrawCircleIconBtn(&s_EditorButton, FontIcon::PEN_TO_SQUARE, Button))
+		{
+			g_Config.m_ClEditor = 1;
+			Input()->MouseModeRelative();
+		}
+		GameClient()->m_Tooltips.DoToolTip(&s_EditorButton, &Button, Localize("Editor"));
+
+		Actions.VSplitLeft(CircleSide, &Button, &Actions);
+		static CButtonContainer s_QuitButton;
+		if(DrawCircleIconBtn(&s_QuitButton, FontIcon::POWER_OFF, Button, true))
+		{
+			if(GameClient()->Editor()->HasUnsavedData() || (GameClient()->CurrentRaceTime() / 60 >= g_Config.m_ClConfirmQuitTime && g_Config.m_ClConfirmQuitTime >= 0) || m_MenusIngameTouchControls.UnsavedChanges() || GameClient()->m_TouchControls.HasEditingChanges())
+				ShowQuitPopup();
+			else
+				Client()->Quit();
+		}
+		GameClient()->m_Tooltips.DoToolTip(&s_QuitButton, &Button, Localize("Quit"));
+
+		const bool IsBrowser = m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5;
+
+		CUIRect Bottom;
+		Bottom.w = TClientLiquidGlass::Px(252.0f);
+		Bottom.h = TClientLiquidGlass::Px(40.0f);
+		Bottom.x = Screen.x + (Screen.w - Bottom.w) / 2.0f;
+		Bottom.y = Screen.y + Screen.h - Bottom.h - TClientLiquidGlass::Px(16.0f);
+		TClientLiquidGlass::DrawSurface(Graphics(), Bottom, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Bottom.h / 2.0f);
+		Bottom.Margin(TClientLiquidGlass::Px(3.5f), &Bottom);
+		// 底部导航按原稿：选中项是白色半透明「镜片」，三个紧凑等宽胶囊，360ms spring-bouncy 滑动
+		CUIRect aTabs[3];
+		const float TabWidth = Bottom.w / 3.0f;
+		Bottom.VSplitLeft(TabWidth, &aTabs[0], &Bottom);
+		Bottom.VSplitLeft(TabWidth, &aTabs[1], &Bottom);
+		aTabs[2] = Bottom;
+		static CButtonContainer s_aTabs[3];
+		const bool BrowserSelected = !m_ShowStart && IsBrowser;
+		const bool aTabSelected[3] = {m_ShowStart, BrowserSelected, !m_ShowStart && m_MenuPage == PAGE_SETTINGS};
+		const int ActiveTabIndex = aTabSelected[0] ? 0 : (aTabSelected[1] ? 1 : (aTabSelected[2] ? 2 : -1));
+		if(ActiveTabIndex >= 0)
+		{
+			CUIRect TargetLens = aTabs[ActiveTabIndex];
+			TargetLens.Margin(TClientLiquidGlass::Px(1.5f), &TargetLens);
+			static TClientLiquidGlass::SLensAnimator s_BottomNavLens;
+			bool Stretching = false;
+			const CUIRect Lens = s_BottomNavLens.Sample(ActiveTabIndex, TargetLens, &Stretching);
+			TClientLiquidGlass::DrawSegLens(Graphics(), Lens, Stretching);
+		}
+		const char *apTabLabels[3] = {TCLocalize("Home"), TCLocalize("Server list"), Localize("Settings")};
+		int NextTab = -1;
+		for(int TabIndex = 0; TabIndex < 3; ++TabIndex)
+		{
+			const bool Clicked = Ui()->DoButtonLogic(&s_aTabs[TabIndex], aTabSelected[TabIndex], &aTabs[TabIndex], BUTTONFLAG_LEFT) != 0;
+			if(!aTabSelected[TabIndex] && Ui()->HotItem() == &s_aTabs[TabIndex])
+			{
+				CUIRect Hover = aTabs[TabIndex];
+				Hover.Margin(TClientLiquidGlass::Px(1.5f), &Hover);
+				Hover.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, Hover.h / 2.0f);
+			}
+			TextRender()->TextColor(aTabSelected[TabIndex] ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+			Ui()->DoLabel(&aTabs[TabIndex], apTabLabels[TabIndex], TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Clicked)
+				NextTab = TabIndex;
+		}
+		if(NextTab == 0)
+		{
+			m_ShowStart = true;
+		}
+		else if(NextTab == 1)
+		{
+			m_ShowStart = false;
+			if(!IsBrowser)
+				SetMenuPage(PAGE_INTERNET);
+		}
+		else if(NextTab == 2)
+		{
+			m_ShowStart = false;
+			SetMenuPage(PAGE_SETTINGS);
+		}
+
+		if(m_ShowStart && Screen.w > TClientLiquidGlass::Px(500.0f))
+		{
+			CUIRect Version, ConsoleButton;
+			Version.w = TClientLiquidGlass::Px(80.0f);
+			Version.h = TClientLiquidGlass::Px(16.0f);
+			Version.x = Screen.x + Screen.w - TClientLiquidGlass::Px(112.0f);
+			Version.y = Screen.y + Screen.h - TClientLiquidGlass::Px(25.0f);
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.82f));
+			Ui()->DoLabel(&Version, GAME_RELEASE_VERSION, TClientLiquidGlass::Px(10.0f), TEXTALIGN_MR);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			ConsoleButton.w = TClientLiquidGlass::Px(26.0f);
+			ConsoleButton.h = TClientLiquidGlass::Px(26.0f);
+			ConsoleButton.x = Screen.x + Screen.w - TClientLiquidGlass::Px(30.0f);
+			ConsoleButton.y = Screen.y + Screen.h - TClientLiquidGlass::Px(30.0f);
+			static CButtonContainer s_ConsoleButton;
+			if(Ui()->DoButton_FontIcon(&s_ConsoleButton, FontIcon::TERMINAL, 0, &ConsoleButton, BUTTONFLAG_LEFT))
+				GameClient()->m_GameConsole.Toggle(CGameConsole::CONSOLETYPE_LOCAL);
+			GameClient()->m_Tooltips.DoToolTip(&s_ConsoleButton, &ConsoleButton, Localize("Console"));
+		}
+	}
+
 void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std::optional<float> Progress)
 {
 	// TODO: not supported right now due to separate render thread
@@ -736,6 +1289,10 @@ void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std
 
 	m_LoadingState.m_LastRender = Now;
 
+	const bool OutgameGlass = TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	TClientLiquidGlass::SetFrameActive(OutgameGlass);
+	TClientLiquidGlass::SetFrameAspect(Graphics()->ScreenAspect(), OutgameGlass);
+
 	CUIRect Box;
 	Ui()->Screen()->Margin(160.0f, &Box);
 
@@ -759,6 +1316,8 @@ void CMenus::RenderLoadingDirect(const char *pCaption, const char *pContent, std
 		ProgressBar.VMargin(20.0f, &ProgressBar);
 		Ui()->RenderProgressBar(ProgressBar, std::clamp(Progress.value(), 0.0f, 1.0f));
 	}
+
+	TClientLiquidGlass::SetFrameActive(false);
 
 	Graphics()->SetColor(1.0, 1.0, 1.0, 1.0);
 
@@ -787,7 +1346,10 @@ void CMenus::RenderNews(CUIRect MainView)
 
 	g_Config.m_UiUnreadNews = false;
 
-	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
+		if(TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+			TClientLiquidGlass::DrawSurface(Graphics(), MainView, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(22.0f));
+	else
+		MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
 
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
 	MainView.VSplitLeft(15.0f, nullptr, &MainView);
@@ -1073,46 +1635,226 @@ void CMenus::Render()
 		RenderPopupLoading(Screen);
 		break;
 
-	case IClient::STATE_OFFLINE:
-		if(m_Popup != POPUP_NONE)
-		{
-			RenderPopupFullscreen(Screen);
-		}
-		else if(m_ShowStart)
-		{
-			m_MenusStart.RenderStartMenu(Screen);
-		}
-		else
-		{
-			CUIRect TabBar, MainView;
-			Screen.HSplitTop(24.0f, &TabBar, &MainView);
+			case IClient::STATE_OFFLINE:
+				if(TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, ClientState, g_Config.m_ClEditor != 0))
+				{
+					// 全屏只做极轻晕影压暗，让背后的蓝天白云和暖月清晰透进来；
+					// 同时全程清除默认文字黑描边，恢复 Apple 风格的锐利清晰字体。
+					TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
+						const CUIRect FullScreen = *Ui()->Screen();
+						const float Dim = std::clamp(1.0f - g_Config.m_TcUiBackgroundOpacity / 100.0f, 0.0f, 1.0f);
+						Graphics()->DrawRect(FullScreen.x, FullScreen.y, FullScreen.w, FullScreen.h,
+							ColorRGBA(0.02f, 0.03f, 0.05f, 0.04f + 0.08f * Dim),
+							IGraphics::CORNER_NONE, 0.0f);
 
-			if(m_MenuPage == PAGE_NEWS)
+					if(m_Popup != POPUP_NONE)
+					{
+						RenderPopupFullscreen(Screen);
+						TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+						break;
+					}
+
+					const bool IsBrowser = !m_ShowStart && m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5;
+					CUIRect MainView = Screen;
+					const float ChromeTop = TClientLiquidGlass::Px(68.0f);
+					const float ChromeBottom = TClientLiquidGlass::Px(70.0f);
+					MainView.y += ChromeTop;
+					MainView.h = std::max(0.0f, MainView.h - ChromeTop - ChromeBottom);
+					MainView.VMargin(std::min(TClientLiquidGlass::Px(18.0f), MainView.w * 0.028f), &MainView);
+
+					// 规范 §4.3 ③：页面切换 380ms spring-smooth 从 scale 0.97 + 下移 10px 回到 1.0
+					const int ScreenKey = m_ShowStart ? 0 : (IsBrowser ? 1 : m_MenuPage + 10);
+					static int s_LastScreenKey = -1;
+					static std::chrono::nanoseconds s_ScreenSwitchTime{0};
+					if(s_LastScreenKey != ScreenKey)
+					{
+						s_LastScreenKey = ScreenKey;
+						s_ScreenSwitchTime = time_get_nanoseconds();
+					}
+					const double ScreenElapsedMs = std::chrono::duration<double, std::milli>(time_get_nanoseconds() - s_ScreenSwitchTime).count();
+					if(ScreenElapsedMs < 380.0)
+					{
+						const float K = TClientLiquidGlass::EvaluateCurve(TClientLiquidGlass::ECurve::SPRING_SMOOTH, static_cast<float>(ScreenElapsedMs / 380.0));
+						const float Scale = 0.97f + 0.03f * K;
+						const float OffsetY = TClientLiquidGlass::Px(10.0f) * (1.0f - K);
+						MainView = TClientLiquidGlass::ScaleRectCenter(MainView, Scale);
+						MainView.y += OffsetY;
+					}
+
+					if(m_ShowStart)
+					{
+						m_MenusStart.RenderStartMenu(MainView);
+					}
+					else if(m_MenuPage == PAGE_NEWS)
+					{
+						RenderNews(MainView);
+					}
+					else if(IsBrowser)
+					{
+						RenderServerbrowser(MainView);
+					}
+					else if(m_MenuPage == PAGE_DEMOS)
+					{
+						RenderDemoBrowser(MainView);
+					}
+					else if(m_MenuPage == PAGE_SETTINGS)
+					{
+						RenderSettings(MainView);
+					}
+					else
+					{
+						dbg_assert_failed("Invalid m_MenuPage: %d", m_MenuPage);
+					}
+					RenderLiquidGlassChrome(Screen);
+					TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+				}
+			else if(m_Popup != POPUP_NONE)
 			{
-				RenderNews(MainView);
+				RenderPopupFullscreen(Screen);
 			}
-			else if(m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5)
+			else if(m_ShowStart)
 			{
-				RenderServerbrowser(MainView);
+				m_MenusStart.RenderStartMenu(Screen);
 			}
-			else if(m_MenuPage == PAGE_DEMOS)
+			else
+			{
+				CUIRect TabBar, MainView;
+				Screen.HSplitTop(24.0f, &TabBar, &MainView);
+
+				if(m_MenuPage == PAGE_NEWS)
+				{
+					RenderNews(MainView);
+				}
+				else if(m_MenuPage >= PAGE_INTERNET && m_MenuPage <= PAGE_FAVORITE_COMMUNITY_5)
+				{
+					RenderServerbrowser(MainView);
+				}
+				else if(m_MenuPage == PAGE_DEMOS)
+				{
+					RenderDemoBrowser(MainView);
+				}
+				else if(m_MenuPage == PAGE_SETTINGS)
+				{
+					RenderSettings(MainView);
+				}
+				else
+				{
+					dbg_assert_failed("Invalid m_MenuPage: %d", m_MenuPage);
+				}
+
+				RenderMenubar(TabBar, ClientState);
+			}
+			break;
+
+	case IClient::STATE_ONLINE:
+		if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, ClientState, g_Config.m_ClEditor != 0))
+		{
+			TextRender()->TextOutlineColor(ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f));
+				const CUIRect FullScreen = *Ui()->Screen();
+				const float ScrimAlpha = (m_Popup == POPUP_NONE && m_GamePage == PAGE_GAME) ? 0.08f : 0.16f;
+				Graphics()->DrawRect(FullScreen.x, FullScreen.y, FullScreen.w, FullScreen.h,
+					ColorRGBA(0.02f, 0.03f, 0.05f, ScrimAlpha), IGraphics::CORNER_NONE, 0.0f);
+
+			if(m_Popup != POPUP_NONE)
+			{
+				RenderPopupFullscreen(Screen);
+				TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+				break;
+			}
+
+				// 避让顶部居中的灵动岛安全区，悬浮控制条置于下方居中位置；
+				// 常规对局页保持 860px 聚焦宽度，切到服务器列表/设置页平滑展开至 1060px（360ms 弹簧缓动）。
+				const bool WideIngamePage = (m_GamePage == PAGE_NETWORK || m_GamePage == PAGE_SETTINGS);
+				const float TargetShellW = std::min(TClientLiquidGlass::Px(WideIngamePage ? 1060.0f : 860.0f), FullScreen.w * (WideIngamePage ? 0.94f : 0.92f));
+				static float s_EscShellAnimFromW = 0.0f;
+				static float s_EscShellAnimToW = 0.0f;
+				static std::chrono::nanoseconds s_EscShellWidthTime{0};
+				if(s_EscShellAnimToW <= 0.0f)
+				{
+					s_EscShellAnimFromW = TargetShellW;
+					s_EscShellAnimToW = TargetShellW;
+					s_EscShellWidthTime = time_get_nanoseconds();
+				}
+				else if(std::abs(s_EscShellAnimToW - TargetShellW) > 0.5f)
+				{
+					const double PrevElapsed = std::chrono::duration<double, std::milli>(time_get_nanoseconds() - s_EscShellWidthTime).count();
+					const float PrevK = TClientLiquidGlass::EvaluateCurve(TClientLiquidGlass::ECurve::SPRING_SMOOTH, static_cast<float>(std::clamp(PrevElapsed / 360.0, 0.0, 1.0)));
+					s_EscShellAnimFromW = s_EscShellAnimFromW + (s_EscShellAnimToW - s_EscShellAnimFromW) * PrevK;
+					s_EscShellAnimToW = TargetShellW;
+					s_EscShellWidthTime = time_get_nanoseconds();
+				}
+				const double WidthElapsedMs = std::chrono::duration<double, std::milli>(time_get_nanoseconds() - s_EscShellWidthTime).count();
+				const float WidthK = TClientLiquidGlass::EvaluateCurve(TClientLiquidGlass::ECurve::SPRING_SMOOTH, static_cast<float>(std::clamp(WidthElapsedMs / 360.0, 0.0, 1.0)));
+				const float ShellW = s_EscShellAnimFromW + (s_EscShellAnimToW - s_EscShellAnimFromW) * WidthK;
+				CUIRect EscBar;
+			EscBar.w = ShellW;
+			EscBar.h = TClientLiquidGlass::Px(44.0f);
+			EscBar.x = FullScreen.x + (FullScreen.w - EscBar.w) * 0.5f;
+			EscBar.y = FullScreen.y + TClientLiquidGlass::Px(52.0f);
+
+			CUIRect MainView;
+			MainView.x = EscBar.x;
+			MainView.w = EscBar.w;
+			MainView.y = EscBar.y + EscBar.h + TClientLiquidGlass::Px(10.0f);
+			MainView.h = std::max(0.0f, FullScreen.h - MainView.y - TClientLiquidGlass::Px(22.0f));
+
+			static int s_LastIngamePage = -1;
+			static std::chrono::nanoseconds s_IngameSwitchTime{0};
+			if(s_LastIngamePage != m_GamePage)
+			{
+				s_LastIngamePage = m_GamePage;
+				s_IngameSwitchTime = time_get_nanoseconds();
+			}
+			const double ElapsedMs = std::chrono::duration<double, std::milli>(time_get_nanoseconds() - s_IngameSwitchTime).count();
+			if(ElapsedMs < 300.0)
+			{
+				const float K = TClientLiquidGlass::EvaluateCurve(TClientLiquidGlass::ECurve::SPRING_SMOOTH, static_cast<float>(ElapsedMs / 300.0));
+				MainView = TClientLiquidGlass::ScaleRectCenter(MainView, 0.978f + 0.022f * K);
+				MainView.y += TClientLiquidGlass::Px(8.0f) * (1.0f - K);
+			}
+
+			if(m_GamePage == PAGE_GAME)
+			{
+				RenderGame(MainView);
+				RenderIngameHint();
+			}
+			else if(m_GamePage == PAGE_PLAYERS)
+			{
+				RenderPlayers(MainView);
+			}
+			else if(m_GamePage == PAGE_SERVER_INFO)
+			{
+				RenderServerInfo(MainView);
+			}
+			else if(m_GamePage == PAGE_NETWORK)
+			{
+				RenderInGameNetwork(MainView);
+			}
+			else if(m_GamePage == PAGE_GHOST)
+			{
+				RenderGhost(MainView);
+			}
+			else if(m_GamePage == PAGE_CALLVOTE)
+			{
+				RenderServerControl(MainView);
+			}
+			else if(m_GamePage == PAGE_DEMOS)
 			{
 				RenderDemoBrowser(MainView);
 			}
-			else if(m_MenuPage == PAGE_SETTINGS)
+			else if(m_GamePage == PAGE_SETTINGS)
 			{
 				RenderSettings(MainView);
 			}
 			else
 			{
-				dbg_assert_failed("Invalid m_MenuPage: %d", m_MenuPage);
+				dbg_assert_failed("Invalid m_GamePage: %d", m_GamePage);
 			}
 
-			RenderMenubar(TabBar, ClientState);
+			RenderIngameLiquidGlassBar(EscBar);
+			TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+			break;
 		}
-		break;
-
-	case IClient::STATE_ONLINE:
 		if(m_Popup != POPUP_NONE)
 		{
 			RenderPopupFullscreen(Screen);
@@ -1295,23 +2037,40 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 
 	CUIRect Box, Part;
 	Box = Screen;
-	if(m_Popup != POPUP_FIRST_LAUNCH)
+	const bool GlassPopup = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const bool CompactIosAlert = GlassPopup && (m_Popup == POPUP_MESSAGE || m_Popup == POPUP_CONFIRM || m_Popup == POPUP_QUIT || m_Popup == POPUP_RESTART || m_Popup == POPUP_PASSWORD);
+	if(CompactIosAlert)
+	{
+		const float AlertW = std::min(TClientLiquidGlass::Px(420.0f), Screen.w - TClientLiquidGlass::Px(32.0f));
+		const float AlertH = std::min(TClientLiquidGlass::Px(m_Popup == POPUP_PASSWORD ? 236.0f : 206.0f), Screen.h - TClientLiquidGlass::Px(32.0f));
+		Box = {Screen.x + (Screen.w - AlertW) * 0.5f, Screen.y + (Screen.h - AlertH) * 0.5f, AlertW, AlertH};
+	}
+	else if(m_Popup != POPUP_FIRST_LAUNCH)
 	{
 		Box.Margin(150.0f, &Box);
 	}
 
 	// Background
-	Box.Draw(BgColor, IGraphics::CORNER_ALL, 15.0f);
+	if(GlassPopup)
+	{
+		Screen.Draw(ColorRGBA(0.02f, 0.03f, 0.05f, 0.24f), IGraphics::CORNER_NONE, 0.0f);
+		if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+		else
+			TClientLiquidGlass::DrawSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+	}
+	else
+		Box.Draw(BgColor, IGraphics::CORNER_ALL, 15.0f);
 
 	// Title
 	{
 		CUIRect Title;
-		Box.HSplitTop(20.0f, nullptr, &Box);
-		Box.HSplitTop(24.0f, &Title, &Box);
-		Box.HSplitTop(20.0f, nullptr, &Box);
-		Title.VMargin(20.0f, &Title);
+		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(20.0f) : 20.0f, nullptr, &Box);
+		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(24.0f) : 24.0f, &Title, &Box);
+		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(10.0f) : 20.0f, nullptr, &Box);
+		Title.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(20.0f) : 20.0f, &Title);
 
-		const float TitleFontSize = 24.0f;
+		const float TitleFontSize = CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 24.0f;
 		if(TextRender()->TextWidth(TitleFontSize, pTitle) > Title.w)
 			Ui()->DoLabel(&Title, pTitle, TitleFontSize, TEXTALIGN_ML, {.m_MaxWidth = Title.w});
 		else
@@ -1322,32 +2081,49 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	if(m_Popup != POPUP_JOIN_TUTORIAL)
 	{
 		CUIRect ExtraText;
-		Box.HSplitTop(24.0f, &ExtraText, &Box);
-		ExtraText.VMargin(20.0f, &ExtraText);
+		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(42.0f) : 24.0f, &ExtraText, &Box);
+		ExtraText.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(22.0f) : 20.0f, &ExtraText);
 		if(pExtraText[0] != '\0')
 		{
-			const float ExtraTextFontSize = m_Popup == POPUP_FIRST_LAUNCH ? 16.0f : 20.0f;
+			const float ExtraTextFontSize = CompactIosAlert ? TClientLiquidGlass::Px(13.0f) : (m_Popup == POPUP_FIRST_LAUNCH ? 16.0f : 20.0f);
+			if(CompactIosAlert)
+				TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.80f));
 
 			if(TopAlign)
 				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, TEXTALIGN_TL, {.m_MaxWidth = ExtraText.w});
 			else if(TextRender()->TextWidth(ExtraTextFontSize, pExtraText) > ExtraText.w)
-				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, TEXTALIGN_ML, {.m_MaxWidth = ExtraText.w});
+				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, CompactIosAlert ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = ExtraText.w});
 			else
 				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, TEXTALIGN_MC);
+
+			if(CompactIosAlert)
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 	}
 
 	if(m_Popup == POPUP_MESSAGE || m_Popup == POPUP_CONFIRM)
 	{
 		CUIRect ButtonBar;
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &ButtonBar);
-		ButtonBar.VMargin(100.0f, &ButtonBar);
+		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &ButtonBar);
+		ButtonBar.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(22.0f) : 100.0f, &ButtonBar);
 
 		if(m_Popup == POPUP_MESSAGE)
 		{
 			static CButtonContainer s_ButtonConfirm;
-			if(DoButton_Menu(&s_ButtonConfirm, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, 0, &ButtonBar) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+			if(CompactIosAlert)
+			{
+				TClientLiquidGlass::DrawAccent(Graphics(), ButtonBar, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ButtonBar.h * 0.5f);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
+				Ui()->DoLabel(&ButtonBar, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, TClientLiquidGlass::Px(13.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_ButtonConfirm, 0, &ButtonBar, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+				{
+					m_Popup = m_aPopupButtons[BUTTON_CONFIRM].m_NextPopup;
+					(this->*m_aPopupButtons[BUTTON_CONFIRM].m_pfnCallback)();
+				}
+			}
+			else if(DoButton_Menu(&s_ButtonConfirm, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, 0, &ButtonBar) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 			{
 				m_Popup = m_aPopupButtons[BUTTON_CONFIRM].m_NextPopup;
 				(this->*m_aPopupButtons[BUTTON_CONFIRM].m_pfnCallback)();
@@ -1356,7 +2132,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		else if(m_Popup == POPUP_CONFIRM)
 		{
 			CUIRect CancelButton, ConfirmButton;
-			ButtonBar.VSplitMid(&CancelButton, &ConfirmButton, 40.0f);
+			ButtonBar.VSplitMid(&CancelButton, &ConfirmButton, CompactIosAlert ? TClientLiquidGlass::Px(12.0f) : 40.0f);
 
 			static CButtonContainer s_ButtonCancel;
 			if(DoButton_Menu(&s_ButtonCancel, m_aPopupButtons[BUTTON_CANCEL].m_aLabel, 0, &CancelButton) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
@@ -1366,7 +2142,19 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			}
 
 			static CButtonContainer s_ButtonConfirm;
-			if(DoButton_Menu(&s_ButtonConfirm, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, 0, &ConfirmButton) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+			if(CompactIosAlert)
+			{
+				TClientLiquidGlass::DrawAccent(Graphics(), ConfirmButton, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ConfirmButton.h * 0.5f);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
+				Ui()->DoLabel(&ConfirmButton, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_ButtonConfirm, 0, &ConfirmButton, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+				{
+					m_Popup = m_aPopupButtons[BUTTON_CONFIRM].m_NextPopup;
+					(this->*m_aPopupButtons[BUTTON_CONFIRM].m_pfnCallback)();
+				}
+			}
+			else if(DoButton_Menu(&s_ButtonConfirm, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, 0, &ConfirmButton) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 			{
 				m_Popup = m_aPopupButtons[BUTTON_CONFIRM].m_NextPopup;
 				(this->*m_aPopupButtons[BUTTON_CONFIRM].m_pfnCallback)();
@@ -1376,34 +2164,67 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	else if(m_Popup == POPUP_QUIT || m_Popup == POPUP_RESTART)
 	{
 		CUIRect Yes, No;
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
+		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, nullptr);
+		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
 
 		// additional info
 		Box.VMargin(20.f, &Box);
+		const float WarnFont = CompactIosAlert ? TClientLiquidGlass::Px(12.5f) : 20.0f;
 		if(GameClient()->Editor()->HasUnsavedData())
 		{
 			str_format(aBuf, sizeof(aBuf), "%s\n\n%s", Localize("There's an unsaved map in the editor, you might want to save it."), Localize("Continue anyway?"));
-			Ui()->DoLabel(&Box, aBuf, 20.0f, TEXTALIGN_ML, {.m_MaxWidth = Part.w - 20.0f});
+			Ui()->DoLabel(&Box, aBuf, WarnFont, CompactIosAlert ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = Box.w});
 		}
 		else if(GameClient()->m_TouchControls.HasEditingChanges() || m_MenusIngameTouchControls.UnsavedChanges())
 		{
 			str_format(aBuf, sizeof(aBuf), "%s\n\n%s", Localize("There's an unsaved change in the touch controls editor, you might want to save it."), Localize("Continue anyway?"));
-			Ui()->DoLabel(&Box, aBuf, 20.0f, TEXTALIGN_ML, {.m_MaxWidth = Part.w - 20.0f});
+			Ui()->DoLabel(&Box, aBuf, WarnFont, CompactIosAlert ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = Box.w});
 		}
 
 		// buttons
-		Part.VMargin(80.0f, &Part);
-		Part.VSplitMid(&No, &Yes);
-		Yes.VMargin(20.0f, &Yes);
-		No.VMargin(20.0f, &No);
+		if(CompactIosAlert)
+		{
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+			Part.VSplitMid(&No, &Yes, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Part.VMargin(80.0f, &Part);
+			Part.VSplitMid(&No, &Yes);
+			Yes.VMargin(20.0f, &Yes);
+			No.VMargin(20.0f, &No);
+		}
 
 		static CButtonContainer s_ButtonAbort;
 		if(DoButton_Menu(&s_ButtonAbort, Localize("No"), 0, &No) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 			m_Popup = POPUP_NONE;
 
 		static CButtonContainer s_ButtonTryAgain;
-		if(DoButton_Menu(&s_ButtonTryAgain, Localize("Yes"), 0, &Yes) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		bool Confirmed = false;
+		if(CompactIosAlert)
+		{
+			const bool Hot = Ui()->HotItem() == &s_ButtonTryAgain || Ui()->CheckActiveItem(&s_ButtonTryAgain);
+			if(m_Popup == POPUP_QUIT)
+			{
+				TClientLiquidGlass::DrawOutlinedPill(Graphics(), Yes,
+					ColorRGBA(1.0f, 0.27f, 0.23f, Hot ? 0.88f : 0.78f),
+					ColorRGBA(1.0f, 0.45f, 0.42f, 0.60f),
+					IGraphics::CORNER_ALL, Yes.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			}
+			else
+			{
+				TClientLiquidGlass::DrawAccent(Graphics(), Yes, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Yes.h * 0.5f);
+			}
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
+			Ui()->DoLabel(&Yes, Localize("Yes"), TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			Confirmed = Ui()->DoButtonLogic(&s_ButtonTryAgain, 0, &Yes, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
+		}
+		else
+		{
+			Confirmed = DoButton_Menu(&s_ButtonTryAgain, Localize("Yes"), 0, &Yes) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
+		}
+		if(Confirmed)
 		{
 			if(m_Popup == POPUP_RESTART)
 			{
@@ -1419,12 +2240,12 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	}
 	else if(m_Popup == POPUP_PASSWORD)
 	{
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
-		Part.VMargin(100.0f, &Part);
+		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &Part);
+		Part.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(22.0f) : 100.0f, &Part);
 
 		CUIRect TryAgain, Abort;
-		Part.VSplitMid(&Abort, &TryAgain, 40.0f);
+		Part.VSplitMid(&Abort, &TryAgain, CompactIosAlert ? TClientLiquidGlass::Px(12.0f) : 40.0f);
 
 		static CButtonContainer s_ButtonAbort;
 		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) ||
@@ -2088,22 +2909,38 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 
 void CMenus::RenderPopupConnecting(CUIRect Screen)
 {
-	const float FontSize = 20.0f;
+	const bool GlassConn = TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const float FontSize = GlassConn ? TClientLiquidGlass::Px(13.0f) : 20.0f;
 
 	CUIRect Box, Label;
-	Screen.Margin(150.0f, &Box);
-	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
-	Box.Margin(20.0f, &Box);
+	if(GlassConn)
+	{
+		const float W = std::min(TClientLiquidGlass::Px(420.0f), Screen.w - TClientLiquidGlass::Px(32.0f));
+		const float H = std::min(TClientLiquidGlass::Px(206.0f), Screen.h - TClientLiquidGlass::Px(32.0f));
+		Box = {Screen.x + (Screen.w - W) * 0.5f, Screen.y + (Screen.h - H) * 0.5f, W, H};
+		TClientLiquidGlass::DrawSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+		Box.Margin(TClientLiquidGlass::Px(20.0f), &Box);
+	}
+	else
+	{
+		Screen.Margin(150.0f, &Box);
+		Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
+		Box.Margin(20.0f, &Box);
+	}
 
-	Box.HSplitTop(24.0f, &Label, &Box);
-	Ui()->DoLabel(&Label, Localize("Connecting to"), 24.0f, TEXTALIGN_MC);
+	Box.HSplitTop(GlassConn ? TClientLiquidGlass::Px(24.0f) : 24.0f, &Label, &Box);
+	Ui()->DoLabel(&Label, Localize("Connecting to"), GlassConn ? TClientLiquidGlass::Px(18.0f) : 24.0f, TEXTALIGN_MC);
 
-	Box.HSplitTop(20.0f, nullptr, &Box);
-	Box.HSplitTop(24.0f, &Label, &Box);
+	Box.HSplitTop(GlassConn ? TClientLiquidGlass::Px(10.0f) : 20.0f, nullptr, &Box);
+	Box.HSplitTop(GlassConn ? TClientLiquidGlass::Px(20.0f) : 24.0f, &Label, &Box);
 	SLabelProperties Props;
 	Props.m_MaxWidth = Label.w;
 	Props.m_EllipsisAtEnd = true;
+	if(GlassConn)
+		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.80f));
 	Ui()->DoLabel(&Label, Client()->ConnectAddressString(), FontSize, TEXTALIGN_MC, Props);
+	if(GlassConn)
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 	if(time_get() - Client()->StateStartTime() > time_freq())
 	{
@@ -2219,19 +3056,35 @@ void CMenus::RenderPopupLoading(CUIRect Screen)
 		aLabel2[0] = '\0';
 	}
 
-	const float FontSize = 20.0f;
+	const bool GlassLoad = TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const float FontSize = GlassLoad ? TClientLiquidGlass::Px(13.0f) : 20.0f;
 
 	CUIRect Box, Label;
-	Screen.Margin(150.0f, &Box);
-	Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
-	Box.Margin(20.0f, &Box);
+	if(GlassLoad)
+	{
+		const float W = std::min(TClientLiquidGlass::Px(420.0f), Screen.w - TClientLiquidGlass::Px(32.0f));
+		const float H = std::min(TClientLiquidGlass::Px(Client()->MapDownloadTotalsize() > 0 ? 236.0f : 206.0f), Screen.h - TClientLiquidGlass::Px(32.0f));
+		Box = {Screen.x + (Screen.w - W) * 0.5f, Screen.y + (Screen.h - H) * 0.5f, W, H};
+		TClientLiquidGlass::DrawSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+		Box.Margin(TClientLiquidGlass::Px(20.0f), &Box);
+	}
+	else
+	{
+		Screen.Margin(150.0f, &Box);
+		Box.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.5f), IGraphics::CORNER_ALL, 15.0f);
+		Box.Margin(20.0f, &Box);
+	}
 
-	Box.HSplitTop(24.0f, &Label, &Box);
-	Ui()->DoLabel(&Label, aTitle, 24.0f, TEXTALIGN_MC);
+	Box.HSplitTop(GlassLoad ? TClientLiquidGlass::Px(24.0f) : 24.0f, &Label, &Box);
+	Ui()->DoLabel(&Label, aTitle, GlassLoad ? TClientLiquidGlass::Px(18.0f) : 24.0f, TEXTALIGN_MC);
 
-	Box.HSplitTop(20.0f, nullptr, &Box);
-	Box.HSplitTop(24.0f, &Label, &Box);
+	Box.HSplitTop(GlassLoad ? TClientLiquidGlass::Px(10.0f) : 20.0f, nullptr, &Box);
+	Box.HSplitTop(GlassLoad ? TClientLiquidGlass::Px(20.0f) : 24.0f, &Label, &Box);
+	if(GlassLoad)
+		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.80f));
 	Ui()->DoLabel(&Label, aLabel1, FontSize, TEXTALIGN_MC);
+	if(GlassLoad)
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 	if(aLabel2[0] != '\0')
 	{
@@ -2395,8 +3248,13 @@ void CMenus::OnWindowResize()
 	TextRender()->DeleteTextContainer(m_MotdTextContainerIndex);
 }
 
+extern bool g_TClientResetIngameQuickSettings;
+
 void CMenus::OnRender()
 {
+	if(!IsActive() || Client()->State() != IClient::STATE_ONLINE || m_GamePage != PAGE_SETTINGS)
+		g_TClientResetIngameQuickSettings = true;
+
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		SetActive(true);
 
@@ -2425,6 +3283,11 @@ void CMenus::OnRender()
 
 	Ui()->Update();
 
+	const bool OutgameGlass = TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const bool LiquidGlassFrame = OutgameGlass || TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	TClientLiquidGlass::SetFrameActive(LiquidGlassFrame);
+	TClientLiquidGlass::SetFrameAspect(Graphics()->ScreenAspect(), OutgameGlass);
+
 	if(IsActive())
 		Ui()->DoBackButton();
 
@@ -2435,6 +3298,8 @@ void CMenus::OnRender()
 		Ui()->RenderBackButton();
 		RenderTools()->RenderCursor(Ui()->MousePos(), 24.0f);
 	}
+
+	TClientLiquidGlass::SetFrameActive(false);
 
 	// render debug information
 	if(g_Config.m_Debug)

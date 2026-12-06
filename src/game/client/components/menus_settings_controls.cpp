@@ -13,6 +13,7 @@
 #include <game/client/components/binds.h>
 #include <game/client/components/key_binder.h>
 #include <game/client/components/menus.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_scrollregion.h>
@@ -382,7 +383,11 @@ void CMenusSettingsControls::RenderSettingsBlock(float Height, CUIRect *pParentR
 	pParentRect->HSplitTop(MARGIN, nullptr, pParentRect);
 	if(m_SettingsScrollRegion.AddRect(SettingsBlock) || m_SearchMatchReveal)
 	{
-		SettingsBlock.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, pExpandButton == nullptr || Ui()->HotItem() != pExpandButton ? 0.25f : 0.3f), IGraphics::CORNER_ALL, 10.0f);
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		if(LiquidGlass)
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), SettingsBlock);
+		else
+			SettingsBlock.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, pExpandButton == nullptr || Ui()->HotItem() != pExpandButton ? 0.25f : 0.3f), IGraphics::CORNER_ALL, 10.0f);
 		SettingsBlock.Margin(MARGIN, &SettingsBlock);
 
 		if(pTitle != nullptr)
@@ -391,6 +396,13 @@ void CMenusSettingsControls::RenderSettingsBlock(float Height, CUIRect *pParentR
 			SettingsBlock.HSplitTop(HEADER_FONT_SIZE, &Label, &SettingsBlock);
 			if(WasExpanded)
 			{
+				if(LiquidGlass)
+				{
+					CUIRect SepRect = Label;
+					SepRect.VMargin(-MARGIN, &SepRect);
+					SepRect.h += MARGIN * 0.55f;
+					TClientLiquidGlass::DrawIosRowSeparator(Graphics(), SepRect);
+				}
 				SettingsBlock.HSplitTop(MARGIN, nullptr, &SettingsBlock);
 			}
 
@@ -473,7 +485,15 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 		{
 			continue;
 		}
-		KeyReaders.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.1f), IGraphics::CORNER_ALL, 5.0f);
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		if(LiquidGlass)
+		{
+			KeyReaders.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.045f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f));
+		}
+		else
+		{
+			KeyReaders.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.1f), IGraphics::CORNER_ALL, 5.0f);
+		}
 		KeyReaders.Margin(2.0f, &KeyReaders);
 
 		CUIRect Label, AddButton;
@@ -497,11 +517,11 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 		SLabelProperties LabelProps = {.m_MaxWidth = Label.w, .m_EllipsisAtEnd = BindOption.m_Group == EBindOptionGroup::CUSTOM, .m_MinimumFontSize = 9.0f};
 		if(SearchMatchSelected)
 		{
-			LabelProps.SetColor(ColorRGBA(0.1f, 0.1f, 1.0f, 1.0f));
+			LabelProps.SetColor(LiquidGlass ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass) : ColorRGBA(0.1f, 0.1f, 1.0f, 1.0f));
 		}
 		else if(SearchMatch != m_vSearchMatches.end())
 		{
-			LabelProps.SetColor(ColorRGBA(0.4f, 0.4f, 0.9f, 1.0f));
+			LabelProps.SetColor(LiquidGlass ? ColorRGBA(1.0f, 0.80f, 0.56f, 0.96f) : ColorRGBA(0.4f, 0.4f, 0.9f, 1.0f));
 		}
 		const CLabelResult LabelResult = Ui()->DoLabel(&Label, BindOption.m_Group == EBindOptionGroup::CUSTOM ? BindOption.m_Command.c_str() : Localize(BindOption.m_pLabel),
 			FONT_SIZE, TEXTALIGN_ML, LabelProps);
@@ -550,7 +570,28 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 			}
 		}
 
-		if(Ui()->DoButton_FontIcon(&BindOption.m_AddBindButtonContainer, FontIcon::PLUS, BindOption.m_AddNewBind ? 1 : 0, &AddButton, BUTTONFLAG_LEFT))
+		if(LiquidGlass)
+		{
+			const bool Disabled = BindOption.m_AddNewBind;
+			const bool Hot = !Disabled && (Ui()->HotItem() == &BindOption.m_AddBindButtonContainer || Ui()->CheckActiveItem(&BindOption.m_AddBindButtonContainer));
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), AddButton,
+				ColorRGBA(1.0f, 1.0f, 1.0f, Disabled ? 0.03f : (Hot ? 0.16f : 0.08f)),
+				ColorRGBA(1.0f, 1.0f, 1.0f, Disabled ? 0.06f : (Hot ? 0.28f : 0.14f)),
+				IGraphics::CORNER_ALL, AddButton.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, Disabled ? 0.28f : 0.88f));
+			Ui()->DoLabel(&AddButton, FontIcon::PLUS, AddButton.h * 0.52f, TEXTALIGN_MC);
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(!Disabled && Ui()->DoButtonLogic(&BindOption.m_AddBindButtonContainer, 0, &AddButton, BUTTONFLAG_LEFT))
+			{
+				BindOption.m_AddNewBind = true;
+				BindOption.m_AddNewBindActivate = true;
+			}
+		}
+		else if(Ui()->DoButton_FontIcon(&BindOption.m_AddBindButtonContainer, FontIcon::PLUS, BindOption.m_AddNewBind ? 1 : 0, &AddButton, BUTTONFLAG_LEFT))
 		{
 			BindOption.m_AddNewBind = true;
 			BindOption.m_AddNewBindActivate = true;

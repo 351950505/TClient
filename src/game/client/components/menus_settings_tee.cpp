@@ -14,6 +14,7 @@
 #include <game/client/components/console.h>
 #include <game/client/components/emoticon.h>
 #include <game/client/components/skins.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tooltips.h>
 #include <game/client/gameclient.h>
 #include <game/client/skin.h>
@@ -26,25 +27,60 @@
 
 void CMenus::RenderSettingsTee(CUIRect MainView)
 {
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect TabBar, PlayerTab, DummyTab, ChangeInfo;
-	MainView.HSplitTop(20.0f, &TabBar, &MainView);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(32.0f) : 20.0f, &TabBar, &MainView);
 	TabBar.VSplitMid(&TabBar, &ChangeInfo, 20.f);
-	TabBar.VSplitMid(&PlayerTab, &DummyTab);
+	if(LiquidGlass)
+	{
+		CUIRect SegPill = TabBar;
+		SegPill.w = std::min(SegPill.w, TClientLiquidGlass::Px(220.0f));
+		TClientLiquidGlass::DrawSegPill(Graphics(), SegPill);
+		CUIRect Inner = SegPill;
+		Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
+		Inner.VSplitMid(&PlayerTab, &DummyTab);
+		static TClientLiquidGlass::SLensAnimator s_TeeDummyLens;
+		bool Stretching = false;
+		CUIRect TargetLens = m_Dummy ? DummyTab : PlayerTab;
+		TargetLens.Margin(TClientLiquidGlass::Px(1.0f), &TargetLens);
+		TClientLiquidGlass::DrawSegLens(Graphics(), s_TeeDummyLens.Sample(m_Dummy ? 1 : 0, TargetLens, &Stretching), Stretching);
+
+		static CButtonContainer s_PlayerTabButton, s_DummyTabButton;
+		if(Ui()->DoButtonLogic(&s_PlayerTabButton, !m_Dummy, &PlayerTab, BUTTONFLAG_LEFT))
+		{
+			m_Dummy = false;
+			m_SkinListScrollToSelected = true;
+		}
+		if(Ui()->DoButtonLogic(&s_DummyTabButton, m_Dummy, &DummyTab, BUTTONFLAG_LEFT))
+		{
+			m_Dummy = true;
+			m_SkinListScrollToSelected = true;
+		}
+		TextRender()->TextColor(!m_Dummy ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&PlayerTab, Localize("Player"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		TextRender()->TextColor(m_Dummy ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&DummyTab, Localize("Dummy"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+	}
+	else
+	{
+		TabBar.VSplitMid(&PlayerTab, &DummyTab);
+
+		static CButtonContainer s_PlayerTabButton;
+		if(DoButton_MenuTab(&s_PlayerTabButton, Localize("Player"), !m_Dummy, &PlayerTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_Dummy = false;
+			m_SkinListScrollToSelected = true;
+		}
+
+		static CButtonContainer s_DummyTabButton;
+		if(DoButton_MenuTab(&s_DummyTabButton, Localize("Dummy"), m_Dummy, &DummyTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_Dummy = true;
+			m_SkinListScrollToSelected = true;
+		}
+	}
 	MainView.HSplitTop(10.0f, nullptr, &MainView);
-
-	static CButtonContainer s_PlayerTabButton;
-	if(DoButton_MenuTab(&s_PlayerTabButton, Localize("Player"), !m_Dummy, &PlayerTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
-	{
-		m_Dummy = false;
-		m_SkinListScrollToSelected = true;
-	}
-
-	static CButtonContainer s_DummyTabButton;
-	if(DoButton_MenuTab(&s_DummyTabButton, Localize("Dummy"), m_Dummy, &DummyTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
-	{
-		m_Dummy = true;
-		m_SkinListScrollToSelected = true;
-	}
 
 	if(Client()->State() == IClient::STATE_ONLINE &&
 		GameClient()->m_aNextChangeInfo[m_Dummy] > Client()->GameTick(m_Dummy))

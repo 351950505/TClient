@@ -12,6 +12,7 @@ public:
 	void RenderStartMenu(CUIRect MainView);
 
 private:
+	void RenderLiquidGlassStartMenu(CUIRect MainView);
 	bool CheckHotKey(int Key) const;
 };
 

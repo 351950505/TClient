@@ -767,7 +767,7 @@ private:
 protected:
 	bool UpdateNeeded(CGameClient &This, const CNamePlateData &Data) override
 	{
-		m_Visible = (Data.m_InGame && Data.m_ShowName && This.Client()->State() != IClient::STATE_DEMOPLAYBACK && (This.m_aClients[Data.m_ClientId].m_Foe || This.m_aClients[Data.m_ClientId].m_ChatIgnore));
+		m_Visible = (Data.m_InGame && Data.m_ShowName && This.Client()->State() != IClient::STATE_DEMOPLAYBACK && (This.m_aClients[Data.m_ClientId].m_ChatIgnore && !This.m_aClients[Data.m_ClientId].m_Foe));
 		if(!m_Visible)
 			return false;
 		m_Color = ColorRGBA(1.0f, 1.0f, 1.0f, Data.m_Color.a);
@@ -944,6 +944,16 @@ class CNamePlates::CNamePlatesData
 public:
 	CNamePlate m_aNamePlates[MAX_CLIENTS];
 };
+
+float CNamePlates::GetNamePlateHeight(int ClientId) const
+{
+	if(!m_pData || ClientId < 0 || ClientId >= MAX_CLIENTS)
+		return 0.0f;
+	const CNamePlate &NamePlate = m_pData->m_aNamePlates[ClientId];
+	if(NamePlate.NeedsInitialization())
+		return 0.0f;
+	return NamePlate.Size().y;
+}
 
 void CNamePlates::RenderNamePlateGame(vec2 Position, const CNetObj_PlayerInfo *pPlayerInfo, float Alpha)
 {

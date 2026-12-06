@@ -155,10 +155,19 @@ class ProcessTests(unittest.TestCase):
     def test_successful_parent_with_live_child_is_not_pass(self):
         with tempfile.TemporaryDirectory() as directory:
             directory = Path(directory)
-            code = "import subprocess,sys; subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(30)'])"
+            code = ("import os, subprocess, sys; "
+                    "flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) if os.name == 'nt' else 0; "
+                    "subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(30)'], creationflags=flags)")
             result = verify.run_command([sys.executable, "-I", "-B", "-c", code], directory, directory / "child.log", timeout=5)
             self.assertEqual(result["status"], "FAIL")
             self.assertIn("子进程", result["reason"])
+
+    def test_windows_no_window_flag_is_configured_on_windows(self):
+        if os.name == "nt":
+            self.assertEqual(verify.WINDOWS_NO_WINDOW, subprocess.CREATE_NO_WINDOW)
+            self.assertNotEqual(verify.WINDOWS_NO_WINDOW, 0)
+        else:
+            self.assertEqual(verify.WINDOWS_NO_WINDOW, 0)
 
     def test_real_command_output_and_failure_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -174,13 +183,14 @@ class IdentityTests(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.repo = Path(self.directory.name)
-        subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
+        subprocess.run(["git", "init", "-q", str(self.repo)], check=True, creationflags=verify.WINDOWS_NO_WINDOW)
         (self.repo / "source.txt").write_text("first\n", encoding="utf-8")
         self.git("add", "source.txt")
         self.git("-c", "user.name=Verifier Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
 
     def git(self, *args):
-        return subprocess.run(["git", "-C", str(self.repo), *args], check=True, capture_output=True)
+        return subprocess.run(["git", "-C", str(self.repo), *args],
+                              check=True, capture_output=True, creationflags=verify.WINDOWS_NO_WINDOW)
 
     def test_snapshot_covers_untracked_dirty_deleted_and_renamed_inputs(self):
         before = verify.snapshot_repository(self.repo)
@@ -240,7 +250,7 @@ class IdentityTests(unittest.TestCase):
                 output = root / mode
                 result = subprocess.run([sys.executable, "-X", "utf8", "-I", "-B", str(tools / "verify_tclient.py"),
                                          mode, "--repo", str(self.repo), "--baseline", str(baseline), "--output-dir", str(output)],
-                                        capture_output=True, timeout=30)
+                                        capture_output=True, timeout=30, creationflags=verify.WINDOWS_NO_WINDOW)
                 self.assertEqual(result.returncode, code,
                                  mode + ": " + result.stderr.decode("utf-8", errors="replace"))
                 report = json.loads((output / "report.json").read_text(encoding="utf-8"))
@@ -351,6 +361,23 @@ class BuildCommandTests(unittest.TestCase):
         command = verify.build_command("cmake", Path("build"), "Ninja", ["testrunner"])
         self.assertEqual(command[command.index("--parallel") + 1], "2")
         self.assertNotIn("/p:CL_MPCount=1", command)
+
+    def test_jobs_controls_parallelism_and_rejects_invalid_values(self):
+        single = verify.build_command("cmake", Path("build"), "Visual Studio 18 2026", ["testrunner"], jobs=1)
+        self.assertEqual(single[single.index("--parallel") + 1], "1")
+        self.assertIn("/p:CL_MPCount=1", single[single.index("--") + 1:])
+        full_speed = verify.build_command("cmake", Path("build"), "Visual Studio 18 2026", ["game-client"], jobs=16)
+        self.assertEqual(full_speed[full_speed.index("--parallel") + 1], "16")
+        self.assertIn("/p:CL_MPCount=16", full_speed[full_speed.index("--") + 1:])
+        self.assertIn("/nr:false", full_speed[full_speed.index("--") + 1:])
+        env = verify.test_environment("temp-dir", {}, jobs=16)
+        self.assertEqual(env["CMAKE_BUILD_PARALLEL_LEVEL"], "16")
+        self.assertEqual(env["CARGO_BUILD_JOBS"], "16")
+        self.assertEqual(env["RUST_TEST_THREADS"], "16")
+        self.assertEqual(env["CL_MPCount"], "16")
+        for invalid in ("0", "-1", "bad"):
+            with self.assertRaises(Exception):
+                verify.parse_jobs(invalid)
 
 
 if __name__ == "__main__":

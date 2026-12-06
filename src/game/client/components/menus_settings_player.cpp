@@ -9,6 +9,7 @@
 
 #include <game/client/components/console.h>
 #include <game/client/components/countryflags.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_listbox.h>
@@ -18,76 +19,109 @@
 
 void CMenus::RenderSettingsPlayer(CUIRect MainView)
 {
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect TabBar, PlayerTab, DummyTab, ChangeInfo, QuickSearch;
-	MainView.HSplitTop(20.0f, &TabBar, &MainView);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(32.0f) : 20.0f, &TabBar, &MainView);
 	TabBar.VSplitMid(&TabBar, &ChangeInfo, 20.f);
-	TabBar.VSplitMid(&PlayerTab, &DummyTab);
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-
-	static CButtonContainer s_PlayerTabButton;
-	if(DoButton_MenuTab(&s_PlayerTabButton, Localize("Player"), !m_Dummy, &PlayerTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+	if(LiquidGlass)
 	{
-		m_Dummy = false;
-	}
+		CUIRect SegPill = TabBar;
+		SegPill.w = std::min(SegPill.w, TClientLiquidGlass::Px(220.0f));
+		TClientLiquidGlass::DrawSegPill(Graphics(), SegPill);
+		CUIRect Inner = SegPill;
+		Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
+		Inner.VSplitMid(&PlayerTab, &DummyTab);
+		static TClientLiquidGlass::SLensAnimator s_PlayerDummyLens;
+		bool Stretching = false;
+		CUIRect TargetLens = m_Dummy ? DummyTab : PlayerTab;
+		TargetLens.Margin(TClientLiquidGlass::Px(1.0f), &TargetLens);
+		TClientLiquidGlass::DrawSegLens(Graphics(), s_PlayerDummyLens.Sample(m_Dummy ? 1 : 0, TargetLens, &Stretching), Stretching);
 
-	static CButtonContainer s_DummyTabButton;
-	if(DoButton_MenuTab(&s_DummyTabButton, Localize("Dummy"), m_Dummy, &DummyTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
-	{
-		m_Dummy = true;
-	}
-
-	if(Client()->State() == IClient::STATE_ONLINE &&
-		GameClient()->m_aNextChangeInfo[m_Dummy] > Client()->GameTick(m_Dummy))
-	{
-		char aChangeInfo[128], aTimeLeft[32];
-		str_format(aTimeLeft, sizeof(aTimeLeft), Localize("%ds left"), (GameClient()->m_aNextChangeInfo[m_Dummy] - Client()->GameTick(m_Dummy) + Client()->GameTickSpeed() - 1) / Client()->GameTickSpeed());
-		str_format(aChangeInfo, sizeof(aChangeInfo), "%s: %s", Localize("Player info change cooldown"), aTimeLeft);
-		Ui()->DoLabel(&ChangeInfo, aChangeInfo, 10.f, TEXTALIGN_ML);
-	}
-
-	static CLineInput s_NameInput;
-	static CLineInput s_ClanInput;
-
-	int *pCountry;
-	if(!m_Dummy)
-	{
-		pCountry = &g_Config.m_PlayerCountry;
-		s_NameInput.SetBuffer(g_Config.m_PlayerName, sizeof(g_Config.m_PlayerName));
-		s_NameInput.SetEmptyText(Client()->PlayerName());
-		s_ClanInput.SetBuffer(g_Config.m_PlayerClan, sizeof(g_Config.m_PlayerClan));
+		static CButtonContainer s_PlayerTabButton, s_DummyTabButton;
+		if(Ui()->DoButtonLogic(&s_PlayerTabButton, !m_Dummy, &PlayerTab, BUTTONFLAG_LEFT))
+			m_Dummy = false;
+		if(Ui()->DoButtonLogic(&s_DummyTabButton, m_Dummy, &DummyTab, BUTTONFLAG_LEFT))
+			m_Dummy = true;
+		TextRender()->TextColor(!m_Dummy ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&PlayerTab, Localize("Player"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		TextRender()->TextColor(m_Dummy ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&DummyTab, Localize("Dummy"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 	else
 	{
-		pCountry = &g_Config.m_ClDummyCountry;
-		s_NameInput.SetBuffer(g_Config.m_ClDummyName, sizeof(g_Config.m_ClDummyName));
-		s_NameInput.SetEmptyText(Client()->DummyName());
-		s_ClanInput.SetBuffer(g_Config.m_ClDummyClan, sizeof(g_Config.m_ClDummyClan));
-	}
+		TabBar.VSplitMid(&PlayerTab, &DummyTab);
 
-	// player name
-	CUIRect Button, Label;
-	MainView.HSplitTop(20.0f, &Button, &MainView);
-	Button.VSplitLeft(80.0f, &Label, &Button);
-	Button.VSplitLeft(150.0f, &Button, nullptr);
-	char aBuf[128];
-	str_format(aBuf, sizeof(aBuf), "%s:", Localize("Name"));
-	Ui()->DoLabel(&Label, aBuf, 14.0f, TEXTALIGN_ML);
-	if(Ui()->DoEditBox(&s_NameInput, &Button, 14.0f))
-	{
-		SetNeedSendInfo();
-	}
+		static CButtonContainer s_PlayerTabButton;
+		if(DoButton_MenuTab(&s_PlayerTabButton, Localize("Player"), !m_Dummy, &PlayerTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_Dummy = false;
+		}
 
-	// player clan
-	MainView.HSplitTop(5.0f, nullptr, &MainView);
-	MainView.HSplitTop(20.0f, &Button, &MainView);
-	Button.VSplitLeft(80.0f, &Label, &Button);
-	Button.VSplitLeft(150.0f, &Button, nullptr);
-	str_format(aBuf, sizeof(aBuf), "%s:", Localize("Clan"));
-	Ui()->DoLabel(&Label, aBuf, 14.0f, TEXTALIGN_ML);
-	if(Ui()->DoEditBox(&s_ClanInput, &Button, 14.0f))
-	{
-		SetNeedSendInfo();
+		static CButtonContainer s_DummyTabButton;
+		if(DoButton_MenuTab(&s_DummyTabButton, Localize("Dummy"), m_Dummy, &DummyTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_Dummy = true;
+		}
 	}
+		MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f, nullptr, &MainView);
+
+		if(Client()->State() == IClient::STATE_ONLINE &&
+			GameClient()->m_aNextChangeInfo[m_Dummy] > Client()->GameTick(m_Dummy))
+		{
+			char aChangeInfo[128], aTimeLeft[32];
+			str_format(aTimeLeft, sizeof(aTimeLeft), Localize("%ds left"), (GameClient()->m_aNextChangeInfo[m_Dummy] - Client()->GameTick(m_Dummy) + Client()->GameTickSpeed() - 1) / Client()->GameTickSpeed());
+			str_format(aChangeInfo, sizeof(aChangeInfo), "%s: %s", Localize("Player info change cooldown"), aTimeLeft);
+			Ui()->DoLabel(&ChangeInfo, aChangeInfo, LiquidGlass ? TClientLiquidGlass::Px(11.0f) : 10.f, TEXTALIGN_ML);
+		}
+
+		static CLineInput s_NameInput;
+		static CLineInput s_ClanInput;
+
+		int *pCountry;
+		if(!m_Dummy)
+		{
+			pCountry = &g_Config.m_PlayerCountry;
+			s_NameInput.SetBuffer(g_Config.m_PlayerName, sizeof(g_Config.m_PlayerName));
+			s_NameInput.SetEmptyText(Client()->PlayerName());
+			s_ClanInput.SetBuffer(g_Config.m_PlayerClan, sizeof(g_Config.m_PlayerClan));
+		}
+		else
+		{
+			pCountry = &g_Config.m_ClDummyCountry;
+			s_NameInput.SetBuffer(g_Config.m_ClDummyName, sizeof(g_Config.m_ClDummyName));
+			s_NameInput.SetEmptyText(Client()->DummyName());
+			s_ClanInput.SetBuffer(g_Config.m_ClDummyClan, sizeof(g_Config.m_ClDummyClan));
+		}
+
+		// player name
+		const float FieldRowH = LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 20.0f;
+		const float FieldLabelW = LiquidGlass ? TClientLiquidGlass::Px(84.0f) : 80.0f;
+		const float FieldBoxW = LiquidGlass ? TClientLiquidGlass::Px(200.0f) : 150.0f;
+		const float FieldFont = LiquidGlass ? TClientLiquidGlass::Px(12.5f) : 14.0f;
+		CUIRect Button, Label;
+		MainView.HSplitTop(FieldRowH, &Button, &MainView);
+		Button.VSplitLeft(FieldLabelW, &Label, &Button);
+		Button.VSplitLeft(FieldBoxW, &Button, nullptr);
+		char aBuf[128];
+		str_format(aBuf, sizeof(aBuf), "%s:", Localize("Name"));
+		Ui()->DoLabel(&Label, aBuf, FieldFont, TEXTALIGN_ML);
+		if(Ui()->DoEditBox(&s_NameInput, &Button, FieldFont))
+		{
+			SetNeedSendInfo();
+		}
+
+		// player clan
+		MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f, nullptr, &MainView);
+		MainView.HSplitTop(FieldRowH, &Button, &MainView);
+		Button.VSplitLeft(FieldLabelW, &Label, &Button);
+		Button.VSplitLeft(FieldBoxW, &Button, nullptr);
+		str_format(aBuf, sizeof(aBuf), "%s:", Localize("Clan"));
+		Ui()->DoLabel(&Label, aBuf, FieldFont, TEXTALIGN_ML);
+		if(Ui()->DoEditBox(&s_ClanInput, &Button, FieldFont))
+		{
+			SetNeedSendInfo();
+		}
 
 	// country flag selector
 	static CLineInputBuffered<25> s_FlagFilterInput;

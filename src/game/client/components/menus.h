@@ -49,12 +49,14 @@ public:
 	int DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, unsigned Flags = BUTTONFLAG_LEFT, const char *pImageName = nullptr, int Corners = IGraphics::CORNER_ALL, float Rounding = 5.0f, float FontFactor = 0.0f, ColorRGBA Color = ColorRGBA(1.0f, 1.0f, 1.0f, 0.5f));
 	int DoButton_MenuTab(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, int Corners, SUIAnimator *pAnimator = nullptr, const ColorRGBA *pDefaultColor = nullptr, const ColorRGBA *pActiveColor = nullptr, const ColorRGBA *pHoverColor = nullptr, float EdgeRounding = 10.0f, const CCommunityIcon *pCommunityIcon = nullptr);
 
-	int DoButton_CheckBox_Common(const void *pId, const char *pText, const char *pBoxText, const CUIRect *pRect, unsigned Flags);
-	int DoButton_CheckBox(const void *pId, const char *pText, int Checked, const CUIRect *pRect);
-	int DoButton_CheckBoxAutoVMarginAndSet(const void *pId, const char *pText, int *pValue, CUIRect *pRect, float VMargin);
-	int DoButton_CheckBox_Number(const void *pId, const char *pText, int Checked, const CUIRect *pRect);
-	// 通用复选框的悬停说明：仅 TClient / ME 设置页生效，按配置变量地址查通俗文案表
-	void DoToolTipCheckBoxHelp(const void *pId, const CUIRect *pRect, const int *pValue);
+		int DoButton_CheckBox_Common(const void *pId, const char *pText, const char *pBoxText, const CUIRect *pRect, unsigned Flags);
+		int DoButton_CheckBox(const void *pId, const char *pText, int Checked, const CUIRect *pRect);
+		int DoButton_CheckBoxAutoVMarginAndSet(const void *pId, const char *pText, int *pValue, CUIRect *pRect, float VMargin);
+		int DoButton_CheckBox_Number(const void *pId, const char *pText, int Checked, const CUIRect *pRect);
+		// 通用复选框的悬停说明：仅 TClient / ME 设置页生效，按配置变量地址查通俗文案表
+		void DoToolTipCheckBoxHelp(const void *pId, const CUIRect *pRect, const int *pValue);
+		// 玻璃模式 iOS 设置行装饰：在保留原有全部设置项交互的前提下，套用圆角行底、彩色图标徽标与分隔线
+		void DrawIosSettingsRowFrame(const void *pId, const CUIRect &Rect, const ColorRGBA *pBadgeColor = nullptr, const char *pBadgeIcon = nullptr, bool DrawSeparator = true) const;
 
 	bool DoSliderWithScaledValue(const void *pId, int *pOption, const CUIRect *pRect, const char *pStr, int Min, int Max, int Scale, const IScrollbarScale *pScale, unsigned Flags = 0u, const char *pSuffix = "");
 	// 以 0.1 为单位的滑块：*pOption 存十分位整数（如 100 表示 10.0），标签显示一位小数
@@ -183,6 +185,24 @@ protected:
 
 	bool m_CreateDefaultFavoriteCommunities = false;
 	bool m_ForceRefreshLanPage = false;
+	char m_aBrowserCustomCategoryInput[64] = {};
+	char m_aBrowserCustomFilter[64] = {};
+	CLineInput m_BrowserCustomCategoryInput;
+	bool m_AddingBrowserCustomCategory = false;
+	int m_GlassBrowserSidePane = 1; // 0=Filters, 1=Info(默认对齐原稿), 2=Friends
+	mutable bool m_InIosGroupCard = false;
+	char m_aSettingsSearchInput[128] = {};
+	char m_aSettingsSearchCachedQuery[128] = {};
+	char m_aSettingsSearchCachedLanguage[256] = {};
+	CLineInput m_SettingsSearchInput;
+	int m_aSettingsSearchMatchCounts[15] = {};
+	int m_aSettingsSearchBestSubTabs[15] = {};
+	// 玻璃模式设置侧栏：15 个分类放不进一屏，必须能滚动。
+	CScrollRegion m_SettingsTabScrollRegion;
+		int m_SettingsAppearanceSubTab = 0;
+		int m_SettingsAssetsSubTab = 0;
+		int m_SettingsTClientSubTab = 0;
+		int m_SettingsMeSubTab = 0;
 
 	char m_aNextServer[256];
 
@@ -472,6 +492,8 @@ protected:
 	void PopupConfirmDemoReplaceVideo();
 #endif
 	void RenderMenubar(CUIRect Box, IClient::EClientState ClientState);
+	void RenderLiquidGlassChrome(CUIRect Screen);
+	void RenderIngameLiquidGlassBar(CUIRect Bar);
 	void RenderNews(CUIRect MainView);
 	static void ConchainBackgroundEntities(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
 	static void ConchainUpdateMusicState(IConsole::IResult *pResult, void *pUserData, IConsole::FCommandCallback pfnCallback, void *pCallbackUserData);
@@ -557,9 +579,10 @@ protected:
 	void RenderServerbrowserFriends(CUIRect View);
 	void FriendlistOnUpdate();
 	void PopupConfirmRemoveFriend();
-	void RenderServerbrowserTabBar(CUIRect TabBar);
-	void RenderServerbrowserToolBox(CUIRect ToolBox);
-	void RenderServerbrowser(CUIRect MainView);
+		void RenderServerbrowserTabBar(CUIRect TabBar);
+		void RenderServerbrowserToolBox(CUIRect ToolBox);
+		void RenderServerbrowser(CUIRect MainView);
+		void RenderServerbrowserLiquidGlass(CUIRect MainView);
 	template<typename F>
 	bool PrintHighlighted(const char *pName, F &&PrintFn);
 	CTeeRenderInfo GetTeeRenderInfo(vec2 Size, const char *pSkinName, bool CustomSkinColors, int CustomSkinColorBody, int CustomSkinColorFeet) const;

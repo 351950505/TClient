@@ -1,13 +1,22 @@
 #include "menus.h"
 
 #include <engine/graphics.h>
+#include <engine/shared/config.h>
 #include <engine/textrender.h>
 
+#include <game/client/components/tclient/liquid_glass.h>
+#include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_scrollregion.h>
 
 void CMenus::RenderSettingsCredits(CUIRect MainView)
 {
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
+		MainView.Margin(TClientLiquidGlass::Px(18.0f), &MainView);
+	}
 	static constexpr const char *const CREDITS =
 		"\n"
 		"Help and code by eeeee, HMH, east, CookieMichal, Learath2, "
@@ -96,7 +105,10 @@ void CMenus::RenderSettingsCredits(CUIRect MainView)
 		CUIRect CreditsLabel;
 		MainView.HSplitTop(TextRender()->GetBoundingBoxTextContainer(CreditsTextContainer).m_H, &CreditsLabel, &MainView);
 		s_ScrollRegion.AddRect(CreditsLabel);
-		TextRender()->RenderTextContainer(CreditsTextContainer, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor(), CreditsLabel.x, CreditsLabel.y);
+		TextRender()->RenderTextContainer(CreditsTextContainer,
+			LiquidGlass ? ColorRGBA(0.92f, 0.94f, 0.98f, 0.88f) : TextRender()->DefaultTextColor(),
+			LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor(),
+			CreditsLabel.x, CreditsLabel.y);
 		TextRender()->DeleteTextContainer(CreditsTextContainer);
 	}
 

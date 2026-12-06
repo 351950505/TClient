@@ -10,6 +10,7 @@
 #include <generated/protocol.h>
 
 #include <game/client/animstate.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 
@@ -221,11 +222,32 @@ void CEmoticon::OnRender()
 
 	Ui()->MapScreen();
 
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.3f * aAnimationPhase[0]);
-	Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, s_OuterCircleRadius * aAnimationPhase[0], 64);
-	Graphics()->QuadsEnd();
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const bool ShowEyeHub = GameClient()->m_GameInfo.m_AllowEyeWheel && g_Config.m_ClEyeWheel && GameClient()->m_aLocalIds[g_Config.m_ClDummy] >= 0;
+	if(IngameGlass)
+	{
+		TClientLiquidGlass::DrawWheelDisc(Graphics(), ScreenCenter, s_OuterCircleRadius * aAnimationPhase[0], aAnimationPhase[0],
+			ShowEyeHub ? (s_InnerCircleRadius * aAnimationPhase[2]) : 0.0f);
+		if(m_SelectedEmote >= 0 && m_SelectedEmote < NUM_EMOTICONS)
+		{
+			float SelAngle = 2.0f * pi * m_SelectedEmote / (float)NUM_EMOTICONS;
+			if(SelAngle > pi)
+				SelAngle -= 2.0f * pi;
+			const vec2 SelCenter = ScreenCenter + direction(SelAngle) * s_OuterItemRadius * aAnimationPhase[1];
+			const float HaloR = 30.0f * aAnimationPhase[1];
+			const CUIRect Halo{SelCenter.x - HaloR, SelCenter.y - HaloR, HaloR * 2.0f, HaloR * 2.0f};
+			const ColorRGBA Acc = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.24f * aAnimationPhase[1]);
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), Halo, Acc, Acc, Acc, Acc, IGraphics::CORNER_ALL, HaloR);
+		}
+	}
+	else
+	{
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.3f * aAnimationPhase[0]);
+		Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, s_OuterCircleRadius * aAnimationPhase[0], 64);
+		Graphics()->QuadsEnd();
+	}
 
 	Graphics()->WrapClamp();
 	for(int Emote = 0; Emote < NUM_EMOTICONS; Emote++)
@@ -246,13 +268,16 @@ void CEmoticon::OnRender()
 	}
 	Graphics()->WrapNormal();
 
-	if(GameClient()->m_GameInfo.m_AllowEyeWheel && g_Config.m_ClEyeWheel && GameClient()->m_aLocalIds[g_Config.m_ClDummy] >= 0)
+	if(ShowEyeHub)
 	{
-		Graphics()->TextureClear();
-		Graphics()->QuadsBegin();
-		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.3f * aAnimationPhase[2]);
-		Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, s_InnerCircleRadius * aAnimationPhase[2], 64);
-		Graphics()->QuadsEnd();
+		if(!IngameGlass)
+		{
+			Graphics()->TextureClear();
+			Graphics()->QuadsBegin();
+			Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.3f * aAnimationPhase[2]);
+			Graphics()->DrawCircle(ScreenCenter.x, ScreenCenter.y, s_InnerCircleRadius * aAnimationPhase[2], 64);
+			Graphics()->QuadsEnd();
+		}
 
 		CTeeRenderInfo TeeInfo = GameClient()->m_aClients[GameClient()->m_aLocalIds[g_Config.m_ClDummy]].m_RenderInfo;
 

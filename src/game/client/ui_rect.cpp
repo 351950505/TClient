@@ -3,6 +3,7 @@
 #include "ui_rect.h"
 
 #include <engine/graphics.h>
+#include <game/client/components/tclient/liquid_glass.h>
 
 IGraphics *CUIRect::ms_pGraphics = nullptr;
 
@@ -168,11 +169,21 @@ bool CUIRect::Inside(vec2 Point) const
 
 void CUIRect::Draw(ColorRGBA Color, int Corners, float Rounding) const
 {
+	if(TClientLiquidGlass::IsFrameActive() && ms_pGraphics != nullptr && Corners != IGraphics::CORNER_NONE && Rounding > 0.0f)
+	{
+		TClientLiquidGlass::DrawRoundedGradient(ms_pGraphics, *this, Color, Color, Color, Color, Corners, Rounding);
+		return;
+	}
 	ms_pGraphics->DrawRect(x, y, w, h, Color, Corners, Rounding);
 }
 
 void CUIRect::Draw4(ColorRGBA ColorTopLeft, ColorRGBA ColorTopRight, ColorRGBA ColorBottomLeft, ColorRGBA ColorBottomRight, int Corners, float Rounding) const
 {
+	if(TClientLiquidGlass::IsFrameActive() && ms_pGraphics != nullptr && Corners != IGraphics::CORNER_NONE && Rounding > 0.0f)
+	{
+		TClientLiquidGlass::DrawRoundedGradient(ms_pGraphics, *this, ColorTopLeft, ColorTopRight, ColorBottomLeft, ColorBottomRight, Corners, Rounding);
+		return;
+	}
 	ms_pGraphics->DrawRect4(x, y, w, h, ColorTopLeft, ColorTopRight, ColorBottomLeft, ColorBottomRight, Corners, Rounding);
 }
 

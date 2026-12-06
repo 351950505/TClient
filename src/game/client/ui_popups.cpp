@@ -7,9 +7,11 @@
 #include <base/math.h>
 #include <base/str.h>
 
+#include <engine/client.h>
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/localization.h>
 
 void CUi::DoPopupMenu(const SPopupMenuId *pId, float X, float Y, float Width, float Height, void *pContext, FPopupMenuFunction pfnFunc, const SPopupMenuProperties &Props)
@@ -73,10 +75,21 @@ void CUi::RenderPopupMenus()
 		}
 
 		CUIRect PopupRect = PopupMenu.m_Rect;
-		PopupRect.Draw(PopupMenu.m_Props.m_BorderColor, PopupMenu.m_Props.m_Corners, 3.0f);
-		PopupRect.Margin(SPopupMenu::POPUP_BORDER, &PopupRect);
-		PopupRect.Draw(PopupMenu.m_Props.m_BackgroundColor, PopupMenu.m_Props.m_Corners, 3.0f);
-		PopupRect.Margin(SPopupMenu::POPUP_MARGIN, &PopupRect);
+		if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		{
+			if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+				TClientLiquidGlass::DrawIngameSurface(Graphics(), PopupRect, TClientLiquidGlass::ESurface::POPOVER, PopupMenu.m_Props.m_Corners, TClientLiquidGlass::Px(12.0f));
+			else
+				TClientLiquidGlass::DrawSurface(Graphics(), PopupRect, TClientLiquidGlass::ESurface::POPOVER, PopupMenu.m_Props.m_Corners, TClientLiquidGlass::Px(12.0f));
+			PopupRect.Margin(SPopupMenu::POPUP_BORDER + SPopupMenu::POPUP_MARGIN, &PopupRect);
+		}
+		else
+		{
+			PopupRect.Draw(PopupMenu.m_Props.m_BorderColor, PopupMenu.m_Props.m_Corners, 3.0f);
+			PopupRect.Margin(SPopupMenu::POPUP_BORDER, &PopupRect);
+			PopupRect.Draw(PopupMenu.m_Props.m_BackgroundColor, PopupMenu.m_Props.m_Corners, 3.0f);
+			PopupRect.Margin(SPopupMenu::POPUP_MARGIN, &PopupRect);
+		}
 
 		// The popup render function can open/close popups, which may resize the vector and thus
 		// invalidate the variable PopupMenu. We therefore store pId in a separate variable.

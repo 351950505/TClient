@@ -30,6 +30,8 @@ class CCommunityIcons : public CComponentInterfaces
 public:
 	const CCommunityIcon *Find(const char *pCommunityId);
 	void Render(const CCommunityIcon *pIcon, CUIRect Rect, bool Active);
+	// 按给定矩形原样绘制（Render 会把矩形重算成 2:1 横条，无法画方形徽标）。
+	void RenderExact(const CCommunityIcon *pIcon, const CUIRect &Rect, bool Active);
 	void Load();
 	void Update();
 	void Shutdown();

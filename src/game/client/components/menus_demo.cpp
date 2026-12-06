@@ -23,6 +23,7 @@
 #include <generated/client_data.h>
 
 #include <game/client/components/console.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_listbox.h>
@@ -332,7 +333,14 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 		Corners |= IGraphics::CORNER_BL;
 	if(DemoControls.x < MainView.w - DemoControls.w && DemoControls.y < MainView.h - DemoControls.h)
 		Corners |= IGraphics::CORNER_BR;
-	DemoControls.Draw(ms_ColorTabbarActive, Corners, 10.0f);
+	if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		TClientLiquidGlass::DrawIngameSurface(Graphics(), DemoControls, TClientLiquidGlass::ESurface::DOCK, Corners == IGraphics::CORNER_NONE ? IGraphics::CORNER_ALL : Corners, TClientLiquidGlass::Px(18.0f));
+	}
+	else
+	{
+		DemoControls.Draw(ms_ColorTabbarActive, Corners, 10.0f);
+	}
 	const CUIRect DemoControlsDragRect = DemoControls;
 
 	CUIRect SeekBar, ButtonBar, NameBar, SpeedBar;
@@ -411,15 +419,19 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 
 	// do seekbar
 	{
+		const bool GlassDemo = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 		// draw seek bar
-		const float Rounding = 5.0f;
-		SeekBar.Draw(ColorRGBA(0, 0, 0, 0.5f), IGraphics::CORNER_ALL, Rounding);
+		const float Rounding = GlassDemo ? SeekBar.h * 0.5f : 5.0f;
+		SeekBar.Draw(GlassDemo ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.16f) : ColorRGBA(0, 0, 0, 0.5f), IGraphics::CORNER_ALL, Rounding);
 
 		// draw filled bar
 		float Amount = CurrentTick / (float)TotalTicks;
 		CUIRect FilledBar = SeekBar;
 		FilledBar.w = 2 * Rounding + (FilledBar.w - 2 * Rounding) * Amount;
-		FilledBar.Draw(ColorRGBA(1, 1, 1, 0.5f), IGraphics::CORNER_ALL, Rounding);
+		if(GlassDemo)
+			TClientLiquidGlass::DrawAccent(Graphics(), FilledBar, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Rounding);
+		else
+			FilledBar.Draw(ColorRGBA(1, 1, 1, 0.5f), IGraphics::CORNER_ALL, Rounding);
 
 		// draw highlighting
 		if(g_Config.m_ClDemoSliceBegin != -1 && g_Config.m_ClDemoSliceEnd != -1)
@@ -1137,11 +1149,27 @@ void CMenus::RenderDemoBrowser(CUIRect MainView)
 	GameClient()->m_MenuBackground.ChangePosition(CMenuBackground::POS_DEMOS);
 
 	CUIRect ListView, DetailsView, ButtonsView;
-	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
-	MainView.Margin(10.0f, &MainView);
-	MainView.HSplitBottom(22.0f * 2.0f + 5.0f, &ListView, &ButtonsView);
-	ListView.VSplitRight(205.0f, &ListView, &DetailsView);
-	ListView.VSplitRight(5.0f, &ListView, nullptr);
+	const bool GlassDemoBrowser = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(GlassDemoBrowser)
+	{
+		if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), MainView, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+		else
+			TClientLiquidGlass::DrawSurface(Graphics(), MainView, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(28.0f));
+		MainView.Margin(TClientLiquidGlass::Px(14.0f), &MainView);
+		MainView.HSplitBottom(TClientLiquidGlass::Px(54.0f), &ListView, &ButtonsView);
+		ListView.HSplitBottom(TClientLiquidGlass::Px(10.0f), &ListView, nullptr);
+		ListView.VSplitRight(TClientLiquidGlass::Px(236.0f), &ListView, &DetailsView);
+		ListView.VSplitRight(TClientLiquidGlass::Px(12.0f), &ListView, nullptr);
+	}
+	else
+	{
+		MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
+		MainView.Margin(10.0f, &MainView);
+		MainView.HSplitBottom(22.0f * 2.0f + 5.0f, &ListView, &ButtonsView);
+		ListView.VSplitRight(205.0f, &ListView, &DetailsView);
+		ListView.VSplitRight(5.0f, &ListView, nullptr);
+	}
 
 	bool WasListboxItemActivated;
 	RenderDemoBrowserList(ListView, WasListboxItemActivated);
@@ -1209,10 +1237,22 @@ void CMenus::RenderDemoBrowserList(CUIRect ListView, bool &WasListboxItemActivat
 		{-1, -1, "", 1, false, s_ListBox.ScrollbarWidthMax(), {0}, nullptr},
 	};
 
+	const bool GlassDemoList = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect Headers, ListBox;
-	ListView.HSplitTop(ms_ListheaderHeight, &Headers, &ListBox);
-	Headers.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_T, 5.0f);
-	ListBox.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), IGraphics::CORNER_B, 5.0f);
+	if(GlassDemoList)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), ListView);
+		ListView.HMargin(TClientLiquidGlass::Px(4.0f), &ListView);
+		ListView.VMargin(TClientLiquidGlass::Px(6.0f), &ListView);
+		ListView.HSplitTop(TClientLiquidGlass::Px(28.0f), &Headers, &ListBox);
+		TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Headers);
+	}
+	else
+	{
+		ListView.HSplitTop(ms_ListheaderHeight, &Headers, &ListBox);
+		Headers.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_T, 5.0f);
+		ListBox.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), IGraphics::CORNER_B, 5.0f);
+	}
 
 	for(auto &Col : s_aCols)
 	{
@@ -1275,10 +1315,12 @@ void CMenus::RenderDemoBrowserList(CUIRect ListView, bool &WasListboxItemActivat
 		m_DemolistSelectedReveal = false;
 	}
 
-	s_ListBox.DoStart(ms_ListheaderHeight, m_vpFilteredDemos.size(), 1, 3, m_DemolistSelectedIndex, &ListBox, false, IGraphics::CORNER_ALL, true);
+	s_ListBox.SetDrawDefaultHighlight(!GlassDemoList);
+	s_ListBox.DoStart(GlassDemoList ? TClientLiquidGlass::Px(28.0f) : ms_ListheaderHeight, m_vpFilteredDemos.size(), 1, 3, m_DemolistSelectedIndex, &ListBox, false, IGraphics::CORNER_ALL, true);
 
 	char aBuf[64];
 	int ItemIndex = -1;
+	const ColorRGBA DemoAccent = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass);
 	for(auto &pItem : m_vpFilteredDemos)
 	{
 		ItemIndex++;
@@ -1286,6 +1328,25 @@ void CMenus::RenderDemoBrowserList(CUIRect ListView, bool &WasListboxItemActivat
 		const CListboxItem ListItem = s_ListBox.DoNextItem(pItem, ItemIndex == m_DemolistSelectedIndex);
 		if(!ListItem.m_Visible)
 			continue;
+
+		if(GlassDemoList)
+		{
+			CUIRect Row = ListItem.m_Rect;
+			if(ListItem.m_Selected)
+			{
+				CUIRect Bg = Row;
+				Bg.HMargin(TClientLiquidGlass::Px(1.2f), &Bg);
+				TClientLiquidGlass::DrawOutlinedPill(Graphics(), Bg, DemoAccent.WithAlpha(0.20f), DemoAccent.WithAlpha(0.50f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f), TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			}
+			else if(Ui()->MouseInside(&Row))
+			{
+				CUIRect Bg = Row;
+				Bg.HMargin(TClientLiquidGlass::Px(1.2f), &Bg);
+				Bg.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f));
+			}
+			if(ItemIndex + 1 < (int)m_vpFilteredDemos.size())
+				TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Row);
+		}
 
 		for(const auto &Col : s_aCols)
 		{
@@ -1364,15 +1425,28 @@ void CMenus::RenderDemoBrowserList(CUIRect ListView, bool &WasListboxItemActivat
 
 void CMenus::RenderDemoBrowserDetails(CUIRect DetailsView)
 {
+	const bool GlassDetails = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect Contents, Header;
-	DetailsView.HSplitTop(ms_ListheaderHeight, &Header, &Contents);
-	Contents.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), IGraphics::CORNER_B, 5.0f);
-	Contents.Margin(5.0f, &Contents);
+	if(GlassDetails)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), DetailsView);
+		DetailsView.HMargin(TClientLiquidGlass::Px(6.0f), &DetailsView);
+		DetailsView.HSplitTop(TClientLiquidGlass::Px(28.0f), &Header, &Contents);
+		TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Header);
+		Contents.Margin(TClientLiquidGlass::Px(10.0f), &Contents);
+	}
+	else
+	{
+		DetailsView.HSplitTop(ms_ListheaderHeight, &Header, &Contents);
+		Contents.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), IGraphics::CORNER_B, 5.0f);
+		Contents.Margin(5.0f, &Contents);
+	}
 
-	const float FontSize = 12.0f;
+	const float FontSize = GlassDetails ? TClientLiquidGlass::Px(11.5f) : 12.0f;
 	CDemoItem *pItem = m_DemolistSelectedIndex >= 0 ? m_vpFilteredDemos[m_DemolistSelectedIndex] : nullptr;
 
-	Header.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_T, 5.0f);
+	if(!GlassDetails)
+		Header.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_T, 5.0f);
 	const char *pHeaderLabel;
 	if(pItem == nullptr)
 		pHeaderLabel = Localize("No demo selected");

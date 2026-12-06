@@ -36,6 +36,7 @@ public:
 	virtual CCamera *GetCurCamera();
 
 	CEnvelopeState &EnvEvaluator() { return m_EnvEvaluator; }
+	bool SampleBackdropColors(ColorRGBA &OutTop, ColorRGBA &OutBottom) const;
 
 private:
 	CRenderLayerParams m_Params;

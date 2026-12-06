@@ -19,6 +19,7 @@
 
 #include <game/client/animstate.h>
 #include <game/client/components/countryflags.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
 #include <game/client/ui_listbox.h>
@@ -67,15 +68,49 @@ static ColorRGBA GetPingTextColor(int Latency)
 	return color_cast<ColorRGBA>(ColorHSLA((300.0f - std::clamp(Latency, 0, 300)) / 1000.0f, 1.0f, 0.5f));
 }
 
-void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemActivated)
-{
-	static CListBox s_ListBox;
+	void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemActivated)
+	{
+		static CListBox s_ListBox;
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		s_ListBox.SetDrawDefaultHighlight(!LiquidGlass);
+		s_ListBox.DoAutoSpacing(LiquidGlass ? TClientLiquidGlass::Px(4.0f) : 0.0f);
+		if(LiquidGlass)
+		{
+			s_ListBox.SetScrollbarWidth(TClientLiquidGlass::Px(14.0f));
+			s_ListBox.SetScrollbarMargin(TClientLiquidGlass::Px(4.0f));
+		}
+		else
+		{
+			s_ListBox.SetScrollbarWidth(20.0f);
+			s_ListBox.SetScrollbarMargin(5.0f);
+		}
 
-	CUIRect Headers;
-	View.HSplitTop(ms_ListheaderHeight, &Headers, &View);
-	Headers.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_T, 5.0f);
-	Headers.VSplitRight(s_ListBox.ScrollbarWidthMax(), &Headers, nullptr);
-	View.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), IGraphics::CORNER_NONE, 0.0f);
+		CUIRect Headers;
+		// 表头和列表原来是两块独立玻璃面，中间还有缝，看着像两个框硬拼在一起。
+		// 现在整块面板画一次，表头只额外加一条亮带和一条分隔线。
+		const CUIRect Panel = View;
+		View.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(36.0f) : ms_ListheaderHeight, &Headers, &View);
+		if(LiquidGlass)
+		{
+				// 原稿 list-panel：18px 圆角、深色卡片底、表头 36px 带一条分隔线。
+				const float PanelRounding = TClientLiquidGlass::Px(18.0f);
+				TClientLiquidGlass::DrawSurface(Graphics(), Panel, TClientLiquidGlass::ESurface::PANEL_DEEP, IGraphics::CORNER_ALL, PanelRounding);
+				const ColorRGBA HeaderTint(1.0f, 1.0f, 1.0f, 0.032f);
+				TClientLiquidGlass::DrawRoundedGradient(Graphics(), Headers, HeaderTint, HeaderTint, HeaderTint, HeaderTint, IGraphics::CORNER_T, PanelRounding);
+				Graphics()->DrawRect(
+					Panel.x + TClientLiquidGlass::Px(14.0f),
+					Headers.y + Headers.h - TClientLiquidGlass::Px(0.8f),
+					std::max(0.0f, Panel.w - TClientLiquidGlass::Px(28.0f)),
+					TClientLiquidGlass::Px(0.8f),
+					ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_NONE, 0.0f);
+		}
+		else
+			Headers.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f), IGraphics::CORNER_T, 5.0f);
+		Headers.VSplitRight(s_ListBox.ScrollbarWidthMax(), &Headers, nullptr);
+		if(LiquidGlass)
+			Headers.VMargin(TClientLiquidGlass::Px(8.0f), &Headers);
+		else
+			View.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), IGraphics::CORNER_NONE, 0.0f);
 
 	struct SColumn
 	{
@@ -119,93 +154,322 @@ void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemAct
 		NUM_UI_ELEMS,
 	};
 
-	constexpr float ClickableIconSpace = 20.0f;
+		const float ScaleCol = LiquidGlass ? TClientLiquidGlass::Px(1.0f) : 1.0f;
+		const float ClickableIconSpace = 20.0f * ScaleCol;
 
-	static SColumn s_aCols[] = {
-		{-1, -1, "", -1, 2.0f, {0}},
-		{COL_FLAG_LOCK, -1, "", -1, 14.0f, {0}},
-		{COL_FLAG_FAV, IServerBrowser::SORT_FAVORITES, "", -1, ClickableIconSpace, {0}},
-		{COL_COMMUNITY, -1, "", -1, 28.0f, {0}},
-		{COL_NAME, IServerBrowser::SORT_NAME, Localizable("Name"), 0, 50.0f, {0}},
-		{COL_GAMETYPE, IServerBrowser::SORT_GAMETYPE, Localizable("Type"), 1, 50.0f, {0}},
-		{COL_MAP, IServerBrowser::SORT_MAP, Localizable("Map"), 1, 120.0f + (Headers.w - 480) / 8, {0}},
-		{COL_FRIENDS, IServerBrowser::SORT_NUMFRIENDS, "", 1, ClickableIconSpace, {0}},
-		{COL_PLAYERS, IServerBrowser::SORT_NUMPLAYERS, Localizable("Players"), 1, 60.0f, {0}},
-		{-1, -1, "", 1, 4.0f, {0}},
-		{COL_PING, IServerBrowser::SORT_PING, Localizable("Ping"), 1, 40.0f, {0}},
-	};
+		SColumn aCols[] = {
+			{-1, -1, "", -1, 2.0f * ScaleCol, {0}},
+			{COL_FLAG_LOCK, -1, "", -1, 14.0f * ScaleCol, {0}},
+			{COL_FLAG_FAV, IServerBrowser::SORT_FAVORITES, "", -1, ClickableIconSpace, {0}},
+			{COL_COMMUNITY, -1, "", -1, (LiquidGlass ? 26.0f : 28.0f) * ScaleCol, {0}},
+			{COL_NAME, IServerBrowser::SORT_NAME, Localizable("Name"), 0, 50.0f * ScaleCol, {0}},
+			{COL_GAMETYPE, IServerBrowser::SORT_GAMETYPE, Localizable("Type"), 1, (LiquidGlass ? 74.0f : 50.0f) * ScaleCol, {0}},
+			{COL_MAP, IServerBrowser::SORT_MAP, Localizable("Map"), 1, (LiquidGlass ? 135.0f : 120.0f) * ScaleCol, {0}},
+			{COL_FRIENDS, IServerBrowser::SORT_NUMFRIENDS, "", 1, ClickableIconSpace, {0}},
+			{COL_PLAYERS, IServerBrowser::SORT_NUMPLAYERS, Localizable("Players"), 1, 60.0f * ScaleCol, {0}},
+			{-1, -1, "", 1, 4.0f * ScaleCol, {0}},
+			{COL_PING, IServerBrowser::SORT_PING, Localizable("Ping"), 1, (LiquidGlass ? 62.0f : 40.0f) * ScaleCol, {0}},
+		};
 
-	const int NumCols = std::size(s_aCols);
-
-	// do layout
-	for(int i = 0; i < NumCols; i++)
-	{
-		if(s_aCols[i].m_Direction == -1)
+		const int NumCols = std::size(aCols);
+		static constexpr int aResizableColumnIds[] = {COL_NAME, COL_GAMETYPE, COL_MAP, COL_PLAYERS, COL_PING};
+		const float aDefaultColumnWidths[] = {50.0f * ScaleCol, (LiquidGlass ? 74.0f : 50.0f) * ScaleCol, (LiquidGlass ? 135.0f : 120.0f) * ScaleCol, 60.0f * ScaleCol, (LiquidGlass ? 62.0f : 40.0f) * ScaleCol};
+		const float aMinimumColumnWidths[] = {45.0f * ScaleCol, 45.0f * ScaleCol, 70.0f * ScaleCol, 45.0f * ScaleCol, (LiquidGlass ? 54.0f : 35.0f) * ScaleCol};
+		// 缓存未乘 ScaleCol 的基准列宽，保证切换分辨率/窄屏缩放时当帧同步生效。
+		static float s_aColumnWidthOverrides[std::size(aResizableColumnIds)] = {};
+		static char s_aLoadedColumnWidths[sizeof(g_Config.m_TcBrColumnWidths)] = "";
+		if(str_comp(s_aLoadedColumnWidths, g_Config.m_TcBrColumnWidths) != 0)
 		{
-			Headers.VSplitLeft(s_aCols[i].m_Width, &s_aCols[i].m_Rect, &Headers);
-
-			if(i + 1 < NumCols)
+			std::fill(std::begin(s_aColumnWidthOverrides), std::end(s_aColumnWidthOverrides), 0.0f);
+			const char *pWidthToken = g_Config.m_TcBrColumnWidths;
+			char aWidthToken[16];
+			int WidthIndex = 0;
+			while(WidthIndex < (int)std::size(s_aColumnWidthOverrides) && (pWidthToken = str_next_token(pWidthToken, ",", aWidthToken, sizeof(aWidthToken))))
 			{
-				Headers.VSplitLeft(2.0f, nullptr, &Headers);
+				const int Width = str_toint(aWidthToken);
+				if(Width >= 35 && Width <= 1200)
+					s_aColumnWidthOverrides[WidthIndex] = static_cast<float>(Width);
+				++WidthIndex;
 			}
+			str_copy(s_aLoadedColumnWidths, g_Config.m_TcBrColumnWidths);
 		}
-	}
 
-	for(int i = NumCols - 1; i >= 0; i--)
-	{
-		if(s_aCols[i].m_Direction == 1)
-		{
-			Headers.VSplitRight(s_aCols[i].m_Width, &Headers, &s_aCols[i].m_Rect);
-			Headers.VSplitRight(2.0f, &Headers, nullptr);
-		}
-	}
-
-	for(auto &Col : s_aCols)
-	{
-		if(Col.m_Direction == 0)
-			Col.m_Rect = Headers;
-	}
-
-	const bool PlayersOrPing = (g_Config.m_BrSort == IServerBrowser::SORT_NUMPLAYERS || g_Config.m_BrSort == IServerBrowser::SORT_PING);
-
-	// do headers
-	for(const auto &Col : s_aCols)
-	{
-		int Checked = g_Config.m_BrSort == Col.m_Sort;
-		if(PlayersOrPing && g_Config.m_BrSortOrder == 2 && (Col.m_Sort == IServerBrowser::SORT_NUMPLAYERS || Col.m_Sort == IServerBrowser::SORT_PING))
-			Checked = 2;
-
-		if(DoButton_GridHeader(&Col.m_Id, Localize(Col.m_pCaption), Checked, &Col.m_Rect))
-		{
-			if(Col.m_Sort != -1)
+		auto FindColumn = [&](int Id) -> SColumn * {
+			for(SColumn &Column : aCols)
 			{
-				if(g_Config.m_BrSort == Col.m_Sort)
-					g_Config.m_BrSortOrder = (g_Config.m_BrSortOrder + 1) % (PlayersOrPing ? 3 : 2);
-				else
-					g_Config.m_BrSortOrder = 0;
-				g_Config.m_BrSort = Col.m_Sort;
+				if(Column.m_Id == Id)
+					return &Column;
+			}
+			return nullptr;
+		};
+		for(int WidthIndex = 0; WidthIndex < (int)std::size(aResizableColumnIds); ++WidthIndex)
+		{
+			SColumn *pColumn = FindColumn(aResizableColumnIds[WidthIndex]);
+			if(pColumn)
+			{
+				float DefaultWidth = aDefaultColumnWidths[WidthIndex];
+				if(aResizableColumnIds[WidthIndex] == COL_MAP)
+					DefaultWidth = std::max(aMinimumColumnWidths[WidthIndex], (LiquidGlass ? 135.0f : 120.0f) * ScaleCol + (Headers.w - 480.0f * ScaleCol) / 8.0f);
+				pColumn->m_Width = LiquidGlass && s_aColumnWidthOverrides[WidthIndex] > 0.0f ? std::max(aMinimumColumnWidths[WidthIndex], s_aColumnWidthOverrides[WidthIndex] * ScaleCol) : DefaultWidth;
 			}
 		}
 
-		if(Col.m_Id == COL_FRIENDS)
+		// 规范 §7.2 窄屏列宽预算：为 COL_NAME 预留最小可读宽度，仅在本帧压缩右侧可伸缩列，不改写用户配置。
 		{
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-			Ui()->DoLabel(&Col.m_Rect, FontIcon::HEART, 14.0f, TEXTALIGN_MC);
-			TextRender()->SetRenderFlags(0);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			float FixedAndGapWidth = 0.0f;
+			for(int i = 0; i < NumCols; ++i)
+			{
+				if(aCols[i].m_Direction == -1)
+				{
+					FixedAndGapWidth += aCols[i].m_Width;
+					if(i + 1 < NumCols)
+						FixedAndGapWidth += 2.0f * ScaleCol;
+				}
+				else if(aCols[i].m_Direction == 1)
+				{
+					FixedAndGapWidth += 2.0f * ScaleCol;
+					const int Id = aCols[i].m_Id;
+					if(Id != COL_GAMETYPE && Id != COL_MAP && Id != COL_PLAYERS && Id != COL_PING)
+						FixedAndGapWidth += aCols[i].m_Width;
+				}
+			}
+			const float MinNameWidth = std::min((LiquidGlass ? 140.0f : 90.0f) * ScaleCol, std::max(0.0f, Headers.w * 0.30f));
+			const float MaxRightResizableTotal = std::max(0.0f, Headers.w - FixedAndGapWidth - MinNameWidth);
+			float RightResizableTotal = 0.0f;
+			float RightMinTotal = 0.0f;
+			for(int WidthIndex = 1; WidthIndex < (int)std::size(aResizableColumnIds); ++WidthIndex)
+			{
+				if(const SColumn *pColumn = FindColumn(aResizableColumnIds[WidthIndex]))
+				{
+					RightResizableTotal += pColumn->m_Width;
+					RightMinTotal += aMinimumColumnWidths[WidthIndex];
+				}
+			}
+			if(RightResizableTotal > MaxRightResizableTotal && RightResizableTotal > 0.0f)
+			{
+				if(MaxRightResizableTotal >= RightMinTotal)
+				{
+					const float Excess = RightResizableTotal - MaxRightResizableTotal;
+					const float Slack = RightResizableTotal - RightMinTotal;
+					for(int WidthIndex = 1; WidthIndex < (int)std::size(aResizableColumnIds); ++WidthIndex)
+					{
+						if(SColumn *pColumn = FindColumn(aResizableColumnIds[WidthIndex]))
+						{
+							const float ColSlack = std::max(0.0f, pColumn->m_Width - aMinimumColumnWidths[WidthIndex]);
+							if(Slack > 0.0f)
+								pColumn->m_Width -= Excess * (ColSlack / Slack);
+						}
+					}
+				}
+				else if(RightMinTotal > 0.0f)
+				{
+					const float Factor = MaxRightResizableTotal / RightMinTotal;
+					for(int WidthIndex = 1; WidthIndex < (int)std::size(aResizableColumnIds); ++WidthIndex)
+					{
+						if(SColumn *pColumn = FindColumn(aResizableColumnIds[WidthIndex]))
+							pColumn->m_Width = aMinimumColumnWidths[WidthIndex] * Factor;
+					}
+				}
+			}
 		}
-		else if(Col.m_Id == COL_FLAG_FAV)
-		{
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-			Ui()->DoLabel(&Col.m_Rect, FontIcon::STAR, 14.0f, TEXTALIGN_MC);
-			TextRender()->SetRenderFlags(0);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-		}
-	}
 
-	const int NumServers = ServerBrowser()->NumSortedServers();
+		// do layout
+		for(int i = 0; i < NumCols; i++)
+		{
+			if(aCols[i].m_Direction == -1)
+			{
+				Headers.VSplitLeft(aCols[i].m_Width, &aCols[i].m_Rect, &Headers);
+
+				if(i + 1 < NumCols)
+				{
+					Headers.VSplitLeft(2.0f * ScaleCol, nullptr, &Headers);
+				}
+			}
+		}
+
+		for(int i = NumCols - 1; i >= 0; i--)
+		{
+			if(aCols[i].m_Direction == 1)
+			{
+				Headers.VSplitRight(aCols[i].m_Width, &Headers, &aCols[i].m_Rect);
+				Headers.VSplitRight(2.0f * ScaleCol, &Headers, nullptr);
+			}
+		}
+
+		for(auto &Col : aCols)
+		{
+			if(Col.m_Direction == 0)
+				Col.m_Rect = Headers;
+		}
+
+
+		const bool PlayersOrPing = (g_Config.m_BrSort == IServerBrowser::SORT_NUMPLAYERS || g_Config.m_BrSort == IServerBrowser::SORT_PING);
+
+		// do headers
+		for(const auto &Col : aCols)
+		{
+			int Checked = g_Config.m_BrSort == Col.m_Sort;
+			if(PlayersOrPing && g_Config.m_BrSortOrder == 2 && (Col.m_Sort == IServerBrowser::SORT_NUMPLAYERS || Col.m_Sort == IServerBrowser::SORT_PING))
+				Checked = 2;
+
+				if(LiquidGlass)
+				{
+					if(Col.m_pCaption[0] != '\0')
+					{
+						CUIRect HeaderTextRect = Col.m_Rect;
+						HeaderTextRect.VMargin(TClientLiquidGlass::Px(5.0f), &HeaderTextRect);
+						char aHeader[64];
+						if(Checked)
+							str_format(aHeader, sizeof(aHeader), "%s %s", Localize(Col.m_pCaption), g_Config.m_BrSortOrder == 1 ? "↑" : "↓");
+						else
+							str_copy(aHeader, Localize(Col.m_pCaption));
+						TextRender()->TextColor(Checked ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.94f) : ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+						const int Align = (Col.m_Id == COL_PLAYERS || Col.m_Id == COL_PING) ? TEXTALIGN_MR : TEXTALIGN_ML;
+						SLabelProperties HeaderProps;
+						HeaderProps.m_MaxWidth = std::max(0.0f, HeaderTextRect.w);
+						HeaderProps.m_EllipsisAtEnd = true;
+						Ui()->DoLabel(&HeaderTextRect, aHeader, TClientLiquidGlass::Px(11.0f), Align, HeaderProps);
+						TextRender()->TextColor(TextRender()->DefaultTextColor());
+					}
+				if(Ui()->DoButtonLogic(&Col.m_Id, Checked, &Col.m_Rect, BUTTONFLAG_LEFT) && Col.m_Sort != -1)
+				{
+					if(g_Config.m_BrSort == Col.m_Sort)
+						g_Config.m_BrSortOrder = (g_Config.m_BrSortOrder + 1) % (PlayersOrPing ? 3 : 2);
+					else
+						g_Config.m_BrSortOrder = 0;
+					g_Config.m_BrSort = Col.m_Sort;
+				}
+			}
+			else if(DoButton_GridHeader(&Col.m_Id, Localize(Col.m_pCaption), Checked, &Col.m_Rect))
+			{
+				if(Col.m_Sort != -1)
+				{
+					if(g_Config.m_BrSort == Col.m_Sort)
+						g_Config.m_BrSortOrder = (g_Config.m_BrSortOrder + 1) % (PlayersOrPing ? 3 : 2);
+					else
+						g_Config.m_BrSortOrder = 0;
+					g_Config.m_BrSort = Col.m_Sort;
+				}
+			}
+
+			if(Col.m_Id == COL_FRIENDS)
+			{
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+				TextRender()->TextColor(LiquidGlass ? ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f) : TextRender()->DefaultTextColor());
+				Ui()->DoLabel(&Col.m_Rect, FontIcon::HEART, LiquidGlass ? TClientLiquidGlass::Px(11.5f) : 14.0f, TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				TextRender()->SetRenderFlags(0);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			}
+			else if(Col.m_Id == COL_FLAG_FAV)
+			{
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+				TextRender()->TextColor(LiquidGlass ? ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f) : TextRender()->DefaultTextColor());
+				Ui()->DoLabel(&Col.m_Rect, FontIcon::STAR, LiquidGlass ? TClientLiquidGlass::Px(11.5f) : 14.0f, TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				TextRender()->SetRenderFlags(0);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			}
+		}
+
+		if(LiquidGlass)
+		{
+			static CButtonContainer s_aColumnResizeButtons[std::size(aResizableColumnIds) - 1];
+			static int s_ActiveResizeBoundary = -1;
+			static float s_ResizeStartX = 0.0f;
+			static float s_ResizeStartLeft = 0.0f;
+			static float s_ResizeStartRight = 0.0f;
+			auto SaveColumnWidths = [&]() {
+				str_format(g_Config.m_TcBrColumnWidths, sizeof(g_Config.m_TcBrColumnWidths), "%d,%d,%d,%d,%d",
+					static_cast<int>(s_aColumnWidthOverrides[0] + 0.5f),
+					static_cast<int>(s_aColumnWidthOverrides[1] + 0.5f),
+					static_cast<int>(s_aColumnWidthOverrides[2] + 0.5f),
+					static_cast<int>(s_aColumnWidthOverrides[3] + 0.5f),
+					static_cast<int>(s_aColumnWidthOverrides[4] + 0.5f));
+				str_copy(s_aLoadedColumnWidths, g_Config.m_TcBrColumnWidths);
+			};
+
+			for(int BoundaryIndex = 0; BoundaryIndex < (int)std::size(s_aColumnResizeButtons); ++BoundaryIndex)
+			{
+				SColumn *pLeftColumn = FindColumn(aResizableColumnIds[BoundaryIndex]);
+				SColumn *pRightColumn = FindColumn(aResizableColumnIds[BoundaryIndex + 1]);
+				if(!pLeftColumn || !pRightColumn || pLeftColumn->m_Rect.w + pRightColumn->m_Rect.w < aMinimumColumnWidths[BoundaryIndex] + aMinimumColumnWidths[BoundaryIndex + 1])
+					continue;
+
+					CUIRect ResizeHandle;
+					ResizeHandle.x = pLeftColumn->m_Rect.x + pLeftColumn->m_Rect.w - TClientLiquidGlass::Px(4.0f);
+					ResizeHandle.y = Headers.y + TClientLiquidGlass::Px(6.0f);
+					ResizeHandle.w = TClientLiquidGlass::Px(8.0f);
+					ResizeHandle.h = Headers.h - TClientLiquidGlass::Px(12.0f);
+				bool Clicked = false;
+				bool Abrupted = false;
+				const int Result = Ui()->DoDraggableButtonLogic(&s_aColumnResizeButtons[BoundaryIndex], 0, &ResizeHandle, &Clicked, &Abrupted);
+				if(Result == 1)
+				{
+					if(s_ActiveResizeBoundary == -1)
+					{
+						s_ActiveResizeBoundary = BoundaryIndex;
+						s_ResizeStartX = Ui()->MouseX();
+						s_ResizeStartLeft = pLeftColumn->m_Rect.w;
+						s_ResizeStartRight = pRightColumn->m_Rect.w;
+					}
+					if(s_ActiveResizeBoundary == BoundaryIndex)
+					{
+						const float PairWidth = s_ResizeStartLeft + s_ResizeStartRight;
+						const float NewLeftWidth = std::clamp(s_ResizeStartLeft + Ui()->MouseX() - s_ResizeStartX,
+							aMinimumColumnWidths[BoundaryIndex], PairWidth - aMinimumColumnWidths[BoundaryIndex + 1]);
+						pLeftColumn->m_Width = NewLeftWidth;
+						pRightColumn->m_Width = PairWidth - NewLeftWidth;
+						const float InvScaleCol = 1.0f / std::max(0.01f, ScaleCol);
+						s_aColumnWidthOverrides[BoundaryIndex] = pLeftColumn->m_Width * InvScaleCol;
+						s_aColumnWidthOverrides[BoundaryIndex + 1] = pRightColumn->m_Width * InvScaleCol;
+					}
+				}
+				if(Clicked)
+				{
+					if(s_ActiveResizeBoundary == BoundaryIndex)
+						SaveColumnWidths();
+					s_ActiveResizeBoundary = -1;
+				}
+				if(Abrupted)
+					s_ActiveResizeBoundary = -1;
+				if(Result == 1 && Clicked && !Abrupted && std::abs(Ui()->MouseX() - s_ResizeStartX) <= 2.0f && Ui()->DoDoubleClickLogic(&s_aColumnResizeButtons[BoundaryIndex]))
+				{
+					std::fill(std::begin(s_aColumnWidthOverrides), std::end(s_aColumnWidthOverrides), 0.0f);
+					g_Config.m_TcBrColumnWidths[0] = '\0';
+					s_aLoadedColumnWidths[0] = '\0';
+					s_ActiveResizeBoundary = -1;
+				}
+
+					const bool Highlight = Ui()->HotItem() == &s_aColumnResizeButtons[BoundaryIndex] || s_ActiveResizeBoundary == BoundaryIndex;
+					const float HandleWidth = Highlight ? TClientLiquidGlass::Px(3.0f) : TClientLiquidGlass::Px(2.0f);
+					const float HandleHeight = Highlight ? TClientLiquidGlass::Px(22.0f) : TClientLiquidGlass::Px(14.0f);
+					const float HandleX = ResizeHandle.x + (ResizeHandle.w - HandleWidth) / 2.0f;
+					const float HandleY = Headers.y + (Headers.h - HandleHeight) / 2.0f;
+					Graphics()->DrawRect(HandleX, HandleY, HandleWidth, HandleHeight,
+						Highlight ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.95f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.16f), IGraphics::CORNER_ALL, HandleWidth / 2.0f);
+				}
+			}
+
+
+	int NumServers = ServerBrowser()->NumSortedServers();
+	static std::vector<int> s_vCustomCategoryServers;
+	s_vCustomCategoryServers.clear();
+	const bool FilterCustomCategory = LiquidGlass && m_MenuPage == PAGE_INTERNET && m_aBrowserCustomFilter[0] != '\0';
+	if(FilterCustomCategory)
+	{
+		for(int ServerIndex = 0; ServerIndex < ServerBrowser()->NumSortedServers(); ++ServerIndex)
+		{
+			const CServerInfo *pServer = ServerBrowser()->SortedGet(ServerIndex);
+			if(str_utf8_find_nocase(pServer->m_aName, m_aBrowserCustomFilter) ||
+				str_utf8_find_nocase(pServer->m_aMap, m_aBrowserCustomFilter) ||
+				str_utf8_find_nocase(pServer->m_aGameType, m_aBrowserCustomFilter))
+				s_vCustomCategoryServers.push_back(ServerIndex);
+		}
+		NumServers = static_cast<int>(s_vCustomCategoryServers.size());
+	}
 
 	// display important messages in the middle of the screen so no
 	// users misses it
@@ -256,218 +520,372 @@ void CMenus::RenderServerbrowserServerList(CUIRect View, bool &WasListboxItemAct
 			Label.HSplitTop(16.0f, &Label, &ResetButton);
 			ResetButton.HSplitTop(8.0f, nullptr, &ResetButton);
 			ResetButton.VMargin((ResetButton.w - 200.0f) / 2.0f, &ResetButton);
-			Ui()->DoLabel(&Label, Localize("No servers match your filter criteria"), 16.0f, TEXTALIGN_MC);
-			static CButtonContainer s_ResetButton;
-			if(DoButton_Menu(&s_ResetButton, Localize("Reset filter"), 0, &ResetButton))
-			{
-				ResetServerbrowserFilters();
-			}
+				Ui()->DoLabel(&Label, Localize("No servers match your filter criteria"), 16.0f, TEXTALIGN_MC);
+				static CButtonContainer s_ResetButton;
+				if(DoButton_Menu(&s_ResetButton, Localize("Reset filter"), 0, &ResetButton))
+				{
+					ResetServerbrowserFilters();
+				}
 		}
 	}
 
-	s_ListBox.SetActive(!Ui()->IsPopupOpen());
-	s_ListBox.DoStart(ms_ListheaderHeight, NumServers, 1, 3, -1, &View, false);
+		s_ListBox.SetActive(!Ui()->IsPopupOpen());
+		// 原稿行是 12px 圆角卡片、内距 9x6、行间 4：玻璃模式下行高放大并保留卡片外距
+		const float ListRowHeight = LiquidGlass ? TClientLiquidGlass::Px(36.0f) : ms_ListheaderHeight;
+		CUIRect ListView = View;
+		if(LiquidGlass)
+			ListView.Margin(TClientLiquidGlass::Px(6.0f), &ListView);
+		s_ListBox.DoStart(ListRowHeight, NumServers, 1, 3, -1, &ListView, false);
 
-	if(m_ServerBrowserShouldRevealSelection)
-	{
-		s_ListBox.ScrollToSelected();
-		m_ServerBrowserShouldRevealSelection = false;
-	}
-	m_SelectedIndex = -1;
-
-	const auto &&RenderBrowserIcons = [this](CUIElement::SUIElementRect &UIRect, CUIRect *pRect, const ColorRGBA &TextColor, const ColorRGBA &TextOutlineColor, const char *pText, int TextAlign, bool SmallFont = false) {
-		const float FontSize = SmallFont ? 6.0f : 14.0f;
-		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-		TextRender()->TextColor(TextColor);
-		TextRender()->TextOutlineColor(TextOutlineColor);
-		Ui()->DoLabelStreamed(UIRect, pRect, pText, FontSize, TextAlign);
-		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-		TextRender()->SetRenderFlags(0);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	};
-
-	std::vector<CUIElement *> &vpServerBrowserUiElements = m_avpServerBrowserUiElements[ServerBrowser()->GetCurrentType()];
-	if(vpServerBrowserUiElements.size() < (size_t)NumServers)
-		vpServerBrowserUiElements.resize(NumServers, nullptr);
-
-	for(int i = 0; i < NumServers; i++)
-	{
-		const CServerInfo *pItem = ServerBrowser()->SortedGet(i);
-		const CCommunity *pCommunity = ServerBrowser()->Community(pItem->m_aCommunityId);
-
-		if(vpServerBrowserUiElements[i] == nullptr)
+		if(m_ServerBrowserShouldRevealSelection)
 		{
-			vpServerBrowserUiElements[i] = Ui()->GetNewUIElement(NUM_UI_ELEMS);
+			s_ListBox.ScrollToSelected();
+			m_ServerBrowserShouldRevealSelection = false;
 		}
-		CUIElement *pUiElement = vpServerBrowserUiElements[i];
+		m_SelectedIndex = -1;
 
-		const CListboxItem ListItem = s_ListBox.DoNextItem(pItem, str_comp(pItem->m_aAddress, g_Config.m_UiServerAddress) == 0);
-		if(ListItem.m_Selected)
-			m_SelectedIndex = i;
+		const auto &&RenderBrowserIcons = [this](CUIElement::SUIElementRect &UIRect, CUIRect *pRect, const ColorRGBA &TextColor, const ColorRGBA &TextOutlineColor, const char *pText, int TextAlign, bool SmallFont = false) {
+			const float FontSize = SmallFont ? 6.0f : 14.0f;
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor(TextColor);
+			TextRender()->TextOutlineColor(TextOutlineColor);
+			Ui()->DoLabelStreamed(UIRect, pRect, pText, FontSize, TextAlign);
+			TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		};
 
-		if(!ListItem.m_Visible)
-		{
-			// reset active item, if not visible
-			if(Ui()->CheckActiveItem(pItem))
-				Ui()->SetActiveItem(nullptr);
+		std::vector<CUIElement *> &vpServerBrowserUiElements = m_avpServerBrowserUiElements[ServerBrowser()->GetCurrentType()];
+		if(vpServerBrowserUiElements.size() < (size_t)NumServers)
+			vpServerBrowserUiElements.resize(NumServers, nullptr);
 
-			// don't render invisible items
-			continue;
-		}
+		static const void *s_pFavClickedAddress = nullptr;
+		(void)s_pFavClickedAddress;
 
-		const float FontSize = 12.0f;
-		char aTemp[64];
-		for(const auto &Col : s_aCols)
-		{
-			CUIRect Button;
-			Button.x = Col.m_Rect.x;
-			Button.y = ListItem.m_Rect.y;
-			Button.h = ListItem.m_Rect.h;
-			Button.w = Col.m_Rect.w;
-
-			const int Id = Col.m_Id;
-			if(Id == COL_FLAG_LOCK)
+			for(int ListIndex = 0; ListIndex < NumServers; ++ListIndex)
 			{
-				if(pItem->m_Flags & SERVER_FLAG_PASSWORD)
+				const int ServerIndex = FilterCustomCategory ? s_vCustomCategoryServers[ListIndex] : ListIndex;
+				const CServerInfo *pItem = ServerBrowser()->SortedGet(ServerIndex);
+				const CCommunity *pCommunity = ServerBrowser()->Community(pItem->m_aCommunityId);
+
+				if(vpServerBrowserUiElements[ListIndex] == nullptr)
 				{
-					RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_LOCK_ICON), &Button, ColorRGBA(0.75f, 0.75f, 0.75f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::LOCK, TEXTALIGN_MC);
+					vpServerBrowserUiElements[ListIndex] = Ui()->GetNewUIElement(NUM_UI_ELEMS);
 				}
-				else if(pItem->m_RequiresLogin)
+				CUIElement *pUiElement = vpServerBrowserUiElements[ListIndex];
+
+				const CListboxItem ListItem = s_ListBox.DoNextItem(pItem, str_comp(pItem->m_aAddress, g_Config.m_UiServerAddress) == 0);
+				if(ListItem.m_Selected)
+					m_SelectedIndex = ServerIndex;
+
+	if(!ListItem.m_Visible)
 				{
-					RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_KEY_ICON), &Button, ColorRGBA(0.75f, 0.75f, 0.75f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::KEY, TEXTALIGN_MC);
+					// reset active item, if not visible
+					if(Ui()->CheckActiveItem(pItem))
+						Ui()->SetActiveItem(nullptr);
+
+					// don't render invisible items
+					continue;
 				}
-			}
-			else if(Id == COL_FLAG_FAV)
-			{
-				if(pItem->m_Favorite != TRISTATE::NONE)
-				{
-					RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FAVORITE_ICON), &Button, ColorRGBA(1.0f, 0.85f, 0.3f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::STAR, TEXTALIGN_MC);
-				}
-			}
-			else if(Id == COL_COMMUNITY)
-			{
-				if(pCommunity != nullptr)
-				{
-					const CCommunityIcon *pIcon = m_CommunityIcons.Find(pCommunity->Id());
-					if(pIcon != nullptr)
+
+				// 原稿 srv-row：12px 圆角卡片行，悬停浅底、选中强调色淡底 + 整圈亮边。
+					if(LiquidGlass)
 					{
-						CUIRect CommunityIcon;
-						Button.Margin(2.0f, &CommunityIcon);
-						m_CommunityIcons.Render(pIcon, CommunityIcon, true);
-						Ui()->DoButtonLogic(&pItem->m_aCommunityId, 0, &CommunityIcon, BUTTONFLAG_NONE);
-						GameClient()->m_Tooltips.DoToolTip(&pItem->m_aCommunityId, &CommunityIcon, pCommunity->Name());
+						CUIRect RowRect = ListItem.m_Rect;
+						const float RowRounding = TClientLiquidGlass::Px(12.0f);
+						const bool RowSelected = str_comp(pItem->m_aAddress, g_Config.m_UiServerAddress) == 0;
+						const bool RowHot = Ui()->HotItem() == pItem;
+						if(RowSelected)
+						{
+							TClientLiquidGlass::DrawOutlinedPill(Graphics(), RowRect,
+								TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.22f),
+								ColorRGBA(1.0f, 1.0f, 1.0f, 0.38f),
+								IGraphics::CORNER_ALL, RowRounding, 1.0f);
+						}
+						else if(RowHot)
+							RowRect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, RowRounding);
+					}
+
+			const float FontSize = LiquidGlass ? TClientLiquidGlass::Px(12.5f) : 12.0f;
+			char aTemp[64];
+			for(const auto &Col : aCols)
+			{
+				CUIRect Button;
+				Button.x = Col.m_Rect.x;
+				Button.y = ListItem.m_Rect.y;
+				Button.h = ListItem.m_Rect.h;
+				Button.w = Col.m_Rect.w;
+
+				const int Id = Col.m_Id;
+				if(Id == COL_FLAG_LOCK)
+				{
+					if(pItem->m_Flags & SERVER_FLAG_PASSWORD)
+					{
+						RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_LOCK_ICON), &Button, ColorRGBA(0.75f, 0.75f, 0.75f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::LOCK, TEXTALIGN_MC);
+					}
+					else if(pItem->m_RequiresLogin)
+					{
+						RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_KEY_ICON), &Button, ColorRGBA(0.75f, 0.75f, 0.75f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::KEY, TEXTALIGN_MC);
 					}
 				}
-			}
-			else if(Id == COL_NAME)
-			{
-				SLabelProperties Props;
-				Props.m_MaxWidth = Button.w;
-				Props.m_StopAtEnd = true;
-				Props.m_EnableWidthCheck = false;
-				bool Printed = false;
-				if(g_Config.m_BrFilterString[0] && (pItem->m_QuickSearchHit & IServerBrowser::QUICK_SERVERNAME))
-					Printed = PrintHighlighted(pItem->m_aName, [&](const char *pFilteredStr, const int FilterLen) {
-						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_1), &Button, pItem->m_aName, FontSize, TEXTALIGN_ML, Props, (int)(pFilteredStr - pItem->m_aName));
+				else if(Id == COL_FLAG_FAV)
+				{
+					if(LiquidGlass)
+					{
+						// 玻璃模式下星标可直接点击收藏，悬停略微放大
+						const void *pStarId = &pItem->m_Favorite;
+						const bool StarHot = Ui()->HotItem() == pStarId;
+						const bool IsFav = pItem->m_Favorite != TRISTATE::NONE;
+						CUIRect StarRect = Button;
+						if(StarHot)
+							StarRect = TClientLiquidGlass::ScaleRectCenter(StarRect, 1.22f);
+						const ColorRGBA StarColor = IsFav ? ColorRGBA(1.0f, 0.85f, 0.3f, 1.0f) : ColorRGBA(0.886f, 0.910f, 0.949f, StarHot ? 0.75f : 0.28f);
+						TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+						TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+						TextRender()->TextColor(StarColor);
+						Ui()->DoLabel(&StarRect, FontIcon::STAR, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+						TextRender()->TextColor(TextRender()->DefaultTextColor());
+						TextRender()->SetRenderFlags(0);
+						TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+						if(Ui()->DoButtonLogic(pStarId, 0, &Button, BUTTONFLAG_LEFT))
+						{
+							if(IsFav)
+								Favorites()->Remove(pItem->m_aAddresses, pItem->m_NumAddresses);
+							else
+							{
+								Favorites()->Add(pItem->m_aAddresses, pItem->m_NumAddresses);
+								if(g_Config.m_UiPage == PAGE_LAN)
+									Favorites()->AllowPing(pItem->m_aAddresses, pItem->m_NumAddresses, true);
+							}
+							Client()->ServerBrowserUpdate();
+						}
+					}
+					else if(pItem->m_Favorite != TRISTATE::NONE)
+					{
+						RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FAVORITE_ICON), &Button, ColorRGBA(1.0f, 0.85f, 0.3f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::STAR, TEXTALIGN_MC);
+					}
+				}
+				else if(Id == COL_COMMUNITY)
+				{
+					if(pCommunity != nullptr)
+					{
+						const CCommunityIcon *pIcon = m_CommunityIcons.Find(pCommunity->Id());
+						if(pIcon != nullptr)
+						{
+							// CCommunityIcons::Render 会自己把矩形重算成 w = 2h 的横条，
+							// 传方形进去也没用。这里直接画贴图，才能真正控制成方形徽标。
+							CUIRect CommunityIcon = Button;
+							const float IconSide = LiquidGlass ? TClientLiquidGlass::Px(15.0f) : std::min(Button.w, Button.h) * 0.94f;
+							CommunityIcon.x += (CommunityIcon.w - IconSide) / 2.0f;
+							CommunityIcon.y += (CommunityIcon.h - IconSide) / 2.0f;
+							CommunityIcon.w = IconSide;
+							CommunityIcon.h = IconSide;
+							m_CommunityIcons.RenderExact(pIcon, CommunityIcon, true);
+							Ui()->DoButtonLogic(&pItem->m_aCommunityId, 0, &CommunityIcon, BUTTONFLAG_NONE);
+							GameClient()->m_Tooltips.DoToolTip(&pItem->m_aCommunityId, &CommunityIcon, pCommunity->Name());
+						}
+					}
+				}
+				else if(Id == COL_NAME)
+				{
+					Button.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(5.0f) : 2.0f, &Button, nullptr);
+					SLabelProperties Props;
+					Props.m_MaxWidth = std::max(0.0f, Button.w);
+					Props.m_EllipsisAtEnd = LiquidGlass;
+					Props.m_StopAtEnd = true;
+					Props.m_EnableWidthCheck = false;
+					bool Printed = false;
+					if(g_Config.m_BrFilterString[0] && (pItem->m_QuickSearchHit & IServerBrowser::QUICK_SERVERNAME))
+						Printed = PrintHighlighted(pItem->m_aName, [&](const char *pFilteredStr, const int FilterLen) {
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_1), &Button, pItem->m_aName, FontSize, TEXTALIGN_ML, Props, (int)(pFilteredStr - pItem->m_aName));
+							TextRender()->TextColor(HIGHLIGHTED_TEXT_COLOR);
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_2), &Button, pFilteredStr, FontSize, TEXTALIGN_ML, Props, FilterLen, &pUiElement->Rect(UI_ELEM_NAME_1)->m_Cursor);
+							TextRender()->TextColor(TextRender()->DefaultTextColor());
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_3), &Button, pFilteredStr + FilterLen, FontSize, TEXTALIGN_ML, Props, -1, &pUiElement->Rect(UI_ELEM_NAME_2)->m_Cursor);
+						});
+					if(!Printed)
+						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_1), &Button, pItem->m_aName, FontSize, TEXTALIGN_ML, Props);
+				}
+					else if(Id == COL_GAMETYPE)
+					{
+						if(LiquidGlass)
+						{
+							// 规范 §5.14 mode-tag：宽度按文字紧包，内距 2px 8px，全圆，11px
+							const float TagFont = TClientLiquidGlass::Px(10.5f);
+							const float TextW = TextRender()->TextWidth(TagFont, pItem->m_aGameType);
+							CUIRect Tag = Button;
+							Tag.HMargin((Button.h - TClientLiquidGlass::Px(20.0f)) * 0.5f, &Tag);
+							Tag.x += TClientLiquidGlass::Px(3.0f);
+							Tag.w = std::min(std::max(0.0f, Button.w - TClientLiquidGlass::Px(6.0f)), TextW + TClientLiquidGlass::Px(14.0f));
+							Tag.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.085f), IGraphics::CORNER_ALL, Tag.h * 0.5f);
+							CUIRect TagText = Tag;
+							TagText.VMargin(TClientLiquidGlass::Px(5.0f), &TagText);
+							SLabelProperties Props;
+							Props.m_MaxWidth = std::max(0.0f, TagText.w);
+							Props.m_EllipsisAtEnd = true;
+							Props.m_StopAtEnd = true;
+							Props.m_EnableWidthCheck = false;
+							TextRender()->TextColor(g_Config.m_UiColorizeGametype ? pItem->m_GametypeColor : ColorRGBA(0.949f, 0.957f, 0.980f, 0.84f));
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_GAMETYPE), &TagText, pItem->m_aGameType, TagFont, TEXTALIGN_MC, Props);
+							TextRender()->TextColor(TextRender()->DefaultTextColor());
+						}
+					else
+					{
+						SLabelProperties Props;
+						Props.m_MaxWidth = std::max(0.0f, Button.w);
+						Props.m_StopAtEnd = true;
+						Props.m_EnableWidthCheck = false;
+						if(g_Config.m_UiColorizeGametype)
+						{
+							TextRender()->TextColor(pItem->m_GametypeColor);
+						}
+						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_GAMETYPE), &Button, pItem->m_aGameType, FontSize, TEXTALIGN_ML, Props);
+						TextRender()->TextColor(TextRender()->DefaultTextColor());
+					}
+				}
+					else if(Id == COL_MAP)
+					{
+						if(LiquidGlass)
+						{
+							Button.VMargin(TClientLiquidGlass::Px(5.0f), &Button);
+							if(g_Config.m_BrIndicateFinished && pItem->m_HasRank == CServerInfo::RANK_RANKED)
+							{
+								CUIRect Icon;
+								Button.VSplitLeft(TClientLiquidGlass::Px(16.0f), &Icon, &Button);
+								Button.VSplitLeft(TClientLiquidGlass::Px(3.0f), nullptr, &Button);
+								RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FINISH_ICON), &Icon, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor(), FontIcon::FLAG_CHECKERED, TEXTALIGN_MC);
+							}
+						}
+						else
+						{
+							CUIRect Icon;
+							Button.VMargin(4.0f * ScaleCol, &Button);
+							Button.VSplitLeft(Button.h, &Icon, &Button);
+							if(g_Config.m_BrIndicateFinished && pItem->m_HasRank == CServerInfo::RANK_RANKED)
+							{
+								Icon.Margin(2.0f * ScaleCol, &Icon);
+								RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FINISH_ICON), &Icon, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor(), FontIcon::FLAG_CHECKERED, TEXTALIGN_MC);
+							}
+						}
+
+					SLabelProperties Props;
+					Props.m_MaxWidth = std::max(0.0f, Button.w);
+					Props.m_EllipsisAtEnd = LiquidGlass;
+					Props.m_StopAtEnd = true;
+					Props.m_EnableWidthCheck = false;
+					bool Printed = false;
+					if(g_Config.m_BrFilterString[0] && (pItem->m_QuickSearchHit & IServerBrowser::QUICK_MAPNAME))
+						Printed = PrintHighlighted(pItem->m_aMap, [&](const char *pFilteredStr, const int FilterLen) {
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_1), &Button, pItem->m_aMap, FontSize, TEXTALIGN_ML, Props, (int)(pFilteredStr - pItem->m_aMap));
+							TextRender()->TextColor(HIGHLIGHTED_TEXT_COLOR);
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_2), &Button, pFilteredStr, FontSize, TEXTALIGN_ML, Props, FilterLen, &pUiElement->Rect(UI_ELEM_MAP_1)->m_Cursor);
+							TextRender()->TextColor(TextRender()->DefaultTextColor());
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_3), &Button, pFilteredStr + FilterLen, FontSize, TEXTALIGN_ML, Props, -1, &pUiElement->Rect(UI_ELEM_MAP_2)->m_Cursor);
+						});
+					if(!Printed)
+						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_1), &Button, pItem->m_aMap, FontSize, TEXTALIGN_ML, Props);
+				}
+				else if(Id == COL_FRIENDS)
+				{
+					if(pItem->m_FriendState != IFriends::FRIEND_NO)
+					{
+						const ColorRGBA Outline = LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor();
+						RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FRIEND_ICON), &Button, ColorRGBA(0.94f, 0.4f, 0.4f, 1.0f), Outline, FontIcon::HEART, TEXTALIGN_MC);
+
+						if(pItem->m_FriendNum > 1)
+						{
+							str_format(aTemp, sizeof(aTemp), "%d", pItem->m_FriendNum);
+							TextRender()->TextColor(0.94f, 0.8f, 0.8f, 1.0f);
+							Ui()->DoLabel(&Button, aTemp, LiquidGlass ? TClientLiquidGlass::Px(9.0f) : 9.0f, TEXTALIGN_MC);
+							TextRender()->TextColor(TextRender()->DefaultTextColor());
+						}
+					}
+				}
+				else if(Id == COL_PLAYERS)
+				{
+					str_format(aTemp, sizeof(aTemp), "%i/%i", pItem->m_NumFilteredPlayers, ServerBrowser()->Max(*pItem));
+					if(g_Config.m_BrFilterString[0] && (pItem->m_QuickSearchHit & IServerBrowser::QUICK_PLAYER))
+					{
 						TextRender()->TextColor(HIGHLIGHTED_TEXT_COLOR);
-						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_2), &Button, pFilteredStr, FontSize, TEXTALIGN_ML, Props, FilterLen, &pUiElement->Rect(UI_ELEM_NAME_1)->m_Cursor);
-						TextRender()->TextColor(TextRender()->DefaultTextColor());
-						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_3), &Button, pFilteredStr + FilterLen, FontSize, TEXTALIGN_ML, Props, -1, &pUiElement->Rect(UI_ELEM_NAME_2)->m_Cursor);
-					});
-				if(!Printed)
-					Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_NAME_1), &Button, pItem->m_aName, FontSize, TEXTALIGN_ML, Props);
-			}
-			else if(Id == COL_GAMETYPE)
-			{
-				SLabelProperties Props;
-				Props.m_MaxWidth = Button.w;
-				Props.m_StopAtEnd = true;
-				Props.m_EnableWidthCheck = false;
-				if(g_Config.m_UiColorizeGametype)
-				{
-					TextRender()->TextColor(pItem->m_GametypeColor);
+					}
+					SLabelProperties Props;
+					Props.m_MaxWidth = std::max(0.0f, Button.w);
+					Props.m_StopAtEnd = true;
+					Props.m_EnableWidthCheck = false;
+					Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_PLAYERS), &Button, aTemp, FontSize, TEXTALIGN_MR, Props);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
 				}
-				Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_GAMETYPE), &Button, pItem->m_aGameType, FontSize, TEXTALIGN_ML, Props);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
-			}
-			else if(Id == COL_MAP)
-			{
+				else if(Id == COL_PING)
 				{
-					CUIRect Icon;
-					Button.VMargin(4.0f, &Button);
-					Button.VSplitLeft(Button.h, &Icon, &Button);
-					if(g_Config.m_BrIndicateFinished && pItem->m_HasRank == CServerInfo::RANK_RANKED)
+					Button.VMargin((LiquidGlass ? 1.5f : 4.0f) * ScaleCol, &Button);
+					FormatServerbrowserPing(aTemp, pItem);
+						if(LiquidGlass)
+						{
+							// 规范 §5.13 ping-pill：低/中/高三档胶囊，宽度按数字紧包靠右
+							ColorRGBA PillBg(0.2039f, 0.7804f, 0.3490f, 0.20f);
+							ColorRGBA PillText(0.369f, 0.886f, 0.498f, 1.0f);
+							if(!pItem->m_LatencyIsEstimated)
+							{
+								if(pItem->m_Latency >= 140)
+								{
+									PillBg = ColorRGBA(1.0f, 0.271f, 0.227f, 0.20f);
+									PillText = ColorRGBA(1.0f, 0.482f, 0.447f, 1.0f);
+								}
+								else if(pItem->m_Latency >= 70)
+								{
+									PillBg = ColorRGBA(1.0f, 0.800f, 0.0f, 0.20f);
+									PillText = ColorRGBA(1.0f, 0.847f, 0.302f, 1.0f);
+								}
+								str_format(aTemp, sizeof(aTemp), "%d ms", pItem->m_Latency);
+							}
+							else
+							{
+								PillBg = ColorRGBA(1.0f, 1.0f, 1.0f, 0.085f);
+								PillText = ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f);
+							}
+							const float PillFont = TClientLiquidGlass::Px(10.5f);
+							const float PillW = std::min(std::max(0.0f, Button.w), TextRender()->TextWidth(PillFont, aTemp) + TClientLiquidGlass::Px(10.0f));
+							CUIRect Pill = Button;
+							Pill.HMargin((Button.h - TClientLiquidGlass::Px(20.0f)) * 0.5f, &Pill);
+							Pill.x = Button.x + Button.w - PillW;
+							Pill.w = PillW;
+							Pill.Draw(PillBg, IGraphics::CORNER_ALL, Pill.h * 0.5f);
+							SLabelProperties Props;
+							Props.m_MaxWidth = std::max(0.0f, Pill.w - TClientLiquidGlass::Px(2.0f));
+							Props.m_StopAtEnd = true;
+							Props.m_EnableWidthCheck = false;
+							TextRender()->TextColor(PillText);
+							Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_PING), &Pill, aTemp, PillFont, TEXTALIGN_MC, Props);
+							TextRender()->TextColor(TextRender()->DefaultTextColor());
+						}
+					else
 					{
-						Icon.Margin(2.0f, &Icon);
-						RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FINISH_ICON), &Icon, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor(), FontIcon::FLAG_CHECKERED, TEXTALIGN_MC);
+						if(g_Config.m_UiColorizePing)
+						{
+							TextRender()->TextColor(GetPingTextColor(pItem->m_Latency));
+						}
+						SLabelProperties Props;
+						Props.m_MaxWidth = std::max(0.0f, Button.w);
+						Props.m_StopAtEnd = true;
+						Props.m_EnableWidthCheck = false;
+						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_PING), &Button, aTemp, FontSize, TEXTALIGN_MR, Props);
+						TextRender()->TextColor(TextRender()->DefaultTextColor());
 					}
 				}
-
-				SLabelProperties Props;
-				Props.m_MaxWidth = Button.w;
-				Props.m_StopAtEnd = true;
-				Props.m_EnableWidthCheck = false;
-				bool Printed = false;
-				if(g_Config.m_BrFilterString[0] && (pItem->m_QuickSearchHit & IServerBrowser::QUICK_MAPNAME))
-					Printed = PrintHighlighted(pItem->m_aMap, [&](const char *pFilteredStr, const int FilterLen) {
-						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_1), &Button, pItem->m_aMap, FontSize, TEXTALIGN_ML, Props, (int)(pFilteredStr - pItem->m_aMap));
-						TextRender()->TextColor(HIGHLIGHTED_TEXT_COLOR);
-						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_2), &Button, pFilteredStr, FontSize, TEXTALIGN_ML, Props, FilterLen, &pUiElement->Rect(UI_ELEM_MAP_1)->m_Cursor);
-						TextRender()->TextColor(TextRender()->DefaultTextColor());
-						Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_3), &Button, pFilteredStr + FilterLen, FontSize, TEXTALIGN_ML, Props, -1, &pUiElement->Rect(UI_ELEM_MAP_2)->m_Cursor);
-					});
-				if(!Printed)
-					Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_MAP_1), &Button, pItem->m_aMap, FontSize, TEXTALIGN_ML, Props);
-			}
-			else if(Id == COL_FRIENDS)
-			{
-				if(pItem->m_FriendState != IFriends::FRIEND_NO)
-				{
-					RenderBrowserIcons(*pUiElement->Rect(UI_ELEM_FRIEND_ICON), &Button, ColorRGBA(0.94f, 0.4f, 0.4f, 1.0f), TextRender()->DefaultTextOutlineColor(), FontIcon::HEART, TEXTALIGN_MC);
-
-					if(pItem->m_FriendNum > 1)
-					{
-						str_format(aTemp, sizeof(aTemp), "%d", pItem->m_FriendNum);
-						TextRender()->TextColor(0.94f, 0.8f, 0.8f, 1.0f);
-						Ui()->DoLabel(&Button, aTemp, 9.0f, TEXTALIGN_MC);
-						TextRender()->TextColor(TextRender()->DefaultTextColor());
-					}
-				}
-			}
-			else if(Id == COL_PLAYERS)
-			{
-				str_format(aTemp, sizeof(aTemp), "%i/%i", pItem->m_NumFilteredPlayers, ServerBrowser()->Max(*pItem));
-				if(g_Config.m_BrFilterString[0] && (pItem->m_QuickSearchHit & IServerBrowser::QUICK_PLAYER))
-				{
-					TextRender()->TextColor(HIGHLIGHTED_TEXT_COLOR);
-				}
-				Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_PLAYERS), &Button, aTemp, FontSize, TEXTALIGN_MR);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
-			}
-			else if(Id == COL_PING)
-			{
-				Button.VMargin(4.0f, &Button);
-				FormatServerbrowserPing(aTemp, pItem);
-				if(g_Config.m_UiColorizePing)
-				{
-					TextRender()->TextColor(GetPingTextColor(pItem->m_Latency));
-				}
-				Ui()->DoLabelStreamed(*pUiElement->Rect(UI_ELEM_PING), &Button, aTemp, FontSize, TEXTALIGN_MR);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
 			}
 		}
-	}
 
-	const int NewSelected = s_ListBox.DoEnd();
-	if(NewSelected != m_SelectedIndex)
-	{
-		m_SelectedIndex = NewSelected;
-		if(m_SelectedIndex >= 0)
+		const int NewSelectedListIndex = s_ListBox.DoEnd();
+		const int NewSelected = in_range(NewSelectedListIndex, 0, NumServers - 1) ? (FilterCustomCategory ? s_vCustomCategoryServers[NewSelectedListIndex] : NewSelectedListIndex) : -1;
+		if(NewSelected != m_SelectedIndex)
 		{
-			// select the new server
-			const CServerInfo *pItem = ServerBrowser()->SortedGet(NewSelected);
+			m_SelectedIndex = NewSelected;
+			if(m_SelectedIndex >= 0)
+			{
+				// select the new server
+				const CServerInfo *pItem = ServerBrowser()->SortedGet(NewSelected);
 			if(pItem)
 			{
 				str_copy(g_Config.m_UiServerAddress, pItem->m_aAddress);
@@ -855,6 +1273,7 @@ void CMenus::RenderServerbrowserFilters(CUIRect View)
 
 void CMenus::ResetServerbrowserFilters()
 {
+	m_aBrowserCustomFilter[0] = '\0';
 	g_Config.m_BrFilterString[0] = '\0';
 	g_Config.m_BrExcludeString[0] = '\0';
 	g_Config.m_BrFilterFull = 0;
@@ -1186,7 +1605,182 @@ CUi::EPopupMenuFunctionResult CMenus::PopupCountrySelection(void *pContext, CUIR
 
 void CMenus::RenderServerbrowserInfo(CUIRect View)
 {
-	const CServerInfo *pSelectedServer = ServerBrowser()->SortedGet(m_SelectedIndex);
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		if(LiquidGlass)
+		{
+			const CServerInfo *pSelectedServer = m_SelectedIndex >= 0 ? ServerBrowser()->SortedGet(m_SelectedIndex) : nullptr;
+			if(!pSelectedServer && g_Config.m_UiServerAddress[0] != '\0')
+			{
+				for(int ServerIndex = 0; ServerIndex < ServerBrowser()->NumSortedServers(); ++ServerIndex)
+				{
+					const CServerInfo *pCand = ServerBrowser()->SortedGet(ServerIndex);
+					if(str_comp(pCand->m_aAddress, g_Config.m_UiServerAddress) == 0)
+					{
+						pSelectedServer = pCand;
+						break;
+					}
+				}
+			}
+
+			// 规范 §7.2 inspector-panel：顶部三段切换（详情 / 玩家 / 好友），好友回到原右侧面板位置
+			static int s_InspectorMode = 0; // 0=详情 1=玩家 2=好友
+			s_InspectorMode = std::clamp(s_InspectorMode, 0, 2);
+			CUIRect SegRect, NameRect, KvArea, BottomBar;
+				View.HSplitTop(TClientLiquidGlass::Px(30.0f), &SegRect, &View);
+				View.HSplitTop(TClientLiquidGlass::Px(10.0f), nullptr, &View);
+				TClientLiquidGlass::DrawSegPill(Graphics(), SegRect);
+			{
+				CUIRect SegInner = SegRect;
+				SegInner.Margin(TClientLiquidGlass::Px(3.0f), &SegInner);
+				CUIRect SegTabs[3];
+				const float TabW = SegInner.w / 3.0f;
+				SegInner.VSplitLeft(TabW, &SegTabs[0], &SegInner);
+				SegInner.VSplitLeft(TabW, &SegTabs[1], &SegTabs[2]);
+				static TClientLiquidGlass::SLensAnimator s_InspectorLens;
+				bool Stretching = false;
+				CUIRect TargetLens = SegTabs[s_InspectorMode];
+				TargetLens.Margin(TClientLiquidGlass::Px(1.5f), &TargetLens);
+				const CUIRect Lens = s_InspectorLens.Sample(s_InspectorMode, TargetLens, &Stretching);
+				TClientLiquidGlass::DrawSegLens(Graphics(), Lens, Stretching);
+
+				static CButtonContainer s_BtnDetail, s_BtnPlayers, s_BtnFriends;
+				CButtonContainer *apBtns[3] = {&s_BtnDetail, &s_BtnPlayers, &s_BtnFriends};
+				const char *apNames[3] = {TCLocalize("Details"), Localize("Players"), Localize("Friends")};
+				for(int i = 0; i < 3; ++i)
+				{
+					if(Ui()->DoButtonLogic(apBtns[i], s_InspectorMode == i, &SegTabs[i], BUTTONFLAG_LEFT))
+						s_InspectorMode = i;
+					TextRender()->TextColor(s_InspectorMode == i ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+					Ui()->DoLabel(&SegTabs[i], apNames[i], TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+				}
+			}
+
+			if(s_InspectorMode == 2)
+			{
+				RenderServerbrowserFriends(View);
+				return;
+			}
+
+			// 底部固定双按钮：flex 1 收藏 + flex 1.5 连接服务器
+			View.HSplitBottom(TClientLiquidGlass::Px(34.0f), &View, &BottomBar);
+			View.HSplitBottom(TClientLiquidGlass::Px(10.0f), &View, nullptr);
+			{
+				CUIRect FavBtn, JoinBtn;
+				const float Gap = TClientLiquidGlass::Px(8.0f);
+				const float FavW = (BottomBar.w - Gap) * (1.0f / 2.5f);
+				BottomBar.VSplitLeft(FavW, &FavBtn, &JoinBtn);
+				JoinBtn.VSplitLeft(Gap, nullptr, &JoinBtn);
+
+				const bool IsFav = pSelectedServer && pSelectedServer->m_Favorite != TRISTATE::NONE;
+				static CButtonContainer s_FavBtn, s_JoinBtn;
+				const CUIRect FavDraw = TClientLiquidGlass::ScaleRectCenter(FavBtn, TClientLiquidGlass::SamplePressScale(&s_FavBtn, Ui()->CheckActiveItem(&s_FavBtn), Ui()->HotItem() == &s_FavBtn));
+					const ColorRGBA FavBg = IsFav ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.24f) : ColorRGBA(1.0f, 1.0f, 1.0f, Ui()->HotItem() == &s_FavBtn ? 0.16f : 0.085f);
+					TClientLiquidGlass::DrawOutlinedPill(Graphics(), FavDraw, FavBg, IsFav ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.18f), IGraphics::CORNER_ALL, FavDraw.h * 0.5f, 1.0f);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+				Ui()->DoLabel(&FavDraw, IsFav ? TCLocalize("Favorited ★") : Localize("Favorite"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_FavBtn, 0, &FavBtn, BUTTONFLAG_LEFT) && pSelectedServer)
+				{
+					if(IsFav)
+						Favorites()->Remove(pSelectedServer->m_aAddresses, pSelectedServer->m_NumAddresses);
+					else
+					{
+						Favorites()->Add(pSelectedServer->m_aAddresses, pSelectedServer->m_NumAddresses);
+						if(g_Config.m_UiPage == PAGE_LAN)
+							Favorites()->AllowPing(pSelectedServer->m_aAddresses, pSelectedServer->m_NumAddresses, true);
+					}
+					Client()->ServerBrowserUpdate();
+				}
+
+				const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtn, TClientLiquidGlass::SamplePressScale(&s_JoinBtn, Ui()->CheckActiveItem(&s_JoinBtn), Ui()->HotItem() == &s_JoinBtn));
+				TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+				if(Ui()->HotItem() == &s_JoinBtn)
+					JoinDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+				Ui()->DoLabel(&JoinDraw, TCLocalize("Connect server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_JoinBtn, 0, &JoinBtn, BUTTONFLAG_LEFT))
+					Connect(pSelectedServer ? pSelectedServer->m_aAddress : g_Config.m_UiServerAddress);
+			}
+
+			if(!pSelectedServer)
+			{
+				Ui()->DoLabel(&View, Localize("No server selected"), TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+				return;
+			}
+
+			// 服务器名（14.5px）
+				View.HSplitTop(TClientLiquidGlass::Px(30.0f), &NameRect, &View);
+				View.HSplitTop(TClientLiquidGlass::Px(6.0f), nullptr, &View);
+				{
+					SLabelProperties NameProps;
+					NameProps.m_MaxWidth = NameRect.w;
+					NameProps.m_EllipsisAtEnd = true;
+					TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+					Ui()->DoLabel(&NameRect, pSelectedServer->m_aName, TClientLiquidGlass::Px(14.5f), TEXTALIGN_TL, NameProps);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+				}
+
+			if(s_InspectorMode == 1)
+			{
+				RenderServerbrowserInfoScoreboard(View, pSelectedServer);
+				return;
+			}
+
+			// 5 行键值对：地图 / 模式 / 在线人数 / 网络延迟 / 连接地址
+				const float KvRowH = TClientLiquidGlass::Px(20.0f);
+			View.HSplitTop(KvRowH * 5.0f, &KvArea, &View);
+			auto DrawKvRow = [&](const char *pKey, const char *pVal, float ValFontCss = 12.0f, const ColorRGBA *pValColor = nullptr) {
+				CUIRect Row, KeyRect, ValRect;
+				KvArea.HSplitTop(KvRowH, &Row, &KvArea);
+				Row.VSplitLeft(TClientLiquidGlass::Px(78.0f), &KeyRect, &ValRect);
+				TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+				Ui()->DoLabel(&KeyRect, pKey, TClientLiquidGlass::Px(12.0f), TEXTALIGN_ML);
+				TextRender()->TextColor(pValColor ? *pValColor : ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+				SLabelProperties Props;
+				Props.m_MaxWidth = ValRect.w;
+				Props.m_StopAtEnd = true;
+				Ui()->DoLabel(&ValRect, pVal, TClientLiquidGlass::Px(ValFontCss), TEXTALIGN_MR, Props);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+			};
+			char aPlayersBuf[32], aPingBuf[32];
+			str_format(aPlayersBuf, sizeof(aPlayersBuf), "%d / %d", pSelectedServer->m_NumFilteredPlayers, ServerBrowser()->Max(*pSelectedServer));
+			if(pSelectedServer->m_LatencyIsEstimated)
+				FormatServerbrowserPing(aPingBuf, pSelectedServer);
+			else
+				str_format(aPingBuf, sizeof(aPingBuf), "%d ms", pSelectedServer->m_Latency);
+			const ColorRGBA ModeCol = g_Config.m_UiColorizeGametype ? pSelectedServer->m_GametypeColor : ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f);
+			ColorRGBA PingCol(0.369f, 0.886f, 0.498f, 1.0f);
+			if(pSelectedServer->m_LatencyIsEstimated)
+				PingCol = ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f);
+			else if(pSelectedServer->m_Latency >= 140)
+				PingCol = ColorRGBA(1.0f, 0.482f, 0.447f, 1.0f);
+			else if(pSelectedServer->m_Latency >= 70)
+				PingCol = ColorRGBA(1.0f, 0.847f, 0.302f, 1.0f);
+
+			DrawKvRow(Localize("Map"), pSelectedServer->m_aMap);
+			DrawKvRow(Localize("Game type"), pSelectedServer->m_aGameType, 12.0f, &ModeCol);
+			DrawKvRow(Localize("Players"), aPlayersBuf);
+			DrawKvRow(Localize("Ping"), aPingBuf, 12.0f, &PingCol);
+			DrawKvRow(Localize("Address"), pSelectedServer->m_aAddress, 11.5f);
+
+			// 余下空间仍可展示 Leak IP 选项（仅收藏时）与玩家预览分隔线，不丢任何功能
+			if(pSelectedServer->m_Favorite != TRISTATE::NONE && View.h >= TClientLiquidGlass::Px(28.0f))
+			{
+				CUIRect LeakRow;
+				View.HSplitTop(TClientLiquidGlass::Px(6.0f), nullptr, &View);
+				View.HSplitTop(TClientLiquidGlass::Px(26.0f), &LeakRow, &View);
+				static int s_LeakIpButton = 0;
+				if(DoButton_CheckBox_Tristate(&s_LeakIpButton, Localize("Leak IP"), pSelectedServer->m_FavoriteAllowPing, &LeakRow))
+				{
+					Favorites()->AllowPing(pSelectedServer->m_aAddresses, pSelectedServer->m_NumAddresses, pSelectedServer->m_FavoriteAllowPing == TRISTATE::NONE);
+					Client()->ServerBrowserUpdate();
+				}
+			}
+			return;
+		}
+		const CServerInfo *pSelectedServer = ServerBrowser()->SortedGet(m_SelectedIndex);
 
 	const float RowHeight = 18.0f;
 	const float FontSize = (RowHeight - 4.0f) * CUi::ms_FontmodHeight; // based on DoButton_CheckBox
@@ -1781,18 +2375,63 @@ enum
 
 void CMenus::RenderServerbrowserTabBar(CUIRect TabBar)
 {
+	if(!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_TAB))
+	{
+		const int Direction = Input()->ShiftIsPressed() ? -1 : 1;
+		g_Config.m_UiToolboxPage = (g_Config.m_UiToolboxPage + NUM_UI_TOOLBOX_PAGES + Direction) % NUM_UI_TOOLBOX_PAGES;
+	}
+
+		if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		{
+			// 玻璃模式：整条做成一个分段胶囊，选中项是白色滑动镜片（360ms spring-bouncy）。
+			TClientLiquidGlass::DrawSurface(Graphics(), TabBar, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, TabBar.h / 2.0f);
+			CUIRect Inner = TabBar;
+			Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
+			const int aPages[] = {UI_TOOLBOX_PAGE_FILTERS, UI_TOOLBOX_PAGE_INFO, UI_TOOLBOX_PAGE_FRIENDS};
+			const char *apLabels[] = {TCLocalize("Filters"), Localize("Info"), Localize("Friends")};
+			static CButtonContainer s_aTabButtons[3];
+			CUIRect aTabRects[3];
+			const float TabWidth = Inner.w / 3.0f;
+			for(int i = 0; i < 3; ++i)
+				Inner.VSplitLeft(TabWidth, &aTabRects[i], &Inner);
+			int ActiveTab = 1;
+			for(int i = 0; i < 3; ++i)
+			{
+				if(g_Config.m_UiToolboxPage == aPages[i])
+					ActiveTab = i;
+			}
+			{
+				CUIRect TargetLens = aTabRects[ActiveTab];
+				TargetLens.Margin(TClientLiquidGlass::Px(1.5f), &TargetLens);
+				static TClientLiquidGlass::SLensAnimator s_ToolboxLens;
+				bool Stretching = false;
+				const CUIRect Lens = s_ToolboxLens.Sample(ActiveTab, TargetLens, &Stretching);
+				TClientLiquidGlass::DrawSegLens(Graphics(), Lens, Stretching);
+			}
+			for(int TabIndex = 0; TabIndex < 3; ++TabIndex)
+			{
+				const bool Selected = g_Config.m_UiToolboxPage == aPages[TabIndex];
+				if(Ui()->DoButtonLogic(&s_aTabButtons[TabIndex], Selected, &aTabRects[TabIndex], BUTTONFLAG_LEFT))
+					g_Config.m_UiToolboxPage = aPages[TabIndex];
+				if(!Selected && Ui()->HotItem() == &s_aTabButtons[TabIndex])
+				{
+					CUIRect Hover = aTabRects[TabIndex];
+					Hover.Margin(TClientLiquidGlass::Px(1.5f), &Hover);
+					Hover.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, Hover.h / 2.0f);
+				}
+				TextRender()->TextColor(Selected ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+				Ui()->DoLabel(&aTabRects[TabIndex], apLabels[TabIndex], TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+			}
+			return;
+		}
+
 	CUIRect FilterTabButton, InfoTabButton, FriendsTabButton;
 	TabBar.VSplitLeft(TabBar.w / 3.0f, &FilterTabButton, &TabBar);
 	TabBar.VSplitMid(&InfoTabButton, &FriendsTabButton);
 
 	const ColorRGBA ColorActive = ColorRGBA(0.0f, 0.0f, 0.0f, 0.3f);
 	const ColorRGBA ColorInactive = ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f);
-
-	if(!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_TAB))
-	{
-		const int Direction = Input()->ShiftIsPressed() ? -1 : 1;
-		g_Config.m_UiToolboxPage = (g_Config.m_UiToolboxPage + NUM_UI_TOOLBOX_PAGES + Direction) % NUM_UI_TOOLBOX_PAGES;
-	}
 
 	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 	TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
@@ -1824,7 +2463,35 @@ void CMenus::RenderServerbrowserTabBar(CUIRect TabBar)
 
 void CMenus::RenderServerbrowserToolBox(CUIRect ToolBox)
 {
-	ToolBox.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.3f), IGraphics::CORNER_B, 4.0f);
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		TClientLiquidGlass::DrawSurface(Graphics(), ToolBox, TClientLiquidGlass::ESurface::CARD, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(18.0f));
+		ToolBox.Margin(TClientLiquidGlass::Px(12.0f), &ToolBox);
+		if(m_GlassBrowserSidePane != UI_TOOLBOX_PAGE_FILTERS)
+		{
+			RenderServerbrowserInfo(ToolBox);
+			return;
+		}
+		// 仅在点击了顶部「筛选」芯片时临时切到详细筛选视图，顶部放一条简洁返回栏
+		CUIRect PaneHead, BackBtn;
+		ToolBox.HSplitTop(TClientLiquidGlass::Px(28.0f), &PaneHead, &ToolBox);
+		ToolBox.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &ToolBox);
+		PaneHead.VSplitRight(TClientLiquidGlass::Px(68.0f), &PaneHead, &BackBtn);
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+		Ui()->DoLabel(&PaneHead, TCLocalize("Filters"), TClientLiquidGlass::Px(14.0f), TEXTALIGN_ML);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+			static CButtonContainer s_BackInfoBtn;
+			TClientLiquidGlass::DrawPillButton(Graphics(), BackBtn, Ui()->HotItem() == &s_BackInfoBtn, false, g_Config.m_TcUiLiquidGlass);
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+		Ui()->DoLabel(&BackBtn, TCLocalize("Details"), TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		if(Ui()->DoButtonLogic(&s_BackInfoBtn, 0, &BackBtn, BUTTONFLAG_LEFT))
+			m_GlassBrowserSidePane = UI_TOOLBOX_PAGE_INFO;
+		RenderServerbrowserFilters(ToolBox);
+		return;
+	}
+	else
+		ToolBox.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.3f), IGraphics::CORNER_B, 4.0f);
 
 	switch(g_Config.m_UiToolboxPage)
 	{
@@ -1887,8 +2554,24 @@ void CMenus::RenderServerbrowser(CUIRect MainView)
 	// clang-format on
 
 	CUIRect ServerList, StatusBox, ToolBox, TabBar;
-	MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
-	MainView.Margin(10.0f, &MainView);
+	const bool GlassBrowser = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(GlassBrowser)
+	{
+		if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), MainView, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+		else
+			TClientLiquidGlass::DrawSurface(Graphics(), MainView, TClientLiquidGlass::ESurface::PANEL, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(28.0f));
+	}
+	else
+		MainView.Draw(ms_ColorTabbarActive, IGraphics::CORNER_B, 10.0f);
+	MainView.Margin(GlassBrowser ? TClientLiquidGlass::Px(14.0f) : 10.0f, &MainView);
+
+	if(GlassBrowser)
+	{
+		RenderServerbrowserLiquidGlass(MainView);
+		return;
+	}
+
 	MainView.VSplitRight(205.0f, &ServerList, &ToolBox);
 	ServerList.VSplitRight(5.0f, &ServerList, nullptr);
 
@@ -1909,6 +2592,443 @@ void CMenus::RenderServerbrowser(CUIRect MainView)
 
 	RenderServerbrowserTabBar(TabBar);
 	RenderServerbrowserToolBox(ToolBox);
+}
+
+void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
+{
+	// 规范 §7.2：4 行布局 browser-top / filter-chips / browser-split(1fr + 310px) / bottom-bar
+	const float Gap = TClientLiquidGlass::Px(10.0f);
+	CUIRect TopRow, ChipRow, SplitRow, BottomRow;
+	MainView.HSplitTop(TClientLiquidGlass::Px(34.0f), &TopRow, &MainView);
+	MainView.HSplitTop(Gap, nullptr, &MainView);
+	MainView.HSplitTop(TClientLiquidGlass::Px(26.0f), &ChipRow, &MainView);
+	MainView.HSplitTop(Gap, nullptr, &MainView);
+	MainView.HSplitBottom(TClientLiquidGlass::Px(34.0f), &SplitRow, &BottomRow);
+	SplitRow.HSplitBottom(Gap, &SplitRow, nullptr);
+
+	// 1. 解析自定义分类（最多 5 个）
+	const auto &vCommunities = ServerBrowser()->FavoriteCommunities();
+	const int NumCommunityTabs = std::min<int>(5, vCommunities.size());
+	char aaCustomTabs[5][32] = {};
+	int NumCustomTabs = 0;
+	{
+		const char *pCustomTab = g_Config.m_TcBrCustomTabs;
+		char aCustomTab[32];
+		while(NumCustomTabs < (int)std::size(aaCustomTabs) && (pCustomTab = str_next_token(pCustomTab, ";", aCustomTab, sizeof(aCustomTab))))
+		{
+			char aTrimmed[32];
+			str_copy(aTrimmed, str_utf8_skip_whitespaces(aCustomTab));
+			str_utf8_trim_right(aTrimmed);
+			if(aTrimmed[0] != '\0')
+			{
+				bool Dup = false;
+				for(int i = 0; i < NumCustomTabs; ++i)
+					Dup |= str_comp_nocase(aaCustomTabs[i], aTrimmed) == 0;
+				if(!Dup)
+					str_copy(aaCustomTabs[NumCustomTabs++], aTrimmed);
+			}
+		}
+	}
+
+	// ---- 第一行：左侧分类胶囊组 + "+ 添加分类" | 右侧搜索框 + "↻ 刷新列表" ----
+	CUIRect RightTop, CatArea, SearchField, RefreshBtn;
+	const float RightWidth = std::clamp(TopRow.w * 0.48f, std::min(TClientLiquidGlass::Px(240.0f), TopRow.w * 0.44f), TopRow.w * 0.54f);
+	TopRow.VSplitRight(RightWidth, &CatArea, &RightTop);
+	CatArea.VSplitRight(Gap, &CatArea, nullptr);
+
+	// 刷新按钮 + 搜索框
+	const float RefreshW = std::min(TClientLiquidGlass::Px(96.0f), RightTop.w * 0.42f);
+	RightTop.VSplitRight(RefreshW, &SearchField, &RefreshBtn);
+	SearchField.VSplitRight(Gap, &SearchField, nullptr);
+	static CLineInput s_FilterInput(g_Config.m_BrFilterString, sizeof(g_Config.m_BrFilterString));
+	if(!Ui()->IsPopupOpen() && Input()->KeyPress(KEY_F) && Input()->ModifierIsPressed())
+	{
+		Ui()->SetActiveItem(&s_FilterInput);
+		s_FilterInput.SelectAll();
+	}
+	if(Ui()->DoEditBox_Search(&s_FilterInput, &SearchField, TClientLiquidGlass::Px(12.5f), !Ui()->IsPopupOpen()))
+		Client()->ServerBrowserUpdate();
+	{
+		static char s_aSearchTip[96];
+		str_format(s_aSearchTip, sizeof(s_aSearchTip), "%s: \"solo; nameless tee; kobra 2\"", Localize("Example of usage"));
+		GameClient()->m_Tooltips.DoToolTip(&s_FilterInput, &SearchField, s_aSearchTip);
+	}
+
+	// 刷新按钮
+	static CButtonContainer s_RefreshBtn;
+	const bool Refreshing = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
+		{
+			const CUIRect RefreshDraw = TClientLiquidGlass::ScaleRectCenter(RefreshBtn, TClientLiquidGlass::SamplePressScale(&s_RefreshBtn, Ui()->CheckActiveItem(&s_RefreshBtn), Ui()->HotItem() == &s_RefreshBtn));
+			const bool Hot = Ui()->HotItem() == &s_RefreshBtn;
+			TClientLiquidGlass::DrawPillButton(Graphics(), RefreshDraw, Hot, false, g_Config.m_TcUiLiquidGlass);
+			char aRefLabel[64];
+			str_format(aRefLabel, sizeof(aRefLabel), Refreshing ? "%s…" : "%s", TCLocalize("Refresh list"));
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+			Ui()->DoLabel(&RefreshDraw, aRefLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+		}
+		if(Ui()->DoButtonLogic(&s_RefreshBtn, 0, &RefreshBtn, BUTTONFLAG_LEFT) || (!Ui()->IsPopupOpen() && (Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))))
+			RefreshBrowserTab(true);
+
+		// 分类胶囊组 + "+ 添加分类" 按钮
+		CUIRect CatPillRect, AddCatBtnRect;
+		const float AddCatW = std::min(TClientLiquidGlass::Px(94.0f), CatArea.w * 0.34f);
+		CatArea.VSplitRight(AddCatW, &CatPillRect, &AddCatBtnRect);
+		CatPillRect.VSplitRight(TClientLiquidGlass::Px(6.0f), &CatPillRect, nullptr);
+
+		{
+			static CButtonContainer s_AddCatBtn;
+			const CUIRect AddDraw = TClientLiquidGlass::ScaleRectCenter(AddCatBtnRect, TClientLiquidGlass::SamplePressScale(&s_AddCatBtn, Ui()->CheckActiveItem(&s_AddCatBtn), Ui()->HotItem() == &s_AddCatBtn));
+			const bool Hot = Ui()->HotItem() == &s_AddCatBtn;
+			TClientLiquidGlass::DrawPillButton(Graphics(), AddDraw, Hot, m_AddingBrowserCustomCategory, g_Config.m_TcUiLiquidGlass);
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+			Ui()->DoLabel(&AddDraw, TCLocalize("+ Add tab"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Ui()->DoButtonLogic(&s_AddCatBtn, 0, &AddCatBtnRect, BUTTONFLAG_LEFT))
+			{
+				m_AddingBrowserCustomCategory = !m_AddingBrowserCustomCategory;
+				if(m_AddingBrowserCustomCategory)
+					m_BrowserCustomCategoryInput.Set("");
+			}
+		}
+
+		// 分类胶囊容器：基础 3 项（互联网/局域网/收藏）+ 收藏社区 + 自定义筛选标签
+		const int TotalCatTabs = 3 + NumCommunityTabs + NumCustomTabs;
+		TClientLiquidGlass::DrawSegPill(Graphics(), CatPillRect);
+	{
+		CUIRect CatInner = CatPillRect;
+		CatInner.Margin(TClientLiquidGlass::Px(3.0f), &CatInner);
+		std::vector<CUIRect> vTabRects(TotalCatTabs);
+		const float SlotW = CatInner.w / std::max(1, TotalCatTabs);
+		for(int i = 0; i < TotalCatTabs; ++i)
+			CatInner.VSplitLeft(SlotW, &vTabRects[i], &CatInner);
+
+		int ActiveCatIdx = 0;
+		const int aBasicPages[3] = {PAGE_INTERNET, PAGE_LAN, PAGE_FAVORITES};
+		if(m_MenuPage == PAGE_INTERNET && m_aBrowserCustomFilter[0] != '\0')
+		{
+			for(int c = 0; c < NumCustomTabs; ++c)
+			{
+				if(str_comp_nocase(m_aBrowserCustomFilter, aaCustomTabs[c]) == 0)
+					ActiveCatIdx = 3 + NumCommunityTabs + c;
+			}
+		}
+		else if(m_MenuPage >= PAGE_FAVORITE_COMMUNITY_1 && m_MenuPage < PAGE_FAVORITE_COMMUNITY_1 + NumCommunityTabs)
+			ActiveCatIdx = 3 + (m_MenuPage - PAGE_FAVORITE_COMMUNITY_1);
+		else
+		{
+			for(int i = 0; i < 3; ++i)
+			{
+				if(m_MenuPage == aBasicPages[i])
+					ActiveCatIdx = i;
+			}
+		}
+
+		// 滑动镜片
+		{
+			CUIRect TargetLens = vTabRects[ActiveCatIdx];
+			TargetLens.Margin(TClientLiquidGlass::Px(1.0f), &TargetLens);
+			static TClientLiquidGlass::SLensAnimator s_CatLens;
+			bool Stretching = false;
+			const CUIRect Lens = s_CatLens.Sample(ActiveCatIdx, TargetLens, &Stretching);
+			TClientLiquidGlass::DrawSegLens(Graphics(), Lens, Stretching);
+		}
+
+		static CButtonContainer s_aBasicBtns[3];
+		const char *apBasicLabels[3] = {Localize("Internet"), Localize("LAN"), Localize("Favorites")};
+		for(int i = 0; i < 3; ++i)
+		{
+			const bool Sel = ActiveCatIdx == i;
+			if(!Sel && Ui()->HotItem() == &s_aBasicBtns[i])
+				vTabRects[i].Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, vTabRects[i].h * 0.5f);
+			TextRender()->TextColor(Sel ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+			SLabelProperties BasicProps;
+			BasicProps.m_MaxWidth = std::max(0.0f, vTabRects[i].w);
+			BasicProps.m_EllipsisAtEnd = true;
+			Ui()->DoLabel(&vTabRects[i], apBasicLabels[i], TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC, BasicProps);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Ui()->DoButtonLogic(&s_aBasicBtns[i], Sel, &vTabRects[i], BUTTONFLAG_LEFT))
+			{
+				m_aBrowserCustomFilter[0] = '\0';
+				SetMenuPage(aBasicPages[i]);
+			}
+		}
+
+		static CButtonContainer s_aCommBtns[5];
+		for(int i = 0; i < NumCommunityTabs; ++i)
+		{
+			const int Idx = 3 + i;
+			const int Page = PAGE_FAVORITE_COMMUNITY_1 + i;
+			const bool Sel = ActiveCatIdx == Idx;
+			const CCommunity *pComm = vCommunities[i];
+			if(!Sel && Ui()->HotItem() == &s_aCommBtns[i])
+				vTabRects[Idx].Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, vTabRects[Idx].h * 0.5f);
+				if(pComm)
+				{
+					TextRender()->TextColor(Sel ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+					SLabelProperties Props;
+					Props.m_MaxWidth = vTabRects[Idx].w;
+					Props.m_EllipsisAtEnd = true;
+					Ui()->DoLabel(&vTabRects[Idx], pComm->Name(), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC, Props);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+					GameClient()->m_Tooltips.DoToolTip(&s_aCommBtns[i], &vTabRects[Idx], pComm->Name());
+				}
+			if(Ui()->DoButtonLogic(&s_aCommBtns[i], Sel, &vTabRects[Idx], BUTTONFLAG_LEFT))
+			{
+				m_aBrowserCustomFilter[0] = '\0';
+				SetMenuPage(Page);
+			}
+		}
+
+		static CButtonContainer s_aCustomBtns[5], s_aCustomDelBtns[5];
+		for(int c = 0; c < NumCustomTabs; ++c)
+		{
+			const int Idx = 3 + NumCommunityTabs + c;
+			const bool Sel = ActiveCatIdx == Idx;
+			CUIRect LabelR, DelR;
+			vTabRects[Idx].VSplitRight(TClientLiquidGlass::Px(16.0f), &LabelR, &DelR);
+			if(!Sel && Ui()->HotItem() == &s_aCustomBtns[c])
+				vTabRects[Idx].Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, vTabRects[Idx].h * 0.5f);
+			TextRender()->TextColor(Sel ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+			SLabelProperties Props;
+			Props.m_MaxWidth = LabelR.w;
+			Props.m_StopAtEnd = true;
+			Ui()->DoLabel(&LabelR, aaCustomTabs[c], TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC, Props);
+			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, Ui()->HotItem() == &s_aCustomDelBtns[c] ? 1.0f : 0.65f));
+			Ui()->DoLabel(&DelR, "×", TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Ui()->DoButtonLogic(&s_aCustomDelBtns[c], 0, &DelR, BUTTONFLAG_LEFT))
+			{
+				char aUpdated[sizeof(g_Config.m_TcBrCustomTabs)] = "";
+				if(str_comp_nocase(m_aBrowserCustomFilter, aaCustomTabs[c]) == 0)
+					m_aBrowserCustomFilter[0] = '\0';
+				for(int k = 0; k < NumCustomTabs; ++k)
+				{
+					if(k == c)
+						continue;
+					if(aUpdated[0] != '\0')
+						str_append(aUpdated, ";", sizeof(aUpdated));
+					str_append(aUpdated, aaCustomTabs[k], sizeof(aUpdated));
+				}
+				str_copy(g_Config.m_TcBrCustomTabs, aUpdated);
+			}
+			else if(Ui()->DoButtonLogic(&s_aCustomBtns[c], Sel, &LabelR, BUTTONFLAG_LEFT))
+			{
+				str_copy(m_aBrowserCustomFilter, aaCustomTabs[c]);
+				SetMenuPage(PAGE_INTERNET);
+			}
+		}
+
+		const int MaxPage = PAGE_FAVORITES + NumCommunityTabs;
+		if(!Ui()->IsPopupOpen() && CLineInput::GetActiveInput() == nullptr && Input()->KeyPress(KEY_RIGHT))
+			SetMenuPage(m_MenuPage >= MaxPage ? PAGE_INTERNET : m_MenuPage + 1);
+		if(!Ui()->IsPopupOpen() && CLineInput::GetActiveInput() == nullptr && Input()->KeyPress(KEY_LEFT))
+			SetMenuPage(m_MenuPage <= PAGE_INTERNET ? MaxPage : m_MenuPage - 1);
+	}
+
+	// ---- 第二行：4 个快捷筛选芯片 ----
+	int OnlineFriendServers = 0;
+	for(int i = 0; i < ServerBrowser()->NumServers(); ++i)
+	{
+		if(ServerBrowser()->Get(i)->m_FriendState != IFriends::FRIEND_NO)
+			++OnlineFriendServers;
+	}
+	char aFriendsChip[96];
+	str_format(aFriendsChip, sizeof(aFriendsChip), "%s (%d)", TCLocalize("Friends in server"), OnlineFriendServers);
+	const bool LowPingSort = g_Config.m_BrSort == IServerBrowser::SORT_PING && g_Config.m_BrSortOrder == 0;
+	static CButtonContainer s_ChipEmpty, s_ChipSlot, s_ChipFriends, s_ChipPing;
+	auto DrawFilterChip = [&](CButtonContainer *pId, const char *pText, bool On, bool GreenDot = false) -> bool {
+		const float TextW = TextRender()->TextWidth(TClientLiquidGlass::Px(11.5f), pText);
+		const float ChipW = TextW + TClientLiquidGlass::Px(GreenDot ? 36.0f : 24.0f);
+		CUIRect ChipRect;
+		ChipRow.VSplitLeft(std::min(ChipW, ChipRow.w), &ChipRect, &ChipRow);
+		ChipRow.VSplitLeft(TClientLiquidGlass::Px(6.0f), nullptr, &ChipRow);
+		const CUIRect DrawRect = TClientLiquidGlass::ScaleRectCenter(ChipRect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Ui()->HotItem() == pId));
+			// 修复 FilterChip 导致白边：使用 DrawPillButton (PillButton 包含内边框 AA 逻辑)
+			const bool Hot = Ui()->HotItem() == pId;
+			TClientLiquidGlass::DrawPillButton(Graphics(), DrawRect, Hot || On, On, g_Config.m_TcUiLiquidGlass);
+		CUIRect LabelRect = DrawRect;
+		LabelRect.VMargin(TClientLiquidGlass::Px(10.0f), &LabelRect);
+		if(GreenDot)
+		{
+			CUIRect Dot;
+			LabelRect.VSplitLeft(TClientLiquidGlass::Px(6.0f), &Dot, &LabelRect);
+			LabelRect.VSplitLeft(TClientLiquidGlass::Px(5.0f), nullptr, &LabelRect);
+			Dot.h = Dot.w;
+			Dot.y = DrawRect.y + (DrawRect.h - Dot.h) * 0.5f;
+			Dot.Draw(ColorRGBA(0.2039f, 0.7804f, 0.3490f, 1.0f), IGraphics::CORNER_ALL, Dot.h * 0.5f);
+		}
+		TextRender()->TextColor(On ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&LabelRect, pText, TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return Ui()->DoButtonLogic(pId, 0, &ChipRect, BUTTONFLAG_LEFT) != 0;
+	};
+	if(DrawFilterChip(&s_ChipEmpty, Localize("Has people playing"), g_Config.m_BrFilterEmpty != 0))
+	{
+		g_Config.m_BrFilterEmpty ^= 1;
+		Client()->ServerBrowserUpdate();
+	}
+	if(DrawFilterChip(&s_ChipSlot, Localize("Server not full"), g_Config.m_BrFilterFull != 0))
+	{
+		g_Config.m_BrFilterFull ^= 1;
+		Client()->ServerBrowserUpdate();
+	}
+	if(DrawFilterChip(&s_ChipFriends, aFriendsChip, g_Config.m_BrFilterFriends != 0, true))
+	{
+		g_Config.m_BrFilterFriends ^= 1;
+		Client()->ServerBrowserUpdate();
+	}
+	if(DrawFilterChip(&s_ChipPing, TCLocalize("Low ping first"), LowPingSort))
+	{
+		g_Config.m_BrSort = IServerBrowser::SORT_PING;
+		g_Config.m_BrSortOrder = 0;
+	}
+	static CButtonContainer s_ChipMoreFilters;
+	if(DrawFilterChip(&s_ChipMoreFilters, TCLocalize("Filters"), m_GlassBrowserSidePane == UI_TOOLBOX_PAGE_FILTERS))
+	{
+		m_GlassBrowserSidePane = (m_GlassBrowserSidePane == UI_TOOLBOX_PAGE_FILTERS) ? UI_TOOLBOX_PAGE_INFO : UI_TOOLBOX_PAGE_FILTERS;
+	}
+
+	// ---- 第三行：左侧服务器列表 + 右侧详情栏（受 34% 行宽上限约束） ----
+	CUIRect ServerList, ToolBox;
+	const float ToolBoxWidth = std::min(TClientLiquidGlass::Px(310.0f), SplitRow.w * 0.34f);
+	SplitRow.VSplitRight(ToolBoxWidth, &ServerList, &ToolBox);
+	ServerList.VSplitRight(Gap, &ServerList, nullptr);
+
+	bool WasListboxItemActivated = false;
+	RenderServerbrowserServerList(ServerList, WasListboxItemActivated);
+	RenderServerbrowserToolBox(ToolBox);
+
+	// ---- 第四行：地址框 + 复制地址 + 进入服务器 + 在线统计 ----
+	CUIRect AddrInputRect, CopyBtnRect, JoinBtnRect, StatsRect;
+	const float AddrW = std::min(TClientLiquidGlass::Px(280.0f), BottomRow.w * 0.36f);
+	BottomRow.VSplitLeft(AddrW, &AddrInputRect, &BottomRow);
+	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
+	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(84.0f), BottomRow.w * 0.30f), &CopyBtnRect, &BottomRow);
+	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
+	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(104.0f), BottomRow.w * 0.45f), &JoinBtnRect, &StatsRect);
+
+	static CLineInput s_ServerAddressInput(g_Config.m_UiServerAddress, sizeof(g_Config.m_UiServerAddress));
+	s_ServerAddressInput.SetEmptyText("127.0.0.1:8303");
+	if(Ui()->DoClearableEditBox(&s_ServerAddressInput, &AddrInputRect, TClientLiquidGlass::Px(12.5f)))
+		m_ServerBrowserShouldRevealSelection = true;
+
+			// 规范 §5.3 pill-btn + §4.3 按下缩放：移除硬编码 0.16f 白边，改用玻璃模式标准透明底边
+			static CButtonContainer s_CopyAddrBtn, s_JoinManualBtn;
+			{
+				const CUIRect CopyDraw = TClientLiquidGlass::ScaleRectCenter(CopyBtnRect, TClientLiquidGlass::SamplePressScale(&s_CopyAddrBtn, Ui()->CheckActiveItem(&s_CopyAddrBtn), Ui()->HotItem() == &s_CopyAddrBtn));
+				const bool Hot = Ui()->HotItem() == &s_CopyAddrBtn;
+				TClientLiquidGlass::DrawPillButton(Graphics(), CopyDraw, Hot, false, g_Config.m_TcUiLiquidGlass);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+				Ui()->DoLabel(&CopyDraw, TCLocalize("Copy address"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_CopyAddrBtn, 0, &CopyBtnRect, BUTTONFLAG_LEFT) && g_Config.m_UiServerAddress[0] != '\0')
+					Input()->SetClipboardText(g_Config.m_UiServerAddress);
+			}
+			{
+				const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtnRect, TClientLiquidGlass::SamplePressScale(&s_JoinManualBtn, Ui()->CheckActiveItem(&s_JoinManualBtn), Ui()->HotItem() == &s_JoinManualBtn));
+				TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+				Ui()->DoLabel(&JoinDraw, TCLocalize("Join server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_JoinManualBtn, 0, &JoinBtnRect, BUTTONFLAG_LEFT) || WasListboxItemActivated || (!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER)))
+					Connect(g_Config.m_UiServerAddress);
+			}
+
+	{
+		int TotalPlayers = 0;
+		for(int i = 0; i < ServerBrowser()->NumSortedServers(); ++i)
+			TotalPlayers += ServerBrowser()->SortedGet(i)->m_NumFilteredPlayers;
+		char aStats[128];
+		if(ServerBrowser()->IsRefreshing() && ServerBrowser()->LoadingProgression() < 100)
+			str_format(aStats, sizeof(aStats), "%d%% · %d/%d · %d", ServerBrowser()->LoadingProgression(), ServerBrowser()->NumSortedServers(), ServerBrowser()->NumServers(), TotalPlayers);
+		else
+			str_format(aStats, sizeof(aStats), "%d / %d · %d %s", ServerBrowser()->NumSortedServers(), ServerBrowser()->NumServers(), TotalPlayers, Localize("Players"));
+		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+		SLabelProperties StatsProps;
+		StatsProps.m_MaxWidth = std::max(0.0f, StatsRect.w);
+		StatsProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&StatsRect, aStats, TClientLiquidGlass::Px(11.5f), TEXTALIGN_MR, StatsProps);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+	}
+
+	// ---- 添加分类弹出层（最后绘制，置于最顶层）----
+	if(m_AddingBrowserCustomCategory)
+	{
+		CUIRect Popover;
+		Popover.w = TClientLiquidGlass::Px(280.0f);
+		Popover.h = TClientLiquidGlass::Px(116.0f);
+		Popover.x = std::min(AddCatBtnRect.x, MainView.x + MainView.w - Popover.w);
+		Popover.y = TopRow.y + TopRow.h + TClientLiquidGlass::Px(6.0f);
+		TClientLiquidGlass::DrawSurface(Graphics(), Popover, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(20.0f));
+		Popover.Margin(TClientLiquidGlass::Px(12.0f), &Popover);
+
+		CUIRect TitleR, PresetR, InputRowR, EntryR, ConfirmR;
+		Popover.HSplitTop(TClientLiquidGlass::Px(16.0f), &TitleR, &Popover);
+		Popover.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &Popover);
+		Popover.HSplitTop(TClientLiquidGlass::Px(26.0f), &PresetR, &Popover);
+		Popover.HSplitTop(TClientLiquidGlass::Px(9.0f), nullptr, &Popover);
+		Popover.HSplitTop(TClientLiquidGlass::Px(30.0f), &InputRowR, &Popover);
+
+		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+		Ui()->DoLabel(&TitleR, TCLocalize("Add category / tag"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+
+		auto AddCustomTab = [&](const char *pRaw) {
+			char aNew[32];
+			str_utf8_truncate(aNew, sizeof(aNew), str_utf8_skip_whitespaces(pRaw), 24);
+			str_utf8_trim_right(aNew);
+			bool Dup = false;
+			for(int c = 0; c < NumCustomTabs; ++c)
+				Dup |= str_comp_nocase(aaCustomTabs[c], aNew) == 0;
+			const int Used = str_length(g_Config.m_TcBrCustomTabs);
+			if(aNew[0] != '\0' && str_find(aNew, ";") == nullptr && !Dup && NumCustomTabs < 5 && Used + str_length(aNew) + (Used > 0) < (int)sizeof(g_Config.m_TcBrCustomTabs))
+			{
+				if(Used > 0)
+					str_append(g_Config.m_TcBrCustomTabs, ";", sizeof(g_Config.m_TcBrCustomTabs));
+				str_append(g_Config.m_TcBrCustomTabs, aNew, sizeof(g_Config.m_TcBrCustomTabs));
+				str_copy(m_aBrowserCustomFilter, aNew);
+				SetMenuPage(PAGE_INTERNET);
+				m_AddingBrowserCustomCategory = false;
+			}
+			else
+				m_BrowserCustomCategoryInput.Set("");
+		};
+
+		static const char *apPresets[4] = {"Gores", "FNG", "CHN", "Novice"};
+		static CButtonContainer s_aPresetBtns[4];
+		for(int i = 0; i < 4; ++i)
+		{
+			CUIRect Chip;
+			PresetR.VSplitLeft(PresetR.w / (4 - i), &Chip, &PresetR);
+			if(i < 3)
+				Chip.VSplitRight(TClientLiquidGlass::Px(4.0f), &Chip, nullptr);
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), Chip,
+				ColorRGBA(1.0f, 1.0f, 1.0f, Ui()->HotItem() == &s_aPresetBtns[i] ? 0.14f : 0.085f),
+				ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, Chip.h * 0.5f, 1.0f);
+			char aPresetLabel[32];
+			str_format(aPresetLabel, sizeof(aPresetLabel), "+ %s", apPresets[i]);
+			TextRender()->TextColor(ColorRGBA(0.949f, 0.957f, 0.980f, 0.86f));
+			Ui()->DoLabel(&Chip, aPresetLabel, TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Ui()->DoButtonLogic(&s_aPresetBtns[i], 0, &Chip, BUTTONFLAG_LEFT))
+				AddCustomTab(apPresets[i]);
+		}
+
+		InputRowR.VSplitRight(TClientLiquidGlass::Px(54.0f), &EntryR, &ConfirmR);
+		EntryR.VSplitRight(TClientLiquidGlass::Px(6.0f), &EntryR, nullptr);
+		m_BrowserCustomCategoryInput.SetEmptyText(Localize("Search"));
+		Ui()->DoEditBox(&m_BrowserCustomCategoryInput, &EntryR, TClientLiquidGlass::Px(12.0f));
+		static CButtonContainer s_ConfirmAddBtn;
+		TClientLiquidGlass::DrawAccent(Graphics(), ConfirmR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ConfirmR.h * 0.5f);
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+		Ui()->DoLabel(&ConfirmR, Localize("Add"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		if(Ui()->DoButtonLogic(&s_ConfirmAddBtn, 0, &ConfirmR, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+			AddCustomTab(m_BrowserCustomCategoryInput.GetString());
+		else if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+			m_AddingBrowserCustomCategory = false;
+	}
 }
 
 template<typename F>

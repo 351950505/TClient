@@ -2,6 +2,10 @@
 
 #include <base/time.h>
 
+#include <engine/shared/config.h>
+
+#include <game/client/components/tclient/liquid_glass.h>
+#include <game/client/gameclient.h>
 #include <game/client/ui.h>
 
 CTooltips::CTooltips()
@@ -96,18 +100,20 @@ void CTooltips::OnRender()
 		constexpr float SecondsFadeIn = 0.25f;
 		const float AlphaFactor = SecondsSinceActivation < SecondsBeforeFadeIn + SecondsFadeIn ? (SecondsSinceActivation - SecondsBeforeFadeIn) / SecondsFadeIn : 1.0f;
 
-		constexpr float FontSize = 14.0f;
-		constexpr float Margin = 5.0f;
-		constexpr float Padding = 5.0f;
+		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+		const float FontSize = LiquidGlass ? TClientLiquidGlass::Px(12.0f) : 14.0f;
+		const float Margin = LiquidGlass ? TClientLiquidGlass::Px(6.0f) : 5.0f;
+		const float PadX = LiquidGlass ? TClientLiquidGlass::Px(11.0f) : 5.0f;
+		const float PadY = LiquidGlass ? TClientLiquidGlass::Px(6.5f) : 5.0f;
 
 		const STextBoundingBox BoundingBox = TextRender()->TextBoundingBox(FontSize, Tooltip.m_pText, -1, Tooltip.m_WidthHint);
 		CUIRect Rect;
-		Rect.w = BoundingBox.m_W + 2 * Padding;
-		Rect.h = BoundingBox.m_H + 2 * Padding;
+		Rect.w = BoundingBox.m_W + 2.0f * PadX;
+		Rect.h = BoundingBox.m_H + 2.0f * PadY;
 
 		const CUIRect *pScreen = Ui()->Screen();
-		Rect.w = std::min(Rect.w, pScreen->w - 2 * Margin);
-		Rect.h = std::min(Rect.h, pScreen->h - 2 * Margin);
+		Rect.w = std::min(Rect.w, pScreen->w - 2.0f * Margin);
+		Rect.h = std::min(Rect.h, pScreen->h - 2.0f * Margin);
 
 		// Try the top side.
 		if(Tooltip.m_Rect.y - Rect.h - Margin > pScreen->y)
@@ -134,8 +140,31 @@ void CTooltips::OnRender()
 			Rect.y = std::clamp(Ui()->MouseY() - Rect.h / 2.0f, Margin, pScreen->h - Rect.h - Margin);
 		}
 
-		Rect.Draw(ColorRGBA(0.2f, 0.2f, 0.2f, 0.8f * AlphaFactor), IGraphics::CORNER_ALL, Padding);
-		Rect.Margin(Padding, &Rect);
+		if(LiquidGlass)
+		{
+			Rect.y += (1.0f - AlphaFactor) * TClientLiquidGlass::Px(2.5f);
+			const float Rounding = std::min(TClientLiquidGlass::Px(10.0f), Rect.h * 0.5f);
+			CUIRect Shadow = Rect;
+			Shadow.y += TClientLiquidGlass::Px(2.0f);
+			Shadow.Margin(-TClientLiquidGlass::Px(1.5f), &Shadow);
+			const ColorRGBA ShadowCol(0.0f, 0.0f, 0.0f, 0.22f * AlphaFactor);
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), Shadow, ShadowCol, ShadowCol, ShadowCol, ShadowCol, IGraphics::CORNER_ALL, Rounding + TClientLiquidGlass::Px(1.5f));
+
+			const auto Colors = TClientLiquidGlass::SurfaceColors(TClientLiquidGlass::ESurface::POPOVER, g_Config.m_TcUiBackgroundOpacity);
+			const ColorRGBA Top = Colors.m_Top.WithMultipliedAlpha(AlphaFactor);
+			const ColorRGBA Bot = Colors.m_Bottom.WithMultipliedAlpha(AlphaFactor);
+			TClientLiquidGlass::DrawRoundedGradient(Graphics(), Rect, Top, Top, Bot, Bot, IGraphics::CORNER_ALL, Rounding);
+			TClientLiquidGlass::DrawRoundedBorder(Graphics(), Rect,
+				ColorRGBA(1.0f, 1.0f, 1.0f, 0.36f * AlphaFactor),
+				ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f * AlphaFactor),
+				IGraphics::CORNER_ALL, Rounding, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		}
+		else
+		{
+			Rect.Draw(ColorRGBA(0.2f, 0.2f, 0.2f, 0.8f * AlphaFactor), IGraphics::CORNER_ALL, PadX);
+		}
+		Rect.VMargin(PadX, &Rect);
+		Rect.HMargin(PadY, &Rect);
 
 		CTextCursor Cursor;
 		Cursor.SetPosition(Rect.TopLeft());
@@ -150,10 +179,8 @@ void CTooltips::OnRender()
 
 		if(TextContainerIndex.Valid())
 		{
-			ColorRGBA TextColor = TextRender()->DefaultTextColor();
-			TextColor.a *= AlphaFactor;
-			ColorRGBA OutlineColor = TextRender()->DefaultTextOutlineColor();
-			OutlineColor.a *= AlphaFactor;
+			ColorRGBA TextColor = LiquidGlass ? ColorRGBA(0.96f, 0.97f, 1.0f, 0.96f * AlphaFactor) : TextRender()->DefaultTextColor().WithMultipliedAlpha(AlphaFactor);
+			ColorRGBA OutlineColor = LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor().WithMultipliedAlpha(AlphaFactor);
 			TextRender()->RenderTextContainer(TextContainerIndex, TextColor, OutlineColor);
 		}
 

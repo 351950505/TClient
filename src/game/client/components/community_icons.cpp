@@ -129,6 +129,20 @@ void CCommunityIcons::Render(const CCommunityIcon *pIcon, CUIRect Rect, bool Act
 	Graphics()->WrapNormal();
 }
 
+void CCommunityIcons::RenderExact(const CCommunityIcon *pIcon, const CUIRect &Rect, bool Active)
+{
+	if(pIcon == nullptr || Rect.w <= 0.0f || Rect.h <= 0.0f)
+		return;
+	Graphics()->WrapClamp();
+	Graphics()->TextureSet(Active ? pIcon->m_OrgTexture : pIcon->m_GreyTexture);
+	Graphics()->QuadsBegin();
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, Active ? 1.0f : 0.5f);
+	IGraphics::CQuadItem QuadItem(Rect.x, Rect.y, Rect.w, Rect.h);
+	Graphics()->QuadsDrawTL(&QuadItem, 1);
+	Graphics()->QuadsEnd();
+	Graphics()->WrapNormal();
+}
+
 void CCommunityIcons::Load()
 {
 	m_vCommunityIcons.clear();

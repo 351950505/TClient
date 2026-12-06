@@ -77,6 +77,10 @@ class CChat : public CComponent
 	bool m_PrevScoreBoardShowed;
 	bool m_PrevShowChat;
 	bool m_PrevModernChat = false;
+	bool m_WasWantLargeArea = false;
+	bool m_KeepLargeArea = false;
+	float m_LargeAreaCloseAlpha = 0.0f;
+	int64_t m_LargeAreaCloseTime = 0;
 	int m_ModernScroll = 0;
 	int m_ModernHoveredLine = -1;
 	bool m_ModernHover = false;
@@ -188,6 +192,7 @@ public:
 	bool IsActive() const { return m_Mode != MODE_NONE; }
 	void AddLine(int ClientId, int Team, const char *pLine);
 	void EnableMode(int Team);
+	void EnableModeWithText(int Team, const char *pText);
 	void DisableMode();
 	void RegisterCommand(const char *pName, const char *pParams, const char *pHelpText);
 	void UnregisterCommand(const char *pName);

@@ -627,6 +627,16 @@ public:
 	void ClipDisable();
 	const CUIRect *ClipArea() const;
 	bool IsClipped() const { return !m_vClips.empty(); }
+	bool IsRectClipped(const CUIRect &Rect, float Margin = 2.0f) const
+	{
+		if(!IsClipped())
+			return false;
+		const CUIRect &C = *ClipArea();
+		return (Rect.x + Rect.w + Margin) < C.x ||
+		       (Rect.x - Margin) > (C.x + C.w) ||
+		       (Rect.y + Rect.h + Margin) < C.y ||
+		       (Rect.y - Margin) > (C.y + C.h);
+	}
 
 	int DoButtonLogic(const void *pId, int Checked, const CUIRect *pRect, unsigned Flags);
 	int DoDraggableButtonLogic(const void *pId, int Checked, const CUIRect *pRect, bool *pClicked, bool *pAbrupted);

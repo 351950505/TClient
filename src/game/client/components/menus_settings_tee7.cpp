@@ -15,6 +15,7 @@
 #include <game/client/components/console.h>
 #include <game/client/components/skins7.h>
 #include <game/client/components/sounds.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tooltips.h>
 #include <game/client/gameclient.h>
 #include <game/client/ui.h>
@@ -52,40 +53,103 @@ void CMenus::RenderSettingsTee7(CUIRect MainView)
 	SkinPreview.VSplitRight(50.0f, &SkinPreview, &NormalSkinPreview);
 	SkinPreview.VSplitRight(10.0f, &SkinPreview, nullptr);
 
-	static CButtonContainer s_PlayerTabButton;
-	if(DoButton_MenuTab(&s_PlayerTabButton, Localize("Player"), !m_Dummy, &LeftTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(LiquidGlass)
 	{
-		m_Dummy = false;
+		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
+		CUIRect Inner = TabBar;
+		Inner.Margin(TClientLiquidGlass::Px(2.5f), &Inner);
+		Inner.VSplitMid(&LeftTab, &RightTab);
+		static TClientLiquidGlass::SLensAnimator s_Tee7DummyLens;
+		bool Stretching = false;
+		CUIRect TargetLens = m_Dummy ? RightTab : LeftTab;
+		TargetLens.Margin(TClientLiquidGlass::Px(1.0f), &TargetLens);
+		TClientLiquidGlass::DrawSegLens(Graphics(), s_Tee7DummyLens.Sample(m_Dummy ? 1 : 0, TargetLens, &Stretching), Stretching);
+		static CButtonContainer s_PlayerTabButton, s_DummyTabButton;
+		if(Ui()->DoButtonLogic(&s_PlayerTabButton, !m_Dummy, &LeftTab, BUTTONFLAG_LEFT))
+			m_Dummy = false;
+		if(Ui()->DoButtonLogic(&s_DummyTabButton, m_Dummy, &RightTab, BUTTONFLAG_LEFT))
+			m_Dummy = true;
+		TextRender()->TextColor(!m_Dummy ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&LeftTab, Localize("Player"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+		TextRender()->TextColor(m_Dummy ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&RightTab, Localize("Dummy"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
-
-	static CButtonContainer s_DummyTabButton;
-	if(DoButton_MenuTab(&s_DummyTabButton, Localize("Dummy"), m_Dummy, &RightTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
+	else
 	{
-		m_Dummy = true;
+		static CButtonContainer s_PlayerTabButton;
+		if(DoButton_MenuTab(&s_PlayerTabButton, Localize("Player"), !m_Dummy, &LeftTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_Dummy = false;
+		}
+
+		static CButtonContainer s_DummyTabButton;
+		if(DoButton_MenuTab(&s_DummyTabButton, Localize("Dummy"), m_Dummy, &RightTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_Dummy = true;
+		}
 	}
 
 	TabBars.HSplitTop(20.0f, &TabBar, &TabBars);
-	TabBar.VSplitMid(&LeftTab, &RightTab);
-
-	static CButtonContainer s_BasicTabButton;
-	if(DoButton_MenuTab(&s_BasicTabButton, Localize("Basic"), !m_CustomSkinMenu, &LeftTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+	if(LiquidGlass)
 	{
-		m_CustomSkinMenu = false;
-	}
-
-	static CButtonContainer s_CustomTabButton;
-	if(DoButton_MenuTab(&s_CustomTabButton, Localize("Custom"), m_CustomSkinMenu, &RightTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
-	{
-		m_CustomSkinMenu = true;
-		if(m_CustomSkinMenu && m_pSelectedSkin)
+		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
+		CUIRect Inner = TabBar;
+		Inner.Margin(TClientLiquidGlass::Px(2.5f), &Inner);
+		Inner.VSplitMid(&LeftTab, &RightTab);
+		static TClientLiquidGlass::SLensAnimator s_Tee7ModeLens;
+		bool Stretching = false;
+		CUIRect TargetLens = m_CustomSkinMenu ? RightTab : LeftTab;
+		TargetLens.Margin(TClientLiquidGlass::Px(1.0f), &TargetLens);
+		TClientLiquidGlass::DrawSegLens(Graphics(), s_Tee7ModeLens.Sample(m_CustomSkinMenu ? 1 : 0, TargetLens, &Stretching), Stretching);
+		static CButtonContainer s_BasicTabButton, s_CustomTabButton;
+		if(Ui()->DoButtonLogic(&s_BasicTabButton, !m_CustomSkinMenu, &LeftTab, BUTTONFLAG_LEFT))
+			m_CustomSkinMenu = false;
+		if(Ui()->DoButtonLogic(&s_CustomTabButton, m_CustomSkinMenu, &RightTab, BUTTONFLAG_LEFT))
 		{
-			if(m_pSelectedSkin->m_Flags & CSkins7::SKINFLAG_STANDARD)
+			m_CustomSkinMenu = true;
+			if(m_CustomSkinMenu && m_pSelectedSkin)
 			{
-				m_SkinNameInput.Set("copy_");
-				m_SkinNameInput.Append(m_pSelectedSkin->m_aName);
+				if(m_pSelectedSkin->m_Flags & CSkins7::SKINFLAG_STANDARD)
+				{
+					m_SkinNameInput.Set("copy_");
+					m_SkinNameInput.Append(m_pSelectedSkin->m_aName);
+				}
+				else
+					m_SkinNameInput.Set(m_pSelectedSkin->m_aName);
 			}
-			else
-				m_SkinNameInput.Set(m_pSelectedSkin->m_aName);
+		}
+		TextRender()->TextColor(!m_CustomSkinMenu ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&LeftTab, Localize("Basic"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+		TextRender()->TextColor(m_CustomSkinMenu ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+		Ui()->DoLabel(&RightTab, Localize("Custom"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+	}
+	else
+	{
+		TabBar.VSplitMid(&LeftTab, &RightTab);
+
+		static CButtonContainer s_BasicTabButton;
+		if(DoButton_MenuTab(&s_BasicTabButton, Localize("Basic"), !m_CustomSkinMenu, &LeftTab, IGraphics::CORNER_L, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_CustomSkinMenu = false;
+		}
+
+		static CButtonContainer s_CustomTabButton;
+		if(DoButton_MenuTab(&s_CustomTabButton, Localize("Custom"), m_CustomSkinMenu, &RightTab, IGraphics::CORNER_R, nullptr, nullptr, nullptr, nullptr, 4.0f))
+		{
+			m_CustomSkinMenu = true;
+			if(m_CustomSkinMenu && m_pSelectedSkin)
+			{
+				if(m_pSelectedSkin->m_Flags & CSkins7::SKINFLAG_STANDARD)
+				{
+					m_SkinNameInput.Set("copy_");
+					m_SkinNameInput.Append(m_pSelectedSkin->m_aName);
+				}
+				else
+					m_SkinNameInput.Set(m_pSelectedSkin->m_aName);
+			}
 		}
 	}
 

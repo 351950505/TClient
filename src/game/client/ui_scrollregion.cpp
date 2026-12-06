@@ -8,6 +8,8 @@
 #include <engine/keys.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/tclient/liquid_glass.h>
+
 CScrollRegion::CScrollRegion()
 {
 	Reset();
@@ -208,6 +210,15 @@ CUIRect CScrollRegion::SplitContentArea()
 
 void CScrollRegion::DrawBackground(const CUIRect &ScrollbarBg)
 {
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		if(m_Params.m_ClipBgColor.a > 0.0f)
+		{
+			int CornersPartial = m_Params.m_ScrollHorizontal ? IGraphics::CORNER_T : IGraphics::CORNER_L;
+			m_ContentAreaRect.Draw(m_Params.m_ClipBgColor, ScrollbarShown() ? CornersPartial : IGraphics::CORNER_ALL, 4.0f);
+		}
+		return;
+	}
 	// only show scrollbar if required
 	if(ScrollbarShown())
 	{
@@ -342,6 +353,30 @@ void CScrollRegion::DoSlider()
 	m_ScrollPos = std::clamp(m_ScrollPos, 0.0f, MaxScroll());
 	m_ContentScrollOffset = -m_ScrollPos;
 
-	const float Rounding = m_Params.m_ScrollHorizontal ? Slider.h / 2.0f : Slider.w / 2.0f;
-	Slider.Draw(m_Params.SliderColor(Ui()->CheckActiveItem(pId), Ui()->HotItem() == pId), IGraphics::CORNER_ALL, Rounding);
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		const bool Active = Ui()->CheckActiveItem(pId);
+		const bool Hot = Ui()->HotItem() == pId;
+		const float Thick = (Active || Hot) ? TClientLiquidGlass::Px(6.0f) : TClientLiquidGlass::Px(4.2f);
+		CUIRect ThinSlider = Slider;
+		if(m_Params.m_ScrollHorizontal)
+		{
+			const float T = std::min(Slider.h, Thick);
+			ThinSlider.y = Slider.y + (Slider.h - T) * 0.5f;
+			ThinSlider.h = T;
+		}
+		else
+		{
+			const float T = std::min(Slider.w, Thick);
+			ThinSlider.x = Slider.x + (Slider.w - T) * 0.5f;
+			ThinSlider.w = T;
+		}
+		const float Rounding = m_Params.m_ScrollHorizontal ? ThinSlider.h / 2.0f : ThinSlider.w / 2.0f;
+		ThinSlider.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, Active ? 0.58f : (Hot ? 0.42f : 0.24f)), IGraphics::CORNER_ALL, Rounding);
+	}
+	else
+	{
+		const float Rounding = m_Params.m_ScrollHorizontal ? Slider.h / 2.0f : Slider.w / 2.0f;
+		Slider.Draw(m_Params.SliderColor(Ui()->CheckActiveItem(pId), Ui()->HotItem() == pId), IGraphics::CORNER_ALL, Rounding);
+	}
 }

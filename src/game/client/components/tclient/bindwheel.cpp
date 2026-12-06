@@ -4,6 +4,7 @@
 #include <engine/shared/config.h>
 
 #include <game/client/animstate.h>
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/gameclient.h>
 #include <game/client/render.h>
 #include <game/client/ui.h>
@@ -274,12 +275,30 @@ void CBindWheel::OnRender()
 
 	Ui()->MapScreen();
 
+	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	TClientLiquidGlass::CFrameScope GlassScope(IngameGlass);
 	Graphics()->BlendNormal();
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.3f * aAnimationPhase[0]);
-	Graphics()->DrawCircle(Screen.w / 2.0f, Screen.h / 2.0f, s_OuterCircleRadius * aAnimationPhase[0], 64);
-	Graphics()->QuadsEnd();
+	const vec2 WheelCenter(Screen.w / 2.0f, Screen.h / 2.0f);
+	if(IngameGlass)
+	{
+		TClientLiquidGlass::DrawWheelDisc(Graphics(), WheelCenter, s_OuterCircleRadius * aAnimationPhase[0], aAnimationPhase[0], s_InnerOuterMouseBoundaryRadius * 0.65f * aAnimationPhase[0]);
+		if(m_SelectedBind >= 0 && m_SelectedBind < static_cast<int>(m_vBinds.size()))
+		{
+			const float SelAngle = (pi * 2.0f / std::max<float>(1.0f, m_vBinds.size())) * m_SelectedBind;
+			const vec2 SelPos = vec2(Screen.x, Screen.y) + WheelCenter + direction(SelAngle) * s_OuterItemRadius * aAnimationPhase[1];
+			const CUIRect Pill{SelPos.x - 42.0f, SelPos.y - 14.0f, 84.0f, 28.0f};
+			const ColorRGBA Acc = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass);
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), Pill, Acc.WithAlpha(0.24f * aAnimationPhase[1]), Acc.WithAlpha(0.55f * aAnimationPhase[1]), IGraphics::CORNER_ALL, 14.0f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		}
+	}
+	else
+	{
+		Graphics()->TextureClear();
+		Graphics()->QuadsBegin();
+		Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.3f * aAnimationPhase[0]);
+		Graphics()->DrawCircle(WheelCenter.x, WheelCenter.y, s_OuterCircleRadius * aAnimationPhase[0], 64);
+		Graphics()->QuadsEnd();
+	}
 
 	Graphics()->WrapClamp();
 	const float Theta = pi * 2.0f / std::max<float>(1.0f, m_vBinds.size()); // Prevent divide by 0

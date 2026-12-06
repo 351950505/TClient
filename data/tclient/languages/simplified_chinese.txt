@@ -1831,7 +1831,7 @@ Blend:
 == 混合：
 
 Configs
-== 配置文件
+== 参数配置
 
 Credits
 == 制作人员
@@ -2835,3 +2835,468 @@ Weapon switching
 
 Hammer / gun toggle
 == 锤子 / 手枪切换键
+
+Basic · DDNet
+== 基础 · DDNet
+
+Extensions · TClient
+== 扩展 · TClient
+
+Personal
+== 个人
+
+Continue last server
+== 继续上次服务器
+
+Reconnect
+== 重连
+
+Browse servers
+== 浏览服务器列表
+
+Home
+== 主页
+
+Server list
+== 服务器列表
+
+Local test server
+== 本地测试服
+
+Client settings
+== 客户端设置
+
+Demo recordings
+== 回放录像
+
+Map editor
+== 地图编辑器
+
+Original coral
+== 原稿珊瑚色
+
+Follow interface accent
+== 跟随界面强调色
+
+Out-of-game menu style
+== 游戏外菜单样式
+
+Liquid glass changes only the out-of-game menus. It is disabled by default.
+== 液态玻璃只影响游戏外菜单，默认关闭。
+
+Liquid glass changes only the out-of-game menus. This test build has it enabled by default.
+== 液态玻璃只影响游戏外菜单，本测试版默认开启。
+
+No matching settings
+== 没有匹配的设置项
+
+Loaded
+== 已拉取
+
++ Add tab
+== + 添加分类
+
+Add category / tag
+== 添加分类 / 社区标签
+
+Copy address
+== 复制地址
+
+Details
+== 详情
+
+Favorited ★
+== 已收藏 ★
+
+Friends in server
+== 显示好友所在服务器
+
+Low ping first
+== 优先低延迟
+
+Refresh list
+== 刷新列表
+
+Connect server
+== 连接服务器
+
+Join server
+== 进入服务器
+
+Filters
+== 筛选
+
+Whisper
+== 密语
+
+%d available
+== %d 人可观战
+
+Active sub-team
+== 当前所在分队
+
+Applies live
+== 实时生效
+
+Audio & Alerts
+== 声音与提示
+
+Available in Race mode while in game
+== 仅在竞速模式出战时可用
+
+Call this vote
+== 发起此投票
+
+Chat & Social Overlays
+== 聊天与社交叠层
+
+Chat sound volume
+== 聊天提示音量
+
+Classic score/time box in bottom-right
+== 右下角经典分数与时间框
+
+Coordinates and velocity readout
+== 坐标与水平/垂直速度读数
+
+Copied
+== 已复制
+
+Current match & team
+== 当前对局与队伍
+
+Dummy actions
+== 分身动作提示
+
+Dynamic Island
+== 顶部灵动岛
+
+Enter spectate
+== 进入观战
+
+Estimated race completion percentage
+== 估算竞速地图完成度百分比
+
+Exit spectate
+== 退出观战
+
+Focus & Sound Alerts
+== 专注与提示音
+
+Follow custom UI accent
+== 跟随自定义界面强调色
+
+Following
+== 正在跟随
+
+Free camera
+== 自由视角
+
+Freeze pain sound
+== 冻结惨叫音效
+
+Freeze progress bar
+== 冻结解冻进度条
+
+Freeze/fail statistics board
+== 冻结与落水统计榜
+
+Frosted chat container and smooth fade
+== 半透聊天框体与平滑渐隐
+
+Game sound volume
+== 游戏动作音量
+
+HUD & Display
+== HUD 与显示
+
+Health, shield & ammo
+== 生命、护盾与弹药
+
+Highlighted chat alert
+== 提及高亮提示音
+
+In-game
+== 对局内
+
+In-game quick settings
+== 对局中快捷设置
+
+In-game settings
+== 局内设置
+
+Kill & respawn
+== 自杀重生
+
+Kill messages
+== 击杀与过关播报
+
+Left HUD & Core Status
+== 左侧武器栏与核心状态
+
+Left click: toggle empty team / Team 0 · Right click: enter team number
+== 左键：切换空队 / 0 队 · 右键：输入队伍号
+
+Liquid Glass Material
+== 液态玻璃材质
+
+Liquid Glass UI
+== 液态玻璃界面
+
+List players currently watching you
+== 列出当前正在观战你的玩家
+
+Lock team
+== 锁定队伍
+
+Map sound volume
+== 地图背景音量
+
+Master HUD visibility
+== HUD 总开关
+
+Master volume
+== 主音量
+
+Match time
+== 本局用时
+
+Material & Chat
+== 材质与聊天
+
+Modern chat bubble
+== 现代聊天气泡
+
+Mute when window inactive
+== 切到后台自动静音
+
+Network prediction timing indicator
+== 网络预测裕量指示
+
+Ninja bar & timer
+== 忍者进度条与计时
+
+No matching vote options
+== 没有匹配的投票项
+
+No players in game
+== 当前无出战玩家
+
+Off uses signature coral; On follows theme accent
+== 关闭时使用标志珊瑚色；开启时跟随主题色
+
+Open lobby · Team 0
+== 公共大厅 · 0 队
+
+Panel surface density
+== 面板底色浓度
+
+Pause tee
+== 暂停角色
+
+Ping wheel volume
+== 标记轮盘音量
+
+Play alert when your name is mentioned
+== 聊天提及你名字时播放提醒
+
+Play long pain sound when shooting in freeze
+== 冻结状态下开火播放长惨叫音
+
+Play notification sound for all-chat
+== 公共聊天收到消息时播放提示音
+
+Play notification sound for team chat
+== 队伍聊天收到消息时播放提示音
+
+Position & speed
+== 位置与速度遥测
+
+Practice mode
+== 练习模式
+
+Prediction margin
+== 预测裕量指示
+
+Public chat sound
+== 公共聊天提示音
+
+Quick match actions
+== 常用对局指令
+
+Quick settings
+== 快捷设置
+
+Resume game
+== 继续游戏
+
+Right Overlays (Classic)
+== 右侧信息叠层（原版布局）
+
+Save progress
+== 保存进度
+
+Score display
+== 右下角分数显示
+
+Select an item to call vote
+== 请先选择一项投票
+
+Selected:
+== 已选：
+
+Show FPS
+== 显示帧率 FPS
+
+Show current spectator counter
+== 显示当前观战人数计数
+
+Show dummy hammer/hook indicator
+== 显示分身锤子与出钩动作状态
+
+Show freeze bar under frozen tees
+== 在被冻结角色脚下显示进度条
+
+Show hearts, armor and ammo count
+== 显示心心、护盾与武器弹药余量
+
+Show in-game HUD overlays
+== 控制游戏内全部 HUD 叠层显隐
+
+Show ninja duration bar in HUD
+== 在武器栏显示忍者剩余时间条
+
+Show weapon & finish feed on the right
+== 在右上角显示击杀与完赛播报
+
+Silence audio while alt-tabbed
+== 窗口未激活时自动静音
+
+Single-key shortcuts
+== 单键直达
+
+Spectate target
+== 观战选人
+
+Spectating match
+== 正在观战对局
+
+Spectator count
+== 观战人数计数
+
+Spectator names
+== 观战者名单
+
+Switch team
+== 切换队伍
+
+Team
+== 队伍
+
+Team chat sound
+== 队伍聊天提示音
+
+Team match
+== 团队对抗
+
+Team size
+== 本队人数
+
+Toggle
+== 切换
+
+Top capsule bar for time, network and media
+== 顶部时间、网络与媒体胶囊条
+
+Top-right real-time frame rate
+== 右上角实时帧率读数
+
+Turn off to revert immediately to classic UI
+== 关闭后立即切回经典界面
+
+Volume Mixer
+== 音量混音
+
+Zoom
+== 视野缩放
+
+players
+== 人
+
+Add to blacklist (skull & mute chat)
+== 加入黑名单（头顶骷髅并屏蔽发言）
+
+Blacklist
+== 黑名单
+
+Mute chat
+== 禁言
+
+Mute emotes
+== 禁表情
+
+Muted by blacklist
+== 已由黑名单屏蔽发言
+
+No matching players
+== 没有匹配的玩家
+
+Remove from blacklist
+== 移出黑名单
+
+Adapt prediction margin to ping & jitter
+== 根据当前延迟与抖动自动调节预测裕量
+
+Aiming & Anti-Latency
+== 瞄准与抗延迟
+
+Apply visual prediction to other players
+== 对其他玩家角色同步应用视觉预测
+
+Clamp visual prediction outside freeze
+== 限制视觉预测不越入冻结砖块
+
+Client-side prediction to cut visual input lag
+== 本地提前预测输入以减少操作画面延迟
+
+Fast Input
+== 快速输入
+
+High-precision intra-tick aim angle
+== Tick 内高精度鼠标瞄准角度采样
+
+NovaPilot adaptive jitter pipeline
+== NovaPilot 自适应抖动缓冲管线
+
+NovaPilot+ adaptive jitter pipeline
+== NovaPilot+ 自适应抖动缓冲管线
+
+Pure visual linear tee interpolation
+== 仅画面层面的角色线性平滑插值
+
+Resend unconfirmed input packets
+== 重发未确认的输入包以抵抗丢包
+
+Separate hook prediction timing
+== 独立调节出钩预测时间量
+
+Smooth trajectory curve rendering
+== 平滑曲线轨迹渲染
+
+Space packet copies a few ms apart
+== 将冗余发包错峰间隔几毫秒发出
+
+Update hook angle mid-tick
+== 在 Tick 中途即时重算钩子方向
+
+Left click: switch to saved team / Team 0 · Right click or wheel: set & remember team number
+== 左键：切换常用队 / 0 队 · 右键或滚轮：设置并永久记住队伍号
+
+Save
+== 保存
+
+Chat & Alerts
+== 聊天与提示音
+
+No ghost files for this map
+== 当前地图暂无影子记录

@@ -30,6 +30,12 @@ SUITES = [
         "evidence": "源码接线（不发送消息）", "timeout": 30,
     },
     {
+        "id": "settings-search-index", "type": "python", "path": "tclient_scripts/test_settings_search_index.py",
+        "contract": "marker", "marker": r"^settings search index verified \([1-9][0-9]* entries\)$",
+        "groups": ["ui"], "quick": True,
+        "evidence": "设置搜索索引与控件文案同步检查", "timeout": 30,
+    },
+    {
         "id": "release-offline", "type": "python", "path": "tclient_scripts/test_release_orchestrator.py",
         "args": ["DryRunTests", "ReleaseBodyEncodingTests", "MasterSyncParsingTests", "PublishTests",
                  "FullReleaseWorkflowTests", "ReleaseArchiveValidationTests"],

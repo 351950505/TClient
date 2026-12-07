@@ -30,6 +30,94 @@ void CMenus::SetNeedSendInfo()
 		m_NeedSendinfo = true;
 }
 
+int CMenus::SettingsSearchSubTab() const
+{
+	switch(g_Config.m_UiSettingsPage)
+	{
+	case SETTINGS_PLAYER: return m_Dummy ? 1 : 0;
+	case SETTINGS_TEE: return (m_Dummy ? 4 : 0) + (Client()->IsSixup() ? (m_CustomSkinMenu ? 3 : 2) : 0);
+	case SETTINGS_APPEARANCE: return m_SettingsAppearanceSubTab;
+	case SETTINGS_ASSETS: return m_SettingsAssetsSubTab;
+	case SETTINGS_TCLIENT: return m_SettingsTClientSubTab;
+	case SETTINGS_ME: return m_SettingsMeSubTab;
+	default: return -1;
+	}
+}
+
+void CMenus::StartSettingsSearchReveal(const TClientSettingsSearch::SEntry *pEntry)
+{
+	m_SettingsSearchReveal.Start(pEntry, Client()->LocalTime());
+	m_SettingsSearchRevealSubTab = SettingsSearchSubTab();
+}
+
+void CMenus::CancelSettingsSearchReveal()
+{
+	m_SettingsSearchReveal.Cancel();
+	Ui()->SetLabelObserver(nullptr, nullptr);
+}
+
+void CMenus::BeginSettingsSearchReveal(const CUIRect &View)
+{
+	Ui()->SetLabelObserver(nullptr, nullptr);
+	m_SettingsSearchContentRect = View;
+	m_SettingsSearchLabelSeen = false;
+	if(!m_SettingsSearchReveal.Active(Client()->LocalTime()))
+		return;
+	if(g_Config.m_UiSettingsPage != m_SettingsSearchReveal.m_pEntry->m_Page || SettingsSearchSubTab() != m_SettingsSearchRevealSubTab)
+	{
+		CancelSettingsSearchReveal();
+		return;
+	}
+	Ui()->SetLabelObserver([](void *pContext, const CUIRect &Rect, const char *pText) {
+		static_cast<CMenus *>(pContext)->ObserveSettingsSearchLabel(Rect, pText);
+	}, this);
+}
+
+void CMenus::EndSettingsSearchReveal()
+{
+	Ui()->SetLabelObserver(nullptr, nullptr);
+	if(m_SettingsSearchReveal.m_pEntry &&
+		(g_Config.m_UiSettingsPage != m_SettingsSearchReveal.m_pEntry->m_Page || SettingsSearchSubTab() != m_SettingsSearchRevealSubTab))
+		CancelSettingsSearchReveal();
+}
+
+void CMenus::ObserveSettingsSearchLabel(const CUIRect &Rect, const char *pText)
+{
+	const float Now = Client()->LocalTime();
+	if(!m_SettingsSearchReveal.Active(Now))
+		return;
+	if(g_Config.m_UiSettingsPage != m_SettingsSearchReveal.m_pEntry->m_Page || SettingsSearchSubTab() != m_SettingsSearchRevealSubTab)
+	{
+		CancelSettingsSearchReveal();
+		return;
+	}
+	if(m_SettingsSearchLabelSeen || Rect.w <= 0.0f || Rect.h <= 0.0f || !m_SettingsSearchReveal.Matches(pText, Localize))
+		return;
+	m_SettingsSearchLabelSeen = true;
+	const CUIRect &Clip = Ui()->IsClipped() ? *Ui()->ClipArea() : m_SettingsSearchContentRect;
+	const bool Visible = Rect.x >= Clip.x && Rect.x + std::min(Rect.w, Clip.w) <= Clip.x + Clip.w &&
+		Rect.y >= Clip.y && Rect.y + std::min(Rect.h, Clip.h) <= Clip.y + Clip.h;
+	CUIRect Outline;
+	Rect.VMargin(-TClientLiquidGlass::Px(4.0f), &Outline);
+	Outline.HMargin(-TClientLiquidGlass::Px(2.0f), &Outline);
+	CScrollRegion *pScrollRegion = Ui()->CurrentScrollRegion();
+	if(m_SettingsSearchReveal.Observe(Visible, pScrollRegion != nullptr, Now))
+		pScrollRegion->ScrollToRect(Outline);
+	if(Visible && m_SettingsSearchReveal.m_HighlightStarted >= 0.0f)
+	{
+		const float Fade = std::clamp((Now - m_SettingsSearchReveal.m_HighlightStarted - 0.9f) / 0.16f, 0.0f, 1.0f);
+		const ColorRGBA Color = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(1.0f - TClientLiquidGlass::EvaluateCurve(TClientLiquidGlass::ECurve::SPRING_SMOOTH, Fade));
+		// First/last rows can exhaust the scroll range; keep the entire ring inside the clip.
+		const float Right = std::min(Outline.x + Outline.w, Clip.x + Clip.w);
+		const float Bottom = std::min(Outline.y + Outline.h, Clip.y + Clip.h);
+		Outline.x = std::max(Outline.x, Clip.x);
+		Outline.y = std::max(Outline.y, Clip.y);
+		Outline.w = Right - Outline.x;
+		Outline.h = Bottom - Outline.y;
+		TClientLiquidGlass::DrawRoundedBorder(Graphics(), Outline, Color, Color, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(6.0f), TClientLiquidGlass::Px(1.0f));
+	}
+}
+
 void CMenus::RenderSettings(CUIRect MainView)
 {
 	CUIRect Button, TabBar, RestartBar;
@@ -94,13 +182,18 @@ void CMenus::RenderSettings(CUIRect MainView)
 		TabScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(4.0f);
 		m_SettingsTabScrollRegion.Begin(&Sidebar, &TabScrollParams);
 
-		const char *pSearchQuery = m_SettingsSearchInput.GetString();
-		const bool HasSearchQuery = pSearchQuery[0] != '\0';
+			char aSearchQuery[sizeof(m_aSettingsSearchCachedQuery)];
+			str_copy(aSearchQuery, str_utf8_skip_whitespaces(m_SettingsSearchInput.GetString()));
+			str_utf8_trim_right(aSearchQuery);
+			const char *pSearchQuery = aSearchQuery;
+			const bool HasSearchQuery = pSearchQuery[0] != '\0';
 		const bool Sixup = Client()->IsSixup();
 		static bool s_CachedSixup = false;
 		if(s_CachedSixup != Sixup || str_comp(m_aSettingsSearchCachedQuery, pSearchQuery) != 0 || str_comp(m_aSettingsSearchCachedLanguage, g_Config.m_ClLanguagefile) != 0)
 		{
-			s_CachedSixup = Sixup;
+				CancelSettingsSearchReveal();
+				s_CachedSixup = Sixup;
+
 			str_copy(m_aSettingsSearchCachedQuery, pSearchQuery);
 			str_copy(m_aSettingsSearchCachedLanguage, g_Config.m_ClLanguagefile);
 			for(int SettingsIndex = 0; SettingsIndex < SETTINGS_LENGTH; ++SettingsIndex)
@@ -292,6 +385,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 					else if(SettingsIndex == SETTINGS_ME)
 						m_SettingsMeSubTab = BestSubTab;
 				}
+				const TClientSettingsSearch::SEntry *pTarget = nullptr;
+				if(HasSearchQuery)
+					TClientSettingsSearch::CountPageMatches(SettingsIndex, pSearchQuery, Localize, nullptr, Sixup, &pTarget);
+				StartSettingsSearchReveal(pTarget);
 			}
 			const float OuterRounding = TClientLiquidGlass::Px(13.0f);
 			if(RowSelected)
@@ -508,6 +605,11 @@ void CMenus::RenderSettings(CUIRect MainView)
 		}
 
 		if(IngameGlass && s_IngameQuickSettingsActive)
+			CancelSettingsSearchReveal();
+		else
+			BeginSettingsSearchReveal(MainView);
+
+		if(IngameGlass && s_IngameQuickSettingsActive)
 		{
 			static CScrollRegion s_QuickSettingsScroll;
 			CScrollRegionParams ScrollParams;
@@ -676,8 +778,8 @@ void CMenus::RenderSettings(CUIRect MainView)
 				if(DoQuickToggleRow(LeftCard, &s_QuickBtnHudMaster, TCLocalize("Master HUD visibility"), TCLocalize("Show in-game HUD overlays"), g_Config.m_ClShowhud ? 1 : 0, false))
 					g_Config.m_ClShowhud ^= 1;
 
-				BeginQuickGroup(RightCol, TCLocalize("Right Overlays (Classic)"), ToggleRowH * 9.0f, RightCard);
-				static CButtonContainer s_QuickBtnFps, s_QuickBtnPred, s_QuickBtnKill, s_QuickBtnSpecCnt, s_QuickBtnDummyAct, s_QuickBtnDrown, s_QuickBtnMapProg, s_QuickBtnTelemetry, s_QuickBtnScore;
+				BeginQuickGroup(RightCol, TCLocalize("Right Overlays (Classic)"), ToggleRowH * 10.0f, RightCard);
+				static CButtonContainer s_QuickBtnFps, s_QuickBtnPred, s_QuickBtnKill, s_QuickBtnSpecCnt, s_QuickBtnDummyAct, s_QuickBtnDrown, s_QuickBtnMapProg, s_QuickBtnPosition, s_QuickBtnSpeed, s_QuickBtnScore;
 				if(DoQuickToggleRow(RightCard, &s_QuickBtnFps, TCLocalize("Show FPS"), TCLocalize("Top-right real-time frame rate"), g_Config.m_ClShowfps ? 1 : 0, true))
 					g_Config.m_ClShowfps ^= 1;
 				if(DoQuickToggleRow(RightCard, &s_QuickBtnPred, TCLocalize("Prediction margin"), TCLocalize("Network prediction timing indicator"), g_Config.m_ClShowpred ? 1 : 0, true))
@@ -692,13 +794,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 					g_Config.m_TcDrownBoard ^= 1;
 				if(DoQuickToggleRow(RightCard, &s_QuickBtnMapProg, TCLocalize("Map progress"), TCLocalize("Estimated race completion percentage"), g_Config.m_TcMapProgress ? 1 : 0, true))
 					g_Config.m_TcMapProgress ^= 1;
-				const int TelemetryState = (g_Config.m_ClShowhudPlayerPosition && g_Config.m_ClShowhudPlayerSpeed) ? 1 : ((g_Config.m_ClShowhudPlayerPosition || g_Config.m_ClShowhudPlayerSpeed) ? 2 : 0);
-				if(DoQuickToggleRow(RightCard, &s_QuickBtnTelemetry, TCLocalize("Position & speed"), TCLocalize("Coordinates and velocity readout"), TelemetryState, true))
-				{
-					const int Target = TelemetryState == 1 ? 0 : 1;
-					g_Config.m_ClShowhudPlayerPosition = Target;
-					g_Config.m_ClShowhudPlayerSpeed = Target;
-				}
+				if(DoQuickToggleRow(RightCard, &s_QuickBtnPosition, Localize("Show player position"), "", g_Config.m_ClShowhudPlayerPosition ? 1 : 0, true))
+					g_Config.m_ClShowhudPlayerPosition ^= 1;
+				if(DoQuickToggleRow(RightCard, &s_QuickBtnSpeed, Localize("Show player speed"), "", g_Config.m_ClShowhudPlayerSpeed ? 1 : 0, true))
+					g_Config.m_ClShowhudPlayerSpeed ^= 1;
 				if(DoQuickToggleRow(RightCard, &s_QuickBtnScore, TCLocalize("Score display"), TCLocalize("Classic score/time box in bottom-right"), g_Config.m_ClShowhudScore ? 1 : 0, false))
 					g_Config.m_ClShowhudScore ^= 1;
 			}
@@ -1142,10 +1241,12 @@ void CMenus::RenderSettings(CUIRect MainView)
 	}
 	else
 	{
-		dbg_assert_failed("ui_settings_page invalid");
-	}
+			dbg_assert_failed("ui_settings_page invalid");
+		}
+		EndSettingsSearchReveal();
 
-	if(NeedRestart)
+		if(NeedRestart)
+
 	{
 		CUIRect RestartWarning, RestartButton;
 		RestartBar.VSplitRight(125.0f, &RestartWarning, &RestartButton);

@@ -162,8 +162,10 @@ TEST(TClientHudMapProgress, OnlyAnExactFinishPrintsOneHundredPercent)
 {
 	using namespace TClientHudMapProgress;
 	char aValue[20];
+	FormatReadout(aValue, -1);
+	EXPECT_STREQ(aValue, "0.0%");
 	FormatReadout(aValue, -1, "· ");
-	EXPECT_STREQ(aValue, "· --");
+	EXPECT_STREQ(aValue, "· 0.0%");
 	FormatReadout(aValue, ReadoutTenths(0.42f), "· ");
 	EXPECT_STREQ(aValue, "· 42.0%");
 	FormatReadout(aValue, ReadoutTenths(0.99999f));

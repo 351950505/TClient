@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 // 只替代地图存储、碰撞查询和快照外围；进度算法与生命周期函数取自生产源码。
 int str_comp(const char *pLeft, const char *pRight) { return std::strcmp(pLeft, pRight); }
@@ -80,25 +81,33 @@ public:
 class CFixtureCollision
 {
 public:
-	std::array<CTile, 5> m_aTiles{};
-	CFixtureCollision()
+	std::vector<CTile> m_vTiles;
+	int m_Width = 5;
+	int m_Height = 1;
+	CFixtureCollision() { Resize(5, 1); }
+	void Resize(int Width, int Height)
 	{
-		m_aTiles.front().m_Index = TILE_START;
-		m_aTiles.back().m_Index = TILE_FINISH;
+		m_Width = Width;
+		m_Height = Height;
+		m_vTiles.assign(Width * Height, {});
+		for(int Index = Width; Index < Width * Height; ++Index)
+			m_vTiles[Index].m_Index = TILE_SOLID;
+		m_vTiles.front().m_Index = TILE_START;
+		m_vTiles[Width - 1].m_Index = TILE_FINISH;
 	}
-	int GetWidth() const { return static_cast<int>(m_aTiles.size()); }
-	int GetHeight() const { return 1; }
-	const CTile *GameLayer() const { return m_aTiles.data(); }
+	int GetWidth() const { return m_Width; }
+	int GetHeight() const { return m_Height; }
+	const CTile *GameLayer() const { return m_vTiles.data(); }
 	const CTile *FrontLayer() const { return nullptr; }
 	const CTeleTile *TeleLayer() const { return nullptr; }
-	int GetTileIndex(int Index) const { return m_aTiles.at(Index).m_Index; }
+	int GetTileIndex(int Index) const { return m_vTiles.at(Index).m_Index; }
 	int GetFrontTileIndex(int) const { return TILE_AIR; }
 	int IsTimeCheckpoint(int) const { return -1; }
 	int IsFrontTimeCheckpoint(int) const { return -1; }
 	int IsTeleCheckpoint(int) const { return -1; }
 	int GetMoveRestrictions(void *, void *, vec2, float, int) const { return 0; }
-	vec2 GetPos(int Index) const { return vec2(Index * 32.0f + 16.0f, 16.0f); }
-	int GetPureMapIndex(vec2 Position) const { return static_cast<int>(Position.x / 32.0f); }
+	vec2 GetPos(int Index) const { return vec2((Index % m_Width) * 32.0f + 16.0f, (Index / m_Width) * 32.0f + 16.0f); }
+	int GetPureMapIndex(vec2 Position) const { return static_cast<int>(Position.y / 32.0f) * m_Width + static_cast<int>(Position.x / 32.0f); }
 	std::vector<int> GetMapIndices(vec2, vec2, int) const { return {}; }
 };
 class CFixtureConfig
@@ -271,6 +280,22 @@ int main()
 		Require(Scenario.At(0).m_Valid, "online transition makes finish percentage unavailable");
 		const auto Half = Scenario.At(2);
 		Require(Half.m_Valid && std::abs(Half.m_Progress - 0.5f) < 0.001f, "online route must show 50 percent at its midpoint");
+	});
+	Run("RedCastle3 dimensions converge through bounded online updates", [] {
+		CScenario Scenario;
+		Scenario.m_Game.m_Collision.Resize(670, 415);
+		Scenario.m_Component.OnMapLoad();
+		const int ReadsAtLoad = Scenario.m_Game.m_Map.m_Reads;
+		Scenario.Enter(IClient::STATE_ONLINE);
+		Scenario.m_Component.UpdateMapProgress(true);
+		Scenario.m_Component.OnUpdate();
+		Require(!Scenario.m_Component.MapProgressEstimate(-1).m_Valid, "large map must not finish scanning in one update");
+		for(int Step = 0; Step < 512 && !Scenario.m_Component.MapProgressEstimate(-1).m_Valid; ++Step)
+			Scenario.m_Component.OnUpdate();
+		Require(Scenario.m_Component.MapProgressEstimate(-1).m_Valid, "in-budget large map never produces a start estimate");
+		const auto Middle = Scenario.At(334);
+		Require(Middle.m_Valid && std::abs(Middle.m_Progress - 334.0f / 669.0f) < 0.001f, "large-map midpoint does not follow the route");
+		Require(Scenario.m_Game.m_Map.m_Reads == ReadsAtLoad, "large-map updates cold-load map data online");
 	});
 	Run("demo playback loads progress after switching state", [] {
 		CScenario Scenario;

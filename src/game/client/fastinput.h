@@ -353,6 +353,7 @@ public:
 		return Local && m_CollectSample ? &m_SampleDiag : nullptr;
 	}
 
+	// ElapsedUs 已包含 ExtraUs；extra 是总预测耗时的子集，不能再相加。
 	void AddPrediction(int64_t Now, int64_t ElapsedUs, int64_t ExtraUs, int ExtraTicks)
 	{
 		if(m_WindowStart == 0)

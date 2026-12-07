@@ -23,6 +23,7 @@
 #include <game/client/components/menus_start.h>
 #include <game/client/components/skins7.h>
 #include <game/client/components/tclient/warlist.h>
+#include <game/client/components/tclient/settings_search.h>
 #include <game/client/lineinput.h>
 #include <game/client/ui.h>
 #include <game/voting.h>
@@ -197,6 +198,18 @@ protected:
 	CLineInput m_SettingsSearchInput;
 	int m_aSettingsSearchMatchCounts[15] = {};
 	int m_aSettingsSearchBestSubTabs[15] = {};
+	// Search result reveal state
+	TClientSettingsSearch::SReveal m_SettingsSearchReveal;
+	int m_SettingsSearchRevealSubTab = -1;
+	bool m_SettingsSearchLabelSeen = false;
+	CUIRect m_SettingsSearchContentRect;
+	// End search result reveal state
+	int SettingsSearchSubTab() const;
+	void StartSettingsSearchReveal(const TClientSettingsSearch::SEntry *pEntry);
+	void CancelSettingsSearchReveal();
+	void BeginSettingsSearchReveal(const CUIRect &View);
+	void EndSettingsSearchReveal();
+	void ObserveSettingsSearchLabel(const CUIRect &Rect, const char *pText);
 	// 玻璃模式设置侧栏：15 个分类放不进一屏，必须能滚动。
 	CScrollRegion m_SettingsTabScrollRegion;
 		int m_SettingsAppearanceSubTab = 0;

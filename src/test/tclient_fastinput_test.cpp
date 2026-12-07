@@ -272,7 +272,7 @@ TEST(TcFastInputAuthority, PlusDiagnosticsModeChangesDiscardWorkAndPositionsButS
 	FastInput::CTaterPlusFrameLogLimiter Limiter;
 	int64_t Now = 1000000000;
 	int Logs = 0;
-	for(int Mode : {17, 18, 19, 17, 18, 19})
+	for(int Mode : {17, 20, 18, 19, 17, 20})
 	{
 		Stats.SetMode(Mode);
 		EXPECT_EQ(Stats.m_Mode, Mode);
@@ -292,7 +292,7 @@ TEST(TcFastInputAuthority, PlusDiagnosticsModeChangesDiscardWorkAndPositionsButS
 	EXPECT_EQ(Logs, 4);
 	EXPECT_TRUE(Stats.m_FrameDiag.AddFrame(Now + 1000000000, false, false, Limiter).m_ShouldLog);
 	Stats.ResetWindow(1100);
-	EXPECT_EQ(Stats.m_Mode, 19);
+	EXPECT_EQ(Stats.m_Mode, 20);
 }
 
 TEST(TcFastInputAuthority, PlusDiagnosticsBreakInvalidPositionsAndKeepFractionalAhead)

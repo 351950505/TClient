@@ -381,7 +381,7 @@ void CMenusSettingsControls::RenderSettingsBlock(float Height, CUIRect *pParentR
 	CUIRect SettingsBlock;
 	pParentRect->HSplitTop(FullHeight, &SettingsBlock, pParentRect);
 	pParentRect->HSplitTop(MARGIN, nullptr, pParentRect);
-	if(m_SettingsScrollRegion.AddRect(SettingsBlock) || m_SearchMatchReveal)
+	if(m_SettingsScrollRegion.AddRect(SettingsBlock) || m_SearchMatchReveal || Ui()->HasLabelObserver())
 	{
 		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 		if(LiquidGlass)
@@ -435,6 +435,8 @@ void CMenusSettingsControls::RenderSettingsBlock(float Height, CUIRect *pParentR
 			{
 				Ui()->DoLabel(&Label, pTitle, HEADER_FONT_SIZE, TEXTALIGN_ML);
 			}
+			else
+				Ui()->ObserveLabel(Label, pTitle);
 		}
 
 		if(WasExpanded)
@@ -481,16 +483,17 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 		CUIRect KeyReaders;
 		View.HSplitTop(BUTTON_HEIGHT * BindOption.m_vCurrentBinds.size() + BUTTON_SPACING * (BindOption.m_vCurrentBinds.size() - 1) + 4.0f, &KeyReaders, &View);
 		View.HSplitTop(BIND_OPTION_SPACING, nullptr, &View);
-		if(!m_SettingsScrollRegion.AddRect(KeyReaders) && !m_SearchMatchReveal)
+		const bool LabelOnly = !m_SettingsScrollRegion.AddRect(KeyReaders) && !m_SearchMatchReveal;
+		if(LabelOnly && !Ui()->HasLabelObserver())
 		{
 			continue;
 		}
 		const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
-		if(LiquidGlass)
+		if(!LabelOnly && LiquidGlass)
 		{
 			KeyReaders.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.045f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(8.0f));
 		}
-		else
+		else if(!LabelOnly)
 		{
 			KeyReaders.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.1f), IGraphics::CORNER_ALL, 5.0f);
 		}
@@ -503,6 +506,11 @@ void CMenusSettingsControls::RenderSettingsBinds(EBindOptionGroup Group, CUIRect
 		AddButton.HSplitTop(BUTTON_HEIGHT, &AddButton, nullptr);
 		KeyReaders.VSplitLeft(2.0f, nullptr, &KeyReaders);
 		Label.HSplitTop(BUTTON_HEIGHT, &Label, nullptr);
+		if(LabelOnly)
+		{
+			Ui()->ObserveLabel(Label, BindOption.m_Group == EBindOptionGroup::CUSTOM ? BindOption.m_Command.c_str() : Localize(BindOption.m_pLabel));
+			continue; // Measure the real label, but never run offscreen bind/edit input.
+		}
 
 		const auto SearchMatch = std::find(m_vSearchMatches.begin(), m_vSearchMatches.end(), &BindOption - m_vBindOptions.data());
 		const bool SearchMatchSelected = SearchMatch != m_vSearchMatches.end() && m_CurrentSearchMatch == (int)(SearchMatch - m_vSearchMatches.begin());

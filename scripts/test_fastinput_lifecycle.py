@@ -61,6 +61,7 @@ novapilot_tick_offset = extract(GAME_CPP, "float CGameClient::TcNovaPilotTickOff
 novapilot_sample_pos = extract(GAME_CPP, "void CGameClient::TcNovaPilotSamplePos(")
 on_predict = extract(GAME_CPP, "void CGameClient::OnPredict(")
 tater_plus_sample = extract(GAME_CPP, "vec2 CGameClient::TcTaterPlusSamplePos(")
+cloud_plus_sample = extract(GAME_CPP, "vec2 CGameClient::TcCloudPlusSamplePos(")
 update_rendered = extract(GAME_CPP, "void CGameClient::UpdateRenderedCharacters()")
 
 check(
@@ -319,8 +320,8 @@ check(
     "MACRO_CONFIG_INT(TcSnapshotTimingDiag, tc_snapshot_timing_diag, 0, 0, 1, CFGFLAG_CLIENT," in CONFIG_H,
 )
 check(
-    "Tater+ prediction timings are opt-in and count extra tick work",
-		"g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17" in on_predict
+    "Tater+/Cloud+ prediction timing wiring is opt-in and counts extra tick work",
+    "g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && (FastInputMode() == 17 || FastInputMode() == 20)" in on_predict
     and "const int64_t PredictionStart = CollectTaterPlusPerf ? time_get_nanoseconds().count() : 0;" in on_predict
     and "const int64_t ExtraTickStart = MeasureExtraTick ? time_get_nanoseconds().count() : 0;" in on_predict
     and "constexpr int64_t PerfFrequency = 1000000000;" in on_predict
@@ -368,14 +369,26 @@ check(
 )
 
 check(
-    "Plus FRAME diagnostics share the render point but only Tater+ claims measured work",
-    "Mode != 17 && Mode != 18 && Mode != 19" in extract(GAME_CPP, "bool CGameClient::TcTaterPlusUpdateDiagState()")
+    "Plus FRAME diagnostics share render IDs and only Tater+/Cloud+ claim measured work",
+    "Mode != 17 && Mode != 18 && Mode != 19 && Mode != 20" in extract(GAME_CPP, "bool CGameClient::TcTaterPlusUpdateDiagState()")
     and "Stats.SetMode(Mode);" in extract(GAME_CPP, "bool CGameClient::TcTaterPlusUpdateDiagState()")
     and "mode=%d ahead_ticks=%.3f" in update_rendered
-    and "fallback_flags=%d" in update_rendered
-    and all(f"FastInputMode() == 17 ? Frame.m_{field} : -1" in update_rendered for field in ("PredictionUs", "ExtraUs", "SampleUs"))
-    and "if(TaterPlusPerfEnabled && FastInputMode() == 17)" in update_rendered
+    and "fallback_flags=%d render_id=%llu predict_includes_extra=1" in update_rendered
+    and "Client()->RenderFrameId()" in update_rendered
+    and "const bool MeasuredWork = FastInputMode() == 17 || FastInputMode() == 20;" in update_rendered
+    and all(f"MeasuredWork ? Frame.m_{field} : -1" in update_rendered for field in ("PredictionUs", "ExtraUs", "SampleUs"))
+    and "if(TaterPlusPerfEnabled && MeasuredWork)" in update_rendered
     and "FastInput::FinitePos(Pos) && FastInput::FinitePos(RegularPos)" in update_rendered,
+)
+check(
+    "Cloud+ timing wiring measures its own local sampler branches and cache work",
+    "ClientId == m_Snap.m_LocalClientId && g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 20" in cloud_plus_sample
+    and "const int64_t SampleStart = CollectPerf ? time_get_nanoseconds().count() : 0;" in cloud_plus_sample
+    and "SampleDiag(true)" in cloud_plus_sample
+    and "AddSample(" in cloud_plus_sample
+    and all(counter in cloud_plus_sample for counter in ("++HazardChecks", "TileReads += 2", "++TileCacheHits"))
+    and all(f"CTaterPlusSampleDiag::{reason}" in cloud_plus_sample for reason in ("INVALID_SLOTS", "HAZARD", "NONFINITE", "INVALID_PATH"))
+    and "hook=%d mode=%d predict_includes_extra=1" in update_rendered,
 )
 check(
     "Plus sample details are collected only during the current local rendered frame",

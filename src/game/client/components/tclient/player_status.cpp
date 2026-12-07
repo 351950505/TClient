@@ -142,19 +142,14 @@ void CPlayerStatus::RenderBlacklistSkulls()
 		if(!GameClient()->m_aClients[i].m_Foe)
 			continue;
 
-		float OffsetY = -46.0f;
-		if(g_Config.m_ClNamePlates != 0)
-		{
-			const float PlateH = GameClient()->m_NamePlates.GetNamePlateHeight(i);
-			if(PlateH > 0.0f)
-				OffsetY = std::min(OffsetY, -(float)g_Config.m_ClNamePlatesOffset - PlateH - 16.0f);
-		}
-		if(g_Config.m_TcShowSettingsGear != 0 && SettingsOpen(i) && std::abs(OffsetY - (-46.0f)) < 24.0f)
-			OffsetY = std::min(OffsetY, -74.0f);
+		// Keep a stable head anchor above the settings gear (-46), independent of nameplates.
+		constexpr float OffsetY = -74.0f;
 
 		const vec2 Pos = GameClient()->m_aClients[i].m_RenderPos + vec2(0.0f, OffsetY);
 		if(!WorldRect.Inside(Pos))
 			continue;
+		if(NumSkulls == 0)
+			Graphics()->MapScreen(WorldRect);
 		Graphics()->TextureClear();
 		Graphics()->QuadsBegin();
 		Graphics()->SetColor(0.65f, 0.12f, 0.14f, 0.42f);
@@ -170,6 +165,7 @@ void CPlayerStatus::RenderBlacklistSkulls()
 	}
 	if(NumSkulls > 0)
 	{
+		const ColorRGBA PrevTextColor = TextRender()->GetTextColor();
 		Graphics()->MapScreen(CScreenRect(0.0f, 0.0f, (float)Graphics()->ScreenWidth(), (float)Graphics()->ScreenHeight()));
 		const float SkullSize = std::clamp(20.0f * Graphics()->ScreenHeight() / WorldRect.Height(), 10.0f, 96.0f);
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
@@ -186,10 +182,11 @@ void CPlayerStatus::RenderBlacklistSkulls()
 			const vec2 &Skull = aSkullPixels[SkullIndex];
 			TextRender()->Text(Skull.x - s_CachedSkullWidth / 2.0f, Skull.y - SkullSize / 2.0f, SkullSize, FontIcon::SKULL, -1.0f);
 		}
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextColor(PrevTextColor);
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+		Graphics()->MapScreen(PrevRect);
 	}
-	Graphics()->MapScreen(PrevRect);
 }
 
 void CPlayerStatus::RenderStackTeeHint()

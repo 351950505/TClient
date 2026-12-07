@@ -1358,7 +1358,7 @@ void CMenus::RenderPlayers(CUIRect MainView)
 		const SColSpec aCols[4] = {
 			{FontIcon::VOLUME_XMARK, TCLocalize("Mute chat"), ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f)},
 			{FontIcon::COMMENT_SLASH, TCLocalize("Mute emotes"), ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f)},
-			{FontIcon::HEART, Localize("Friend"), ColorRGBA(0.32f, 0.88f, 0.48f, 0.90f)},
+			{FontIcon::HEART, TCLocalize("Friends"), ColorRGBA(1.0f, 0.271f, 0.227f, 0.94f)},
 			{FontIcon::SKULL, TCLocalize("Blacklist"), ColorRGBA(1.0f, 0.42f, 0.39f, 0.94f)},
 		};
 		CUIRect ColStrip = HeaderCols;
@@ -1566,7 +1566,6 @@ void CMenus::RenderPlayers(CUIRect MainView)
 
 			const bool FriendFilterForced = g_Config.m_ClShowChatFriends && !CurrentClient.m_Friend;
 			const ColorRGBA AmberActive(1.0f, 0.624f, 0.039f, 1.0f);
-			const ColorRGBA GreenActive(0.204f, 0.780f, 0.349f, 1.0f);
 			const ColorRGBA RedActive(1.0f, 0.271f, 0.227f, 1.0f);
 
 			const bool ChatMuted = FriendFilterForced || CurrentClient.m_ChatIgnore || CurrentClient.m_Foe;
@@ -1583,8 +1582,19 @@ void CMenus::RenderPlayers(CUIRect MainView)
 				CurrentClient.m_EmoticonIgnore ^= 1;
 			}
 
-			if(DoPlayerSwitch(&s_aGlassPlayerIds[Index][2], aSwitchCells[2], CurrentClient.m_Friend, true, GreenActive,
-				   CurrentClient.m_Friend ? Localize("Remove friend") : Localize("Add friend")))
+			const void *pFriendId = &s_aGlassPlayerIds[Index][2];
+			const bool FriendPressed = Ui()->CheckActiveItem(pFriendId);
+			const bool FriendHot = Ui()->HotItem() == pFriendId;
+			const float FriendAlpha = FriendPressed ? 0.65f : (FriendHot ? 1.0f : 0.90f);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+			TextRender()->TextColor(CurrentClient.m_Friend ? RedActive.WithAlpha(FriendAlpha) : ColorRGBA(0.60f, 0.60f, 0.60f, FriendAlpha));
+			Ui()->DoLabel(&aSwitchCells[2], FontIcon::HEART, Px(FriendPressed ? 17.0f : 19.0f), TEXTALIGN_MC);
+			TextRender()->SetRenderFlags(0);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			GameClient()->m_Tooltips.DoToolTip(pFriendId, &aSwitchCells[2], CurrentClient.m_Friend ? Localize("Remove friend") : Localize("Add friend"));
+			if(Ui()->DoButtonLogic(pFriendId, CurrentClient.m_Friend ? 1 : 0, &aSwitchCells[2], BUTTONFLAG_LEFT))
 			{
 				if(CurrentClient.m_Friend)
 					GameClient()->Friends()->RemoveFriend(CurrentClient.m_aName, CurrentClient.m_aClan);

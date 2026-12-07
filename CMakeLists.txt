@@ -3756,6 +3756,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     bytes_be_test.cpp
     camera_quick_zoom_test.cpp
     chunk_header_test.cpp
+    client_frame_timing.cpp
     color_test.cpp
     compression_test.cpp
     csv_test.cpp

@@ -2120,6 +2120,9 @@ Players shown
 Board opacity
 == 榜单不透明度
 
+Drown board scale
+== 落水榜大小比例
+
 Drown deaths
 == 落水次数
 

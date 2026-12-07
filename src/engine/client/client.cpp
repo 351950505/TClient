@@ -5,6 +5,7 @@
 
 #include "auto_session_log.h"
 #include "demoedit.h"
+#include "frame_timing.h"
 #include "friends.h"
 #include "serverbrowser.h"
 #include "snapshot_delta_tick.h"
@@ -4079,8 +4080,49 @@ void CClient::Run()
 	int64_t NextUpdateTime = time_get();
 	int64_t NextRenderTime = time_get();
 
+	ClientFrameTiming::CLoopTimer FrameTiming;
+	bool CollectFrameTiming = false;
+	const auto FrameTimingContext = [&]() {
+		ClientFrameTiming::CContext Context;
+		Context.m_Enabled = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 &&
+			g_Config.m_TcFastInputMode >= 17 && g_Config.m_TcFastInputMode <= 20;
+		if(!Context.m_Enabled)
+			return Context;
+		Context.m_Mode = g_Config.m_TcFastInputMode;
+		Context.m_Connection = g_Config.m_ClDummy;
+		Context.m_State = State();
+		Context.m_Online = State() == IClient::STATE_ONLINE;
+		Context.m_Focus = m_pGraphics->WindowActive() != 0;
+		Context.m_WindowOpen = m_pGraphics->WindowOpen() != 0;
+		Context.m_Editor = g_Config.m_ClEditor != 0;
+		Context.m_RefreshRate = g_Config.m_ClRefreshRate;
+		Context.m_InactiveRefreshRate = g_Config.m_ClRefreshRateInactive;
+		Context.m_GfxRefreshRate = g_Config.m_GfxRefreshRate;
+		Context.m_Vsync = g_Config.m_GfxVsync != 0;
+		Context.m_AsyncRender = g_Config.m_GfxAsyncRenderOld != 0;
+		Context.m_BackgroundRender = g_Config.m_GfxBackgroundRender != 0;
+		return Context;
+	};
+	const auto FrameTimingPhase = [&](ClientFrameTiming::EPhase Phase) {
+		if(CollectFrameTiming)
+		{
+			// Check the gate before reading the clock, including console changes inside a callback.
+			CollectFrameTiming = FrameTiming.Continue(FrameTimingContext());
+			if(CollectFrameTiming)
+				FrameTiming.BeginPhase(Phase, time_get_nanoseconds().count());
+		}
+	};
+
 	while(true)
 	{
+		const auto TimingContext = FrameTimingContext();
+		if(TimingContext.m_Enabled)
+			CollectFrameTiming = FrameTiming.BeginLoop(time_get_nanoseconds().count(), TimingContext, m_RenderFrameId);
+		else if(CollectFrameTiming)
+		{
+			FrameTiming.Disable();
+			CollectFrameTiming = false;
+		}
 		set_new_tick();
 
 		// handle pending connects
@@ -4171,7 +4213,9 @@ void CClient::Run()
 				m_EditorActive = false;
 			}
 
+			FrameTimingPhase(ClientFrameTiming::EPhase::UPDATE);
 			Update();
+			FrameTimingPhase(ClientFrameTiming::EPhase::UNATTRIBUTED);
 			int64_t Now = time_get();
 
 			bool IsRenderActive = (g_Config.m_GfxBackgroundRender || m_pGraphics->WindowOpen());
@@ -4235,9 +4279,15 @@ void CClient::Run()
 				m_LastRenderTime = Now;
 				++m_RenderFrameId;
 
+				FrameTimingPhase(ClientFrameTiming::EPhase::RENDER);
+				if(CollectFrameTiming)
+					FrameTiming.BindRender(m_RenderFrameId);
 				Render();
+				FrameTimingPhase(ClientFrameTiming::EPhase::SWAP_CPU);
 				m_pGraphics->Swap();
+				FrameTimingPhase(ClientFrameTiming::EPhase::UNATTRIBUTED);
 #if defined(CONF_FAMILY_WINDOWS)
+				// The optional marker's WaitForIdle/extra Swap stays visible as unattributed CPU work.
 				if(UpdaterReadyMarkerPending)
 				{
 					m_pGraphics->WaitForIdle();
@@ -4261,11 +4311,13 @@ void CClient::Run()
 				WakeTime = std::min(WakeTime, Now + (m_aPredTick[g_Config.m_ClDummy] * time_freq() / GameTickSpeed() - m_PredictedTime.Get(Now)));
 		}
 
+		FrameTimingPhase(ClientFrameTiming::EPhase::MAINTENANCE);
 		AutoScreenshot_Cleanup();
 		AutoStatScreenshot_Cleanup();
 		AutoCSV_Cleanup();
 
 		m_Fifo.Update();
+		FrameTimingPhase(ClientFrameTiming::EPhase::UNATTRIBUTED);
 
 		if(State() == IClient::STATE_QUITTING || State() == IClient::STATE_RESTARTING)
 			break;
@@ -4273,6 +4325,7 @@ void CClient::Run()
 		// beNice
 		if(WakeTime != std::numeric_limits<int64_t>::max())
 		{
+			FrameTimingPhase(ClientFrameTiming::EPhase::WAIT);
 			const std::chrono::nanoseconds Deadline(WakeTime);
 			std::chrono::nanoseconds WaitTime = Deadline - time_get_nanoseconds();
 			if(Inactive)
@@ -4290,9 +4343,48 @@ void CClient::Run()
 			}
 		}
 
+		FrameTimingPhase(ClientFrameTiming::EPhase::UNATTRIBUTED);
 		// update local and global time
 		m_LocalTime = (time_get() - m_LocalStartTime) / (float)time_freq();
 		m_GlobalTime = (time_get() - m_GlobalStartTime) / (float)time_freq();
+
+		if(CollectFrameTiming)
+		{
+			CollectFrameTiming = FrameTiming.Continue(FrameTimingContext());
+			if(CollectFrameTiming)
+			{
+				ClientFrameTiming::CReport Report;
+				// Phase/busy totals exclude inter-loop gaps; the next BeginLoop observes logging/scheduling gaps separately.
+				FrameTiming.EndLoop(time_get_nanoseconds().count(), &Report);
+				if(Report.m_Kind != ClientFrameTiming::CReport::EKind::NONE)
+				{
+					const auto &Sample = Report.m_LastLoop;
+					const auto &Context = Sample.m_Context;
+					const auto &Totals = Report.m_Totals;
+					// Menu/pause are unknown here. FRAME may be absent while paused or with no valid local player;
+					// render_id joins are conditional and summaries cannot split on menu/pause changes.
+					log_info("fastinput", "ENGINE kind=%s seq=%llu loop_id=%llu render_id=%llu has_render=%d last_render_id=%llu "
+						"game_context=unavailable menu=-1 paused=-1 frame_join=conditional mode=%d conn=%d state=%d online=%d focus=%d window_open=%d editor=%d "
+						"cl_hz=%d inactive_hz=%d gfx_hz=%d vsync=%d async=%d background=%d "
+						"first_loop=%llu last_loop=%llu loops=%llu first_render=%llu last_render=%llu updates=%llu renders=%llu "
+						"total_ms=%.3f busy_ms=%.3f update_ms=%.3f render_ms=%.3f swap_cpu_ms=%.3f maintenance_ms=%.3f wait_ms=%.3f unattributed_ms=%.3f max_busy_ms=%.3f inter_loop_gap_ms=%.3f max_inter_loop_gap_ms=%.3f",
+						Report.m_Kind == ClientFrameTiming::CReport::EKind::SPIKE ? "spike" : "summary",
+						(unsigned long long)Sample.m_SequenceId, (unsigned long long)Sample.m_LoopId,
+						(unsigned long long)Sample.m_RenderId, (int)Sample.m_HasRender, (unsigned long long)Sample.m_LastRenderId,
+						Context.m_Mode, Context.m_Connection, Context.m_State, (int)Context.m_Online, (int)Context.m_Focus,
+						(int)Context.m_WindowOpen, (int)Context.m_Editor, Context.m_RefreshRate, Context.m_InactiveRefreshRate,
+						Context.m_GfxRefreshRate, (int)Context.m_Vsync, (int)Context.m_AsyncRender, (int)Context.m_BackgroundRender,
+						(unsigned long long)Totals.m_FirstLoopId, (unsigned long long)Totals.m_LastLoopId, (unsigned long long)Totals.m_Loops,
+						(unsigned long long)Totals.m_FirstRenderId, (unsigned long long)Totals.m_LastRenderId,
+						(unsigned long long)Totals.m_UpdateCalls, (unsigned long long)Totals.m_RenderCalls,
+						Totals.m_TotalNs / 1e6, Totals.m_BusyNs / 1e6,
+						Totals.m_aPhaseNs[static_cast<int>(ClientFrameTiming::EPhase::UPDATE)] / 1e6, Totals.m_aPhaseNs[static_cast<int>(ClientFrameTiming::EPhase::RENDER)] / 1e6,
+						Totals.m_aPhaseNs[static_cast<int>(ClientFrameTiming::EPhase::SWAP_CPU)] / 1e6, Totals.m_aPhaseNs[static_cast<int>(ClientFrameTiming::EPhase::MAINTENANCE)] / 1e6,
+						Totals.m_aPhaseNs[static_cast<int>(ClientFrameTiming::EPhase::WAIT)] / 1e6, Totals.m_aPhaseNs[static_cast<int>(ClientFrameTiming::EPhase::UNATTRIBUTED)] / 1e6,
+						Totals.m_MaxBusyNs / 1e6, Totals.m_InterLoopGapNs / 1e6, Totals.m_MaxInterLoopGapNs / 1e6);
+				}
+			}
+		}
 	}
 
 #if defined(CONF_FAMILY_WINDOWS)

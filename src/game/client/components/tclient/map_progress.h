@@ -49,9 +49,6 @@ namespace TClientMapProgress
 {
 	constexpr int NUM_TIME_CHECKPOINTS = TILE_TIME_CHECKPOINT_LAST - TILE_TIME_CHECKPOINT_FIRST + 1;
 	constexpr int INF = std::numeric_limits<int>::max();
-	// The largest tracked fixture is 243100 tiles. Keep per-field queues at 2 nodes/tile;
-	// six simultaneous fields plus a worst-case index-vector allowance stay below 160 MiB.
-	constexpr int MAP_PROGRESS_MAX_TILES = 512 * 512;
 	constexpr int MAP_PROGRESS_SCAN_BUDGET = 4096;
 	constexpr int MAP_PROGRESS_IMAGE_SCAN_BUDGET = 64;
 	constexpr int MAP_PROGRESS_DIJKSTRA_BUDGET = 2048;
@@ -146,20 +143,18 @@ namespace TClientMapProgress
 		bool Blocked() const { return m_Solid || m_Death; }
 	};
 
+	// Upper-bound metadata vectors at twice their element count and queue/label storage
+	// across every possible player field. Queue pair and label padding are covered by
+	// the extra int in each estimate. Derive the tile limit from the same 160 MiB budget.
+	constexpr std::size_t MAP_PROGRESS_BYTES_PER_TILE = sizeof(STile) + 16 * sizeof(int) +
+		MAP_PROGRESS_MAX_FIELDS * (sizeof(SRouteCost) + 2 * sizeof(int) +
+			MAP_PROGRESS_QUEUE_NODES_PER_TILE * sizeof(std::pair<SRouteCost, int>));
+	constexpr int MAP_PROGRESS_MAX_TILES = static_cast<int>(MAP_PROGRESS_MAX_ADDITIONAL_BYTES / MAP_PROGRESS_BYTES_PER_TILE);
+
 	inline bool IsMapSizeWithinProgressBudget(int Width, int Height)
 	{
 		const int64_t Size = (int64_t)Width * Height;
-		if(Width <= 0 || Height <= 0 || Size <= 0 || Size > MAP_PROGRESS_MAX_TILES)
-			return false;
-		// Upper-bound metadata vectors at twice their element count and queue/label storage
-		// across every possible player field. Queue pair and label padding are covered by
-		// the extra int in each estimate.
-		constexpr std::size_t IndexBytesPerTile = 16 * sizeof(int);
-		constexpr std::size_t LabelBytesPerTile = sizeof(SRouteCost) + 2 * sizeof(int);
-		constexpr std::size_t QueueNodeBytes = sizeof(std::pair<SRouteCost, int>);
-		constexpr std::size_t BytesPerTile = sizeof(STile) + IndexBytesPerTile +
-						     MAP_PROGRESS_MAX_FIELDS * (LabelBytesPerTile + MAP_PROGRESS_QUEUE_NODES_PER_TILE * QueueNodeBytes);
-		return (std::size_t)Size <= MAP_PROGRESS_MAX_ADDITIONAL_BYTES / BytesPerTile;
+		return Width > 0 && Height > 0 && Size > 0 && Size <= MAP_PROGRESS_MAX_TILES;
 	}
 
 	inline bool HasMapProgressQueueRoom(std::size_t QueueSize, std::size_t QueueLimit)

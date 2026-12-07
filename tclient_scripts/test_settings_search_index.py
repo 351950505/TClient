@@ -25,4 +25,7 @@ assert [(subtab, key) for page, subtab, key, *_ in ENTRIES if page == 9 and key 
 for protocol, expected in (("LEGACY", {("Custom colors", -1)}), ("SIXUP", {("Basic", 2), ("Custom", 3), ("Save", 3), ("Delete", 2), ("Custom colors", 3)})):
     keys = {"Basic", "Custom", "Save", "Delete", "Custom colors"}
     assert {(key, subtab) for page, subtab, key, _, scope in ENTRIES if page == 3 and key in keys and scope in ("ANY", protocol)} == expected
+for page, key in ((2, "Name"), (2, "Clan"), (5, "Jump"), (5, "Hook"), (6, "V-Sync"), (8, "Default zoom")):
+    assert (page, -1, key, "", "ANY") in ENTRIES, f"visible setting missing from search: {key}"
+assert not any(entry[2] == "Censor profanity" for entry in ENTRIES), "commented-out control must not be indexed"
 print(f"settings search index verified ({len(ENTRIES)} entries)")

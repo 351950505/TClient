@@ -413,16 +413,30 @@ TEST(TClientMapProgress, InvalidMapDimensionsAndPlayerIndexesStayUnknown)
 	EXPECT_FALSE(Player.Estimate().m_Valid);
 }
 
+TEST(TClientMapProgress, RedCastle3DimensionsFitTheExistingMemoryBudget)
+{
+	EXPECT_TRUE(TClientMapProgress::IsMapSizeWithinProgressBudget(670, 415));
+	TClientMapProgress::CMap Map(670, 415);
+	EXPECT_EQ(Map.Size(), 278050);
+}
+
 TEST(TClientMapProgress, ResourceBudgetKeepsTrackedMapsBoundedAndLargeMapsUnknown)
 {
 	EXPECT_TRUE(TClientMapProgress::IsMapSizeWithinProgressBudget(512, 512));
 	EXPECT_TRUE(TClientMapProgress::IsMapSizeWithinProgressBudget(243100, 1));
-	EXPECT_FALSE(TClientMapProgress::IsMapSizeWithinProgressBudget(513, 512));
+	EXPECT_TRUE(TClientMapProgress::IsMapSizeWithinProgressBudget(513, 512));
+	EXPECT_TRUE(TClientMapProgress::IsMapSizeWithinProgressBudget(TClientMapProgress::MAP_PROGRESS_MAX_TILES, 1));
+	EXPECT_FALSE(TClientMapProgress::IsMapSizeWithinProgressBudget(TClientMapProgress::MAP_PROGRESS_MAX_TILES + 1, 1));
+	EXPECT_FALSE(TClientMapProgress::IsMapSizeWithinProgressBudget(std::numeric_limits<int>::max(), std::numeric_limits<int>::max()));
+	EXPECT_LE(static_cast<std::size_t>(TClientMapProgress::MAP_PROGRESS_MAX_TILES) * TClientMapProgress::MAP_PROGRESS_BYTES_PER_TILE,
+		TClientMapProgress::MAP_PROGRESS_MAX_ADDITIONAL_BYTES);
+	EXPECT_GT(static_cast<std::size_t>(TClientMapProgress::MAP_PROGRESS_MAX_TILES + 1) * TClientMapProgress::MAP_PROGRESS_BYTES_PER_TILE,
+		TClientMapProgress::MAP_PROGRESS_MAX_ADDITIONAL_BYTES);
 	EXPECT_FALSE(TClientMapProgress::IsMapSizeWithinProgressBudget(5933, 2160));
 	EXPECT_FALSE(TClientMapProgress::IsMapSizeWithinProgressBudget(0, 1));
 	EXPECT_FALSE(TClientMapProgress::IsMapSizeWithinProgressBudget(-1, 512));
 
-	TClientMapProgress::CMap RejectedMap(513, 512);
+	TClientMapProgress::CMap RejectedMap(TClientMapProgress::MAP_PROGRESS_MAX_TILES + 1, 1);
 	EXPECT_EQ(RejectedMap.Size(), 0);
 	RejectedMap.Finalize();
 	EXPECT_FALSE(RejectedMap.Ready());
@@ -539,7 +553,7 @@ TEST(TClientMapProgress, VisualWaterRejectsInvalidDataBeforeReadingTiles)
 	EXPECT_FALSE(Water.Load(Map, Layers, 4, 1));
 	EXPECT_EQ(Map.m_TileReads, 0);
 	EXPECT_FALSE(Water.Ready());
-	EXPECT_FALSE(Water.Load(Map, Layers, 513, 512));
+	EXPECT_FALSE(Water.Load(Map, Layers, TClientMapProgress::MAP_PROGRESS_MAX_TILES + 1, 1));
 	EXPECT_EQ(Map.m_TileReads, 0);
 	Layers.m_aLayers[0].m_Data = 2;
 	Layers.m_Group.m_NumLayers = std::numeric_limits<int>::max();
@@ -644,7 +658,7 @@ TEST(TClientMapProgress, TeleportWorkBudgetFailsClosedAndPlayerStaysUnknown)
 
 TEST(TClientMapProgress, InvalidFieldStartLatchesFailureAndNeverReportsComplete)
 {
-	TClientMapProgress::CMap RejectedMap(513, 512);
+	TClientMapProgress::CMap RejectedMap(TClientMapProgress::MAP_PROGRESS_MAX_TILES + 1, 1);
 	TClientMapProgress::CField Field;
 	Field.Start(RejectedMap, 0);
 	EXPECT_TRUE(Field.Failed());

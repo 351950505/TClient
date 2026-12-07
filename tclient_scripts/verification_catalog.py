@@ -36,6 +36,13 @@ SUITES = [
         "evidence": "设置搜索索引与控件文案同步检查", "timeout": 30,
     },
     {
+        "id": "settings-search-runtime", "type": "python", "path": "tclient_scripts/test_settings_search_runtime.py",
+        "requires_build_dir": True,
+        "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
+        "groups": ["ui"], "quick": False,
+        "evidence": "生产搜索匹配与提取的设置缓存/过滤/点击路由（不启动客户端）", "timeout": 90,
+    },
+    {
         "id": "release-offline", "type": "python", "path": "tclient_scripts/test_release_orchestrator.py",
         "args": ["DryRunTests", "ReleaseBodyEncodingTests", "MasterSyncParsingTests", "PublishTests",
                  "FullReleaseWorkflowTests", "ReleaseArchiveValidationTests"],

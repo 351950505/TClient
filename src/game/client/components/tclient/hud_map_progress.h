@@ -157,7 +157,7 @@ namespace TClientHudMapProgress
 	void FormatReadout(char (&aBuffer)[N], int Tenths, const char *pPrefix = "")
 	{
 		if(Tenths < 0 || Tenths == 1000)
-			str_format(aBuffer, N, "%s%s", pPrefix, Tenths < 0 ? "--" : "100%");
+			str_format(aBuffer, N, "%s%s", pPrefix, Tenths < 0 ? "0.0%" : "100%");
 		else
 			str_format(aBuffer, N, "%s%d.%d%%", pPrefix, Tenths / 10, Tenths % 10);
 	}

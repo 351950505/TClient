@@ -406,6 +406,9 @@ private:
 	const void *m_pBecomingHotItem = nullptr;
 	CScrollRegion *m_pHotScrollRegion = nullptr;
 	CScrollRegion *m_pBecomingHotScrollRegion = nullptr;
+	CScrollRegion *m_pCurrentScrollRegion = nullptr;
+	void (*m_pLabelObserver)(void *, const CUIRect &, const char *) = nullptr;
+	void *m_pLabelObserverContext = nullptr;
 	bool m_ActiveItemValid = false;
 
 	int m_ActiveButtonLogicButton = -1;
@@ -622,6 +625,21 @@ public:
 	const CUIRect *Screen();
 	void MapScreen();
 	float PixelSize();
+
+	// Opt-in layout observation; the normal UI path only tests a null callback.
+	void SetLabelObserver(void (*pObserver)(void *, const CUIRect &, const char *), void *pContext)
+	{
+		m_pLabelObserver = pObserver;
+		m_pLabelObserverContext = pContext;
+	}
+	bool HasLabelObserver() const { return m_pLabelObserver != nullptr; }
+	void ObserveLabel(const CUIRect &Rect, const char *pText) const
+	{
+		if(m_pLabelObserver)
+			m_pLabelObserver(m_pLabelObserverContext, Rect, pText);
+	}
+	CScrollRegion *CurrentScrollRegion() const { return m_pCurrentScrollRegion; }
+	void SetCurrentScrollRegion(CScrollRegion *pRegion) { m_pCurrentScrollRegion = pRegion; }
 
 	void ClipEnable(const CUIRect *pRect);
 	void ClipDisable();

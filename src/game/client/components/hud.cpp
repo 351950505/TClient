@@ -258,38 +258,22 @@ void CHud::RenderScoreHud()
 			float ScoreWidthMax = std::max({m_aScoreInfo[0].m_ScoreTextWidth, m_aScoreInfo[1].m_ScoreTextWidth, s_TextWidth100});
 			float Split = 3.0f;
 			float ImageSize = (GameClient()->m_Snap.m_pGameInfoObj->m_GameFlags & GAMEFLAG_FLAGS) ? 16.0f : Split;
-			for(int t = 0; t < 2; t++)
-			{
-				// draw box
-				if(RecreateRect)
+				for(int t = 0; t < 2; t++)
 				{
-					Graphics()->DeleteQuadContainer(m_aScoreInfo[t].m_RoundRectQuadContainerIndex);
-
-					if(t == 0)
-						Graphics()->SetColor(0.975f, 0.17f, 0.17f, 0.3f);
-					else
-						Graphics()->SetColor(0.17f, 0.46f, 0.975f, 0.3f);
-					m_aScoreInfo[t].m_RoundRectQuadContainerIndex = Graphics()->CreateRectQuadContainer(m_Width - ScoreWidthMax - ImageSize - 2 * Split, StartY + t * 20, ScoreWidthMax + ImageSize + 2 * Split, ScoreSingleBoxHeight, 5.0f, IGraphics::CORNER_L);
-				}
-				Graphics()->TextureClear();
-				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-				if(m_aScoreInfo[t].m_RoundRectQuadContainerIndex != -1)
-					Graphics()->RenderQuadContainer(m_aScoreInfo[t].m_RoundRectQuadContainerIndex, -1);
-
-				// draw score
-				if(aRecreateTeamScore[t])
-				{
-					CTextCursor Cursor;
-					Cursor.SetPosition(vec2(m_Width - ScoreWidthMax + (ScoreWidthMax - m_aScoreInfo[t].m_ScoreTextWidth) / 2 - Split, StartY + t * 20 + (18.f - 14.f) / 2.f));
-					Cursor.m_FontSize = 14.0f;
-					TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, &Cursor, aScoreTeam[t]);
-				}
-				if(m_aScoreInfo[t].m_TextScoreContainerIndex.Valid())
-				{
-					ColorRGBA TColor(1.f, 1.f, 1.f, 1.f);
-					ColorRGBA TOutlineColor(0.f, 0.f, 0.f, 0.3f);
-					TextRender()->RenderTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, TColor, TOutlineColor);
-				}
+					// draw score (borderless HUD style matching top-left player state)
+					if(aRecreateTeamScore[t])
+					{
+						CTextCursor Cursor;
+						Cursor.SetPosition(vec2(m_Width - ScoreWidthMax + (ScoreWidthMax - m_aScoreInfo[t].m_ScoreTextWidth) / 2 - Split, StartY + t * 20 + (18.f - 14.f) / 2.f));
+						Cursor.m_FontSize = 14.0f;
+						TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, &Cursor, aScoreTeam[t]);
+					}
+					if(m_aScoreInfo[t].m_TextScoreContainerIndex.Valid())
+					{
+						const ColorRGBA TColor = t == 0 ? ColorRGBA(1.0f, 0.48f, 0.48f, 0.98f) : ColorRGBA(0.48f, 0.72f, 1.0f, 0.98f);
+						const ColorRGBA TOutlineColor(0.f, 0.f, 0.f, 0.35f);
+						TextRender()->RenderTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, TColor, TOutlineColor);
+					}
 
 				if(GameClient()->m_Snap.m_pGameInfoObj->m_GameFlags & GAMEFLAG_FLAGS)
 				{
@@ -422,7 +406,7 @@ void CHud::RenderScoreHud()
 				}
 			}
 
-			bool RecreateScores = str_comp(aScore[0], m_aScoreInfo[0].m_aScoreText) != 0 || str_comp(aScore[1], m_aScoreInfo[1].m_aScoreText) != 0 || m_LastLocalClientId != GameClient()->m_Snap.m_LocalClientId;
+			bool RecreateScores = ForceScoreInfoInit || str_comp(aScore[0], m_aScoreInfo[0].m_aScoreText) != 0 || str_comp(aScore[1], m_aScoreInfo[1].m_aScoreText) != 0 || m_LastLocalClientId != GameClient()->m_Snap.m_LocalClientId;
 			m_LastLocalClientId = GameClient()->m_Snap.m_LocalClientId;
 
 			bool RecreateRect = ForceScoreInfoInit;
@@ -463,111 +447,92 @@ void CHud::RenderScoreHud()
 			float ScoreWidthMax = std::max({m_aScoreInfo[0].m_ScoreTextWidth, m_aScoreInfo[1].m_ScoreTextWidth, s_TextWidth10});
 			float Split = 3.0f, ImageSize = 16.0f, PosSize = 16.0f;
 
-			for(int t = 0; t < 2; t++)
-			{
-				// draw box
-				if(RecreateRect)
+				for(int t = 0; t < 2; t++)
 				{
-					Graphics()->DeleteQuadContainer(m_aScoreInfo[t].m_RoundRectQuadContainerIndex);
+					const float RowAlpha = (t == Local) ? 1.0f : 0.88f;
+					const ColorRGBA RowTextColor(0.94f, 0.935f, 0.95f, RowAlpha);
+					const ColorRGBA RowOutlineColor(0.f, 0.f, 0.f, 0.35f);
 
-					if(t == Local)
-						Graphics()->SetColor(1.0f, 1.0f, 1.0f, 0.25f);
-					else
-						Graphics()->SetColor(0.0f, 0.0f, 0.0f, 0.25f);
-					m_aScoreInfo[t].m_RoundRectQuadContainerIndex = Graphics()->CreateRectQuadContainer(m_Width - ScoreWidthMax - ImageSize - 2 * Split - PosSize, StartY + t * 20, ScoreWidthMax + ImageSize + 2 * Split + PosSize, ScoreSingleBoxHeight, 5.0f, IGraphics::CORNER_L);
-				}
-				Graphics()->TextureClear();
-				Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
-				if(m_aScoreInfo[t].m_RoundRectQuadContainerIndex != -1)
-					Graphics()->RenderQuadContainer(m_aScoreInfo[t].m_RoundRectQuadContainerIndex, -1);
-
-				if(RecreateScores)
-				{
-					CTextCursor Cursor;
-					Cursor.SetPosition(vec2(m_Width - ScoreWidthMax + (ScoreWidthMax - m_aScoreInfo[t].m_ScoreTextWidth) - Split, StartY + t * 20 + (18.f - 14.f) / 2.f));
-					Cursor.m_FontSize = 14.0f;
-					TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, &Cursor, aScore[t]);
-				}
-				// draw score
-				if(m_aScoreInfo[t].m_TextScoreContainerIndex.Valid())
-				{
-					ColorRGBA TColor(1.f, 1.f, 1.f, 1.f);
-					ColorRGBA TOutlineColor(0.f, 0.f, 0.f, 0.3f);
-					TextRender()->RenderTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, TColor, TOutlineColor);
-				}
-
-				if(apPlayerInfo[t])
-				{
-					// draw name
-					int Id = apPlayerInfo[t]->m_ClientId;
-					if(Id >= 0 && Id < MAX_CLIENTS)
+					if(RecreateScores)
 					{
-						char aNameBuf[MAX_NAME_LENGTH];
-						GameClient()->StreamerName(Id, aNameBuf, sizeof(aNameBuf));
-						const char *pName = aNameBuf;
-						const vec2 NamePosition(std::min(m_Width - TextRender()->TextWidth(8.0f, pName) - 1.0f, m_Width - ScoreWidthMax - ImageSize - 2 * Split - PosSize), StartY + (t + 1) * 20.0f - 2.0f);
-						const bool NameGradient = RenderGradientPlayerName(Id, pName, NamePosition, 8.0f);
-						const bool NameWasGradient = m_aScoreInfo[t].m_NameWasGradient;
-						m_aScoreInfo[t].m_NameWasGradient = NameGradient;
-						if(NameGradient)
+						CTextCursor Cursor;
+						Cursor.SetPosition(vec2(m_Width - ScoreWidthMax + (ScoreWidthMax - m_aScoreInfo[t].m_ScoreTextWidth) - Split, StartY + t * 20 + (18.f - 14.f) / 2.f));
+						Cursor.m_FontSize = 14.0f;
+						TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, &Cursor, aScore[t]);
+					}
+					// draw score
+					if(m_aScoreInfo[t].m_TextScoreContainerIndex.Valid())
+					{
+						TextRender()->RenderTextContainer(m_aScoreInfo[t].m_TextScoreContainerIndex, RowTextColor, RowOutlineColor);
+					}
+
+					if(apPlayerInfo[t])
+					{
+						// draw name
+						int Id = apPlayerInfo[t]->m_ClientId;
+						if(Id >= 0 && Id < MAX_CLIENTS)
 						{
-							str_copy(m_aScoreInfo[t].m_aPlayerNameText, pName);
-						}
-						else
-						{
-							if(RecreateRect || NameWasGradient)
+							char aNameBuf[MAX_NAME_LENGTH];
+							GameClient()->StreamerName(Id, aNameBuf, sizeof(aNameBuf));
+							const char *pName = aNameBuf;
+							const vec2 NamePosition(std::min(m_Width - TextRender()->TextWidth(8.0f, pName) - 1.0f, m_Width - ScoreWidthMax - ImageSize - 2 * Split - PosSize), StartY + (t + 1) * 20.0f - 2.0f);
+							const bool NameGradient = RenderGradientPlayerName(Id, pName, NamePosition, 8.0f);
+							const bool NameWasGradient = m_aScoreInfo[t].m_NameWasGradient;
+							m_aScoreInfo[t].m_NameWasGradient = NameGradient;
+							if(NameGradient)
 							{
 								str_copy(m_aScoreInfo[t].m_aPlayerNameText, pName);
-								CTextCursor Cursor;
-								Cursor.SetPosition(NamePosition);
-								Cursor.m_FontSize = 8.0f;
-								TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_OptionalNameTextContainerIndex, &Cursor, pName);
 							}
-							if(m_aScoreInfo[t].m_OptionalNameTextContainerIndex.Valid())
+							else
 							{
-								const ColorRGBA TColor(1.f, 1.f, 1.f, 1.f);
-								const ColorRGBA TOutlineColor(0.f, 0.f, 0.f, 0.3f);
-								TextRender()->RenderTextContainer(m_aScoreInfo[t].m_OptionalNameTextContainerIndex, TColor, TOutlineColor);
+								if(RecreateRect || NameWasGradient)
+								{
+									str_copy(m_aScoreInfo[t].m_aPlayerNameText, pName);
+									CTextCursor Cursor;
+									Cursor.SetPosition(NamePosition);
+									Cursor.m_FontSize = 8.0f;
+									TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_OptionalNameTextContainerIndex, &Cursor, pName);
+								}
+								if(m_aScoreInfo[t].m_OptionalNameTextContainerIndex.Valid())
+								{
+									TextRender()->RenderTextContainer(m_aScoreInfo[t].m_OptionalNameTextContainerIndex, RowTextColor, RowOutlineColor);
+								}
 							}
+
+							// draw tee
+							CTeeRenderInfo TeeInfo = GameClient()->m_aClients[Id].m_RenderInfo;
+							TeeInfo.m_Size = ScoreSingleBoxHeight;
+
+							const CAnimState *pIdleState = CAnimState::GetIdle();
+							vec2 OffsetToMid;
+							CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdleState, &TeeInfo, OffsetToMid);
+							vec2 TeeRenderPos(m_Width - ScoreWidthMax - TeeInfo.m_Size / 2 - Split, StartY + (t * 20) + ScoreSingleBoxHeight / 2.0f + OffsetToMid.y);
+
+							RenderTools()->RenderTee(pIdleState, &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
 						}
-
-						// draw tee
-						CTeeRenderInfo TeeInfo = GameClient()->m_aClients[Id].m_RenderInfo;
-						TeeInfo.m_Size = ScoreSingleBoxHeight;
-
-						const CAnimState *pIdleState = CAnimState::GetIdle();
-						vec2 OffsetToMid;
-						CRenderTools::GetRenderTeeOffsetToRenderedTee(pIdleState, &TeeInfo, OffsetToMid);
-						vec2 TeeRenderPos(m_Width - ScoreWidthMax - TeeInfo.m_Size / 2 - Split, StartY + (t * 20) + ScoreSingleBoxHeight / 2.0f + OffsetToMid.y);
-
-						RenderTools()->RenderTee(pIdleState, &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
 					}
-				}
-				else
-				{
-					m_aScoreInfo[t].m_aPlayerNameText[0] = 0;
-				}
+					else
+					{
+						m_aScoreInfo[t].m_aPlayerNameText[0] = 0;
+					}
 
-				// draw position
-				char aBuf[16];
-				str_format(aBuf, sizeof(aBuf), "%d.", aPos[t]);
-				if(RecreateRect)
-				{
-					str_copy(m_aScoreInfo[t].m_aRankText, aBuf);
+					// draw position
+					char aBuf[16];
+					str_format(aBuf, sizeof(aBuf), "%d.", aPos[t]);
+					if(RecreateRect)
+					{
+						str_copy(m_aScoreInfo[t].m_aRankText, aBuf);
 
-					CTextCursor Cursor;
-					Cursor.SetPosition(vec2(m_Width - ScoreWidthMax - ImageSize - Split - PosSize, StartY + t * 20 + (18.f - 10.f) / 2.f));
-					Cursor.m_FontSize = 10.0f;
-					TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_TextRankContainerIndex, &Cursor, aBuf);
-				}
-				if(m_aScoreInfo[t].m_TextRankContainerIndex.Valid())
-				{
-					ColorRGBA TColor(1.f, 1.f, 1.f, 1.f);
-					ColorRGBA TOutlineColor(0.f, 0.f, 0.f, 0.3f);
-					TextRender()->RenderTextContainer(m_aScoreInfo[t].m_TextRankContainerIndex, TColor, TOutlineColor);
-				}
-
-				StartY += 8.0f;
+						CTextCursor Cursor;
+						Cursor.SetPosition(vec2(m_Width - ScoreWidthMax - ImageSize - Split - PosSize, StartY + t * 20 + (18.f - 10.f) / 2.f));
+						Cursor.m_FontSize = 10.0f;
+						TextRender()->RecreateTextContainer(m_aScoreInfo[t].m_TextRankContainerIndex, &Cursor, aBuf);
+					}
+					if(m_aScoreInfo[t].m_TextRankContainerIndex.Valid())
+					{
+						TextRender()->RenderTextContainer(m_aScoreInfo[t].m_TextRankContainerIndex, RowTextColor, RowOutlineColor);
+					}
+					StartY += 8.0f;
 			}
 		}
 	}
@@ -2224,7 +2189,6 @@ void CHud::RenderSpectatorCount(float RightHudTop)
 
 	m_SpectatorCountBoxShown = true;
 	m_SpectatorCountBoxHeight = BoxHeight;
-	Graphics()->DrawRect(StartX, StartY, BoxWidth, BoxHeight, ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_L, 5.0f);
 
 	float y = StartY + 4.0f;
 	float x = StartX + 2;
@@ -2254,8 +2218,6 @@ void CHud::RenderDummyActions(float RightHudTop)
 
 	const float StartX = m_Width - BoxWidth;
 	const float StartY = RightHudTop - BoxHeight;
-
-	Graphics()->DrawRect(StartX, StartY, BoxWidth, BoxHeight, ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_L, 5.0f);
 
 	float y = StartY + 2;
 	float x = StartX + 2;
@@ -2452,8 +2414,6 @@ void CHud::RenderMovementInformation(float &RightHudTop)
 	RightHudTop = StartY - (ShowMovementInformation ? 4.0f : 0.0f) -
 		TClientHudMapProgress::StandaloneHudStackOffset(ShowMapProgressHud, ProgressScale);
 
-	if(ShowMovementInformation)
-		Graphics()->DrawRect(StartX, StartY, BoxWidth, BoxHeight, ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_L, 5.0f);
 	if(ShowMapProgressHud)
 		RenderMapProgressHud(StartY, ProgressScale);
 	if(!ShowMovementInformation)
@@ -2570,54 +2530,7 @@ void CHud::RenderMovementInformation(float &RightHudTop)
 
 void CHud::RenderSpectatorHud()
 {
-	if(!g_Config.m_ClShowhudSpectator)
-		return;
-
-	// TClient
-	float AdjustedHeight = m_Height - (g_Config.m_TcStatusBar ? g_Config.m_TcStatusBarHeight : 0.0f);
-	// draw the box
-	Graphics()->DrawRect(m_Width - 180.0f, AdjustedHeight - 15.0f, 180.0f, 15.0f, ColorRGBA(0.0f, 0.0f, 0.0f, 0.4f), IGraphics::CORNER_TL, 5.0f);
-
-	// draw the text
-	char aBuf[128];
-	if(GameClient()->m_MultiViewActivated)
-	{
-		str_copy(aBuf, Localize("Multi-View"));
-	}
-	else if(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW)
-	{
-		const auto &Player = GameClient()->m_aClients[GameClient()->m_Snap.m_SpecInfo.m_SpectatorId];
-		if(g_Config.m_ClShowIds)
-			str_format(aBuf, sizeof(aBuf), Localize("Following %d: %s", "Spectating"), Player.ClientId(), Player.m_aName);
-		else
-			str_format(aBuf, sizeof(aBuf), Localize("Following %s", "Spectating"), Player.m_aName);
-	}
-	else
-	{
-		str_copy(aBuf, Localize("Free-View"));
-	}
-	TextRender()->Text(m_Width - 174.0f, AdjustedHeight - 15.0f + (15.f - 8.f) / 2.f, 8.0f, aBuf, -1.0f);
-
-	// draw the camera info
-	if(Client()->State() != IClient::STATE_DEMOPLAYBACK && GameClient()->m_Camera.SpectatingPlayer() && GameClient()->m_Camera.CanUseAutoSpecCamera() && g_Config.m_ClSpecAutoSync)
-	{
-		bool AutoSpecCameraEnabled = GameClient()->m_Camera.m_AutoSpecCamera;
-		const char *pLabelText = Localize("AUTO", "Spectating Camera Mode Icon");
-		const float TextWidth = TextRender()->TextWidth(6.0f, pLabelText);
-
-		constexpr float RightMargin = 4.0f;
-		constexpr float IconWidth = 6.0f;
-		constexpr float Padding = 3.0f;
-		const float TagWidth = IconWidth + TextWidth + Padding * 3.0f;
-		const float TagX = m_Width - RightMargin - TagWidth;
-		Graphics()->DrawRect(TagX, m_Height - 12.0f, TagWidth, 10.0f, ColorRGBA(1.0f, 1.0f, 1.0f, AutoSpecCameraEnabled ? 0.50f : 0.10f), IGraphics::CORNER_ALL, 2.5f);
-		TextRender()->TextColor(1, 1, 1, AutoSpecCameraEnabled ? 1.0f : 0.65f);
-		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-		TextRender()->Text(TagX + Padding, m_Height - 10.0f, 6.0f, FontIcon::CAMERA, -1.0f);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-		TextRender()->Text(TagX + Padding + IconWidth + Padding, m_Height - 10.0f, 6.0f, pLabelText, -1.0f);
-		TextRender()->TextColor(1, 1, 1, 1);
-	}
+	// TClient: 按设计要求不显示右下角「正在旁观 / 自动镜头」提示条
 }
 
 void CHud::RenderLocalTime(float x)
@@ -3051,14 +2964,14 @@ void CHud::RenderDrownBoard(float RightHudTop)
 	};
 	const int ColumnsMask = g_Config.m_TcDrownBoardColumns == 0 ? 1 : g_Config.m_TcDrownBoardColumns;
 	const SColumn aAllColumns[] = {
-		{0, ColorRGBA(0.247f, 0.776f, 0.831f, 1.0f), false, false}, // 落水：水色雪花
+		{0, ColorRGBA(0.220f, 0.741f, 0.973f, 1.0f), false, false}, // 落水：清冰蓝雪花
 		{1, ColorRGBA(0.95f, 0.36f, 0.36f, 1.0f), false, false}, // 死亡：红骷髅
-		{2, ColorRGBA(0.45f, 0.85f, 0.45f, 1.0f), false, false}, // 救援：绿锤
+		{2, ColorRGBA(0.290f, 0.871f, 0.502f, 1.0f), false, false}, // 救援：极光绿锤
 		{3, ColorRGBA(0.96f, 0.82f, 0.32f, 1.0f), false, false}, // 坚持：金星
 		{4, ColorRGBA(0.96f, 0.55f, 0.28f, 1.0f), false, false}, // 全灭：橙骷髅+线
 		{5, ColorRGBA(0.55f, 0.85f, 0.60f, 1.0f), false, false}, // 跳跃：草绿双箭头
 		{6, ColorRGBA(0.55f, 0.68f, 0.95f, 1.0f), false, false}, // 出钩：天蓝钩形
-		{7, ColorRGBA(0.75f, 0.60f, 0.95f, 1.0f), false, false}, // 钩人：紫钩+目标点
+		{7, ColorRGBA(0.753f, 0.518f, 0.988f, 1.0f), false, false}, // 钩人：星云紫钩爪
 		{8, ColorRGBA(0.92f, 0.92f, 0.92f, 1.0f), true, false}, // 存活：白时钟
 		{9, ColorRGBA(0.60f, 0.78f, 0.95f, 1.0f), true, false}, // 冻结时长：冰蓝冻结钟
 		{10, ColorRGBA(0.85f, 0.85f, 0.85f, 1.0f), false, true}, // 效率：灰 %
@@ -3123,66 +3036,56 @@ void CHud::RenderDrownBoard(float RightHudTop)
 	const bool HasMoreRows = (int)vEntries.size() > RowCount;
 	const bool ShowTee = g_Config.m_TcDrownBoardShowTee != 0;
 	const char *pTitle = TCLocalize("Drown board");
-	const int LeaderValue = ColumnValueAt(SortBit, vEntries.front().m_Stats);
 
-	// 设计：深水面板 + 表头一行小字 + 数值列右对齐。首个启用列即排序列，榜首
-	// 用 aqua 水色；标题下一条渐隐"水面线"，仅此一处装饰。右缘贴边 + 左圆角，
-	// 与下方观战名字框同款语言。
-	constexpr float TitleFontSize = 4.0f;
-	constexpr float RowFontSize = 5.0f;
-	constexpr float ValueFontSize = 5.0f;
-	constexpr float MoreFontSize = 4.5f;
-	constexpr float PaddingX = 3.0f;
-	constexpr float PaddingY = 3.0f;
-	constexpr float TitleHeight = TitleFontSize + 2.5f;
-	constexpr float IconSize = 5.5f;
-	constexpr float HeaderHeight = IconSize + 1.0f;
-	constexpr float RowHeight = 6.5f;
-	constexpr float MoreHeight = MoreFontSize + 1.5f;
-	constexpr float TeeSize = 6.0f;
-	constexpr float TeeGap = 1.5f;
-	constexpr float ColumnGap = 2.0f;
-	constexpr float NameBudget = 34.0f; // 名字列固定预算：超宽按 UTF-8 边界省略号截断，面板不随名字变宽
-	constexpr float WaterlineWidth = 10.0f;
-	const ColorRGBA WaterlineColor(0.247f, 0.776f, 0.831f, 1.0f);
-	const float TeeColumnWidth = ShowTee ? TeeSize + TeeGap : 0.0f;
+	// 保留同行表头和右对齐数字，去掉暗雾底色，以清晰的文字描边适配地图背景。
+	float TitleFontSize = 6.0f;
+	float RowFontSize = 6.5f;
+	float ValueFontSize = 6.5f;
+	float MoreFontSize = 6.0f;
+	float PaddingX = 3.5f;
+	float PaddingY = 3.0f;
+	float IconSize = 6.5f;
+	float HeaderHeight = 9.5f;
+	float RowHeight = 9.5f;
+	float MoreHeight = MoreFontSize + 2.0f;
+	float TeeSize = 8.0f;
+	constexpr float TeeGap = 2.0f;
+	float ColumnGap = 3.5f;
+	constexpr float MinColumnWidth = 11.0f;
+	float NameBudget = 44.0f; // 名字列预算随整榜等比缩放，仍按 UTF-8 边界截断
+	float TeeColumnWidth = ShowTee ? TeeSize + TeeGap : 0.0f;
 
 	const auto FormatCell = [&](const SColumn &Column, const CTClientDrownBoard::SPlayerStats &Stats, char *pBuf, size_t BufSize) {
-		if(Column.m_Time)
-			str_format(pBuf, BufSize, "%ds", ColumnValueAt(Column.m_Bit, Stats) / Client()->GameTickSpeed());
+		const int Val = ColumnValueAt(Column.m_Bit, Stats);
+		if(Val == 0)
+			str_copy(pBuf, "·", BufSize);
+		else if(Column.m_Time)
+			str_format(pBuf, BufSize, "%ds", Val / Client()->GameTickSpeed());
 		else if(Column.m_Percent)
-			str_format(pBuf, BufSize, "%d%%", ColumnValueAt(Column.m_Bit, Stats));
+			str_format(pBuf, BufSize, "%d%%", Val);
 		else
-			str_format(pBuf, BufSize, "%d", ColumnValueAt(Column.m_Bit, Stats));
+			str_format(pBuf, BufSize, "%d", Val);
 	};
 
-	// 表头图标：Font Awesome 字形（DDNet 字体系统自带 FA6 Free，SIL OFL 许可；
-	// 与 Nova 同源做法）。钩人用 Noto Emoji 的 🪝（走默认字体 emoji 回退链）。
-	// 全部码点已用 fontTools 对照字体 cmap 校验存在，视觉样张见
-	// D:\kehuduan\NovaClient-2.2.9.1-分析\glyph-preview.png。
-	const auto DrawIcon = [&](int Bit, float X, float Y, float S, const ColorRGBA &Color) {
-		struct SGlyphSpec
-		{
-			const char *m_pUtf8;
-			bool m_IconFace;
+	// 表头图标统一走 Font Awesome 6 Free 单色矢量字形（钩人改用同风格 f13d 钩锚，避免彩色 Emoji 风格打架）。
+	const auto DrawIcon = [&](int Bit, float RightEdgeX, float Y, float S, const ColorRGBA &Color) {
+		static const char *const apGlyphs[11] = {
+			"\xEF\x8B\x9C", // f2dc snowflake      落水次数
+			"\xEF\x95\x8C", // f54c skull          死亡
+			"\xEF\x9B\xA3", // f6e3 hammer         救援次数
+			"\xEF\x80\x85", // f005 star           坚持次数
+			"\xEF\x9B\xA2", // f6e2 ghost          全灭次数
+			"\xEF\x9C\x8C", // f70c person-running 跳跃次数
+			"\xEF\x84\xBD", // f13d anchor         出钩次数
+			"\xEF\x84\xBD", // f13d anchor         钩人次数（统一单色字形）
+			"\xEF\x88\x9E", // f21e heart-pulse    存活时间
+			"\xEF\x9E\xAD", // f7ad icicles        冻结时间
+			"\xEF\x8A\x95", // f295 percent        效率
 		};
-		static const SGlyphSpec aGlyphs[11] = {
-			{"\xEF\x8B\x9C", true}, // f2dc snowflake  落水次数
-			{"\xEF\x95\x8C", true}, // f54c skull      死亡
-			{"\xEF\x9B\xA3", true}, // f6e3 hammer     救援次数
-			{"\xEF\x80\x85", true}, // f005 star       坚持次数
-			{"\xEF\x9B\xA2", true}, // f6e2 ghost      全灭次数
-			{"\xEF\x9C\x8C", true}, // f70c person-running 跳跃次数
-			{"\xEF\x84\xBD", true}, // f13d anchor     出钩次数
-			{"\xF0\x9F\xAA\x9D", false}, // 1fa9d hook 钩人次数
-			{"\xEF\x88\x9E", true}, // f21e heart-pulse 存活时间
-			{"\xEF\x9E\xAD", true}, // f7ad icicles    冻结时间
-			{"\xEF\x8A\x95", true}, // f295 percent    效率
-		};
-		TextRender()->SetFontPreset(aGlyphs[Bit].m_IconFace ? EFontPreset::ICON_FONT : EFontPreset::DEFAULT_FONT);
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 		TextRender()->TextColor(Color.r, Color.g, Color.b, Color.a);
-		const float GlyphWidth = TextRender()->TextWidth(S, aGlyphs[Bit].m_pUtf8);
-		TextRender()->Text(X + (S - GlyphWidth) / 2.0f, Y, S, aGlyphs[Bit].m_pUtf8);
+		const float GlyphWidth = TextRender()->TextWidth(S, apGlyphs[Bit]);
+		TextRender()->Text(RightEdgeX - GlyphWidth, Y, S, apGlyphs[Bit]);
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	};
 
@@ -3209,12 +3112,12 @@ void CHud::RenderDrownBoard(float RightHudTop)
 	for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
 	{
 		const SColumn &Column = vColumns[ColumnIndex];
-		float WidthMax = IconSize + 1.5f;
+		float WidthMax = MinColumnWidth;
 		for(int Index = 0; Index < RowCount; ++Index)
 		{
 			char aCell[16];
 			FormatCell(Column, vEntries[Index].m_Stats, aCell, sizeof(aCell));
-			WidthMax = std::max(WidthMax, TextRender()->TextWidth(ValueFontSize, aCell));
+			WidthMax = std::max(WidthMax, TextRender()->TextWidth(ValueFontSize, aCell) + 1.0f);
 		}
 		vColumnWidth[ColumnIndex] = WidthMax;
 	}
@@ -3223,10 +3126,8 @@ void CHud::RenderDrownBoard(float RightHudTop)
 	for(float Width : vColumnWidth)
 		ColumnsWidth += Width + ColumnGap;
 
-	float BoardWidth = PaddingX * 2.0f + TeeColumnWidth + NameBudget + ColumnsWidth;
-	BoardWidth = std::max(BoardWidth, PaddingX * 2.0f + TextRender()->TextWidth(TitleFontSize, pTitle));
-	BoardWidth = std::clamp(BoardWidth, 50.0f, m_Width * 0.5f);
-	const float BoardHeight = PaddingY * 2.0f + TitleHeight + HeaderHeight + RowCount * RowHeight + (HasMoreRows ? MoreHeight : 0.0f);
+	float BoardWidth = std::max(50.0f, PaddingX * 2.0f + TeeColumnWidth + NameBudget + ColumnsWidth);
+	float BoardHeight = PaddingY * 2.0f + HeaderHeight + RowCount * RowHeight + (HasMoreRows ? MoreHeight : 0.0f);
 
 	// 与 RenderSpectatorCount 的右下角堆叠链保持一致，落在观战名字框上方
 	float Anchor = RightHudTop;
@@ -3235,57 +3136,68 @@ void CHud::RenderDrownBoard(float RightHudTop)
 	float BoardBottom = Anchor - 6.0f;
 	if(m_SpectatorCountBoxShown)
 		BoardBottom -= m_SpectatorCountBoxHeight + 4.0f;
-	const float BoardX = m_Width - BoardWidth;
-	const float BoardY = std::max(BoardBottom - BoardHeight, 32.0f);
+	const float AvailableWidth = m_Width - 6.0f;
+	const float AvailableHeight = BoardBottom - 32.0f;
+	if(AvailableWidth <= 0.0f || AvailableHeight <= 0.0f)
+		return;
+	// 只限制本帧有效比例，不改写保存的倍率/列选择；宽高与文字一起缩放，不能只夹面板宽度。
+	const float RequestedScale = std::clamp(g_Config.m_TcDrownBoardScale, 50, 200) / 100.0f;
+	const float BoardScale = std::min({RequestedScale, AvailableWidth / BoardWidth, AvailableHeight / BoardHeight});
+	TitleFontSize *= BoardScale;
+	RowFontSize *= BoardScale;
+	ValueFontSize *= BoardScale;
+	MoreFontSize *= BoardScale;
+	PaddingX *= BoardScale;
+	PaddingY *= BoardScale;
+	IconSize *= BoardScale;
+	HeaderHeight *= BoardScale;
+	RowHeight *= BoardScale;
+	MoreHeight *= BoardScale;
+	TeeSize *= BoardScale;
+	ColumnGap *= BoardScale;
+	NameBudget *= BoardScale;
+	TeeColumnWidth *= BoardScale;
+	for(float &Width : vColumnWidth)
+		Width *= BoardScale;
+	BoardWidth *= BoardScale;
+	BoardHeight *= BoardScale;
+	const float CellInset = 0.5f * BoardScale;
+	const float BoardX = m_Width - BoardWidth - 3.0f;
+	const float BoardY = BoardBottom - BoardHeight;
 
 	const ColorRGBA PreviousColor = TextRender()->GetTextColor();
 	const ColorRGBA PreviousOutline = TextRender()->GetTextOutlineColor();
 
-	Graphics()->TextureClear();
-	Graphics()->QuadsBegin();
-	Graphics()->DrawRectExt4(BoardX, BoardY, BoardWidth, BoardHeight,
-		ColorRGBA(0.047f, 0.157f, 0.188f, 0.66f * BoardAlpha),
-		ColorRGBA(0.047f, 0.157f, 0.188f, 0.66f * BoardAlpha),
-		ColorRGBA(0.020f, 0.059f, 0.082f, 0.74f * BoardAlpha),
-		ColorRGBA(0.020f, 0.059f, 0.082f, 0.74f * BoardAlpha),
-		5.0f, IGraphics::CORNER_L);
-	const float WaterY = BoardY + PaddingY + TitleFontSize + 1.0f;
-	Graphics()->DrawRectExt4(BoardX + PaddingX, WaterY, WaterlineWidth, 1.2f,
-		ColorRGBA(WaterlineColor.r, WaterlineColor.g, WaterlineColor.b, 0.85f * BoardAlpha),
-		ColorRGBA(WaterlineColor.r, WaterlineColor.g, WaterlineColor.b, 0.0f),
-		ColorRGBA(WaterlineColor.r, WaterlineColor.g, WaterlineColor.b, 0.85f * BoardAlpha),
-		ColorRGBA(WaterlineColor.r, WaterlineColor.g, WaterlineColor.b, 0.0f),
-		0.6f, IGraphics::CORNER_ALL);
-	Graphics()->QuadsEnd();
-
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
-	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+	TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.80f * BoardAlpha);
 
 	const float RowLeft = BoardX + PaddingX;
-	const float HeaderY = BoardY + PaddingY + TitleHeight;
-	std::vector<float> vColumnX(vColumns.size(), 0.0f);
+	const float HeaderY = BoardY + PaddingY;
+	std::vector<float> vColumnRightX(vColumns.size(), 0.0f);
 	float NextColumnX = RowLeft + TeeColumnWidth + NameBudget + ColumnGap;
 	for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
 	{
-		vColumnX[ColumnIndex] = NextColumnX;
+		vColumnRightX[ColumnIndex] = NextColumnX + vColumnWidth[ColumnIndex];
 		NextColumnX += vColumnWidth[ColumnIndex] + ColumnGap;
 	}
 
-	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.62f);
-	TextRender()->Text(RowLeft, BoardY + PaddingY, TitleFontSize, pTitle);
+	// 表头左端并入克制的浅灰标题，右侧为右对齐三列单色图标
+	TextRender()->TextColor(0.94f, 0.95f, 0.98f, 0.90f * BoardAlpha);
+	TextRender()->Text(RowLeft + TeeColumnWidth, HeaderY + (HeaderHeight - TitleFontSize) / 2.0f, TitleFontSize, pTitle, NameBudget);
 	for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
 	{
 		const SColumn &Column = vColumns[ColumnIndex];
-		DrawIcon(Column.m_Bit, vColumnX[ColumnIndex] + (vColumnWidth[ColumnIndex] - IconSize) / 2.0f, HeaderY + (HeaderHeight - IconSize) / 2.0f, IconSize, Column.m_Color);
+		DrawIcon(Column.m_Bit, vColumnRightX[ColumnIndex] - CellInset, HeaderY + (HeaderHeight - IconSize) / 2.0f, IconSize, Column.m_Color.WithAlpha(0.95f * BoardAlpha));
 	}
 
 	for(int Index = 0; Index < RowCount; ++Index)
 	{
 		const int ClientId = vEntries[Index].m_ClientId;
+		char aNameBuf[MAX_NAME_LENGTH];
+		GameClient()->StreamerName(ClientId, aNameBuf, sizeof(aNameBuf));
 		char aName[64];
-		EllipsizeName(GameClient()->m_aClients[ClientId].m_aName, aName, sizeof(aName));
-		const int RowValue = ColumnValueAt(SortBit, vEntries[Index].m_Stats);
-		const bool IsLeader = Index == 0 && LeaderValue > 0;
+		EllipsizeName(aNameBuf, aName, sizeof(aName));
+		const auto &Stats = vEntries[Index].m_Stats;
 		const float Y = HeaderY + HeaderHeight + Index * RowHeight;
 
 		if(ShowTee)
@@ -3297,32 +3209,31 @@ void CHud::RenderDrownBoard(float RightHudTop)
 			RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), vec2(RowLeft + TeeSize / 2.0f, Y + RowHeight / 2.0f + OffsetToMid.y), BoardAlpha);
 		}
 
-		if(IsLeader)
-			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.95f);
-		else if(RowValue > 0)
-			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.85f);
-		else
-			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.55f);
+		TextRender()->TextColor(1.0f, 1.0f, 1.0f, BoardAlpha);
 		TextRender()->Text(RowLeft + TeeColumnWidth, Y + (RowHeight - RowFontSize) / 2.0f, RowFontSize, aName, NameBudget);
 
 		for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
 		{
 			const SColumn &Column = vColumns[ColumnIndex];
 			char aCell[16];
-			FormatCell(Column, vEntries[Index].m_Stats, aCell, sizeof(aCell));
-			const int CellValue = ColumnValueAt(Column.m_Bit, vEntries[Index].m_Stats);
-			TextRender()->TextColor(Column.m_Color.r, Column.m_Color.g, Column.m_Color.b,
-				(IsLeader && Column.m_Bit == SortBit) ? 1.0f : (CellValue > 0 ? 0.88f : 0.38f));
-			TextRender()->Text(vColumnX[ColumnIndex] + (vColumnWidth[ColumnIndex] - TextRender()->TextWidth(ValueFontSize, aCell)) / 2.0f,
-				Y + RowHeight / 2.0f - ValueFontSize / 2.0f, ValueFontSize, aCell);
+			FormatCell(Column, Stats, aCell, sizeof(aCell));
+			const int CellValue = ColumnValueAt(Column.m_Bit, Stats);
+			if(CellValue == 0)
+				TextRender()->TextColor(0.94f, 0.95f, 0.98f, 0.90f * BoardAlpha);
+			else
+				TextRender()->TextColor(Column.m_Color.r, Column.m_Color.g, Column.m_Color.b, BoardAlpha);
+			const float CellW = TextRender()->TextWidth(ValueFontSize, aCell);
+			TextRender()->Text(vColumnRightX[ColumnIndex] - CellW - CellInset,
+				Y + (RowHeight - ValueFontSize) / 2.0f, ValueFontSize, aCell);
 		}
 	}
 	if(HasMoreRows)
 	{
 		char aMore[16];
 		str_format(aMore, sizeof(aMore), "+%d", (int)vEntries.size() - RowCount);
-		TextRender()->TextColor(1.0f, 1.0f, 1.0f, 0.55f);
-		TextRender()->Text(RowLeft, HeaderY + HeaderHeight + RowCount * RowHeight + (MoreHeight - MoreFontSize) / 2.0f, MoreFontSize, aMore);
+		TextRender()->TextColor(0.94f, 0.95f, 0.98f, 0.90f * BoardAlpha);
+		const float MoreW = TextRender()->TextWidth(MoreFontSize, aMore);
+		TextRender()->Text(vColumnRightX.back() - MoreW - CellInset, HeaderY + HeaderHeight + RowCount * RowHeight + (MoreHeight - MoreFontSize) / 2.0f, MoreFontSize, aMore);
 	}
 
 	TextRender()->TextColor(PreviousColor);

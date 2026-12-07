@@ -36,6 +36,8 @@ void CScrollRegion::Reset()
 
 void CScrollRegion::Begin(CUIRect *pClipRect, const CScrollRegionParams *pParams)
 {
+	m_pParentScrollRegion = Ui()->CurrentScrollRegion();
+	Ui()->SetCurrentScrollRegion(this);
 	if(pParams)
 		m_Params = *pParams;
 	m_ContentAreaRect = *pClipRect;
@@ -58,6 +60,7 @@ void CScrollRegion::Begin(CUIRect *pClipRect, const CScrollRegionParams *pParams
 void CScrollRegion::End()
 {
 	Ui()->ClipDisable();
+	Ui()->SetCurrentScrollRegion(m_pParentScrollRegion);
 
 	// only show scrollbar if content overflows
 	if(!ContentOverflows())
@@ -107,6 +110,17 @@ void CScrollRegion::ScrollHere(EScrollOption Option)
 			m_RequestScrollPos = TopScroll - (ContentAreaSize() - MinHeight);
 		break;
 	}
+}
+
+void CScrollRegion::ScrollToRect(const CUIRect &Rect)
+{
+	const CUIRect SavedRect = m_LastAddedRect;
+	m_LastAddedRect = Rect;
+	// Outline padding can precede the first content row; negative requests mean "none".
+	float &Position = m_Params.m_ScrollHorizontal ? m_LastAddedRect.x : m_LastAddedRect.y;
+	Position = std::max(Position, ContentAreaPos() + m_ContentScrollOffset);
+	ScrollHere(SCROLLHERE_KEEP_IN_VIEW);
+	m_LastAddedRect = SavedRect;
 }
 
 void CScrollRegion::ScrollRelative(EScrollRelative Direction, float SpeedMultiplier)

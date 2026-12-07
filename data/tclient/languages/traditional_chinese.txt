@@ -1736,3 +1736,6 @@ Chat & Alerts
 
 No ghost files for this map
 == 目前地圖暫無影子紀錄
+
+Drown board scale
+== 落水榜大小比例

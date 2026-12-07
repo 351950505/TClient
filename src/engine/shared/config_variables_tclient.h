@@ -542,7 +542,8 @@ MACRO_CONFIG_INT(TcPreferredTeam, tc_preferred_team, 0, 0, 63, CFGFLAG_CLIENT | 
 MACRO_CONFIG_INT(TcDrownBoard, tc_drown_board, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "ME: show the team drown board on Gores maps")
 MACRO_CONFIG_INT(TcDrownBoardIncludeTeam0, tc_drown_board_include_team0, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: include Team 0")
 MACRO_CONFIG_INT(TcDrownBoardMaxPlayers, tc_drown_board_max_players, 5, 1, 16, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: maximum players shown")
-MACRO_CONFIG_INT(TcDrownBoardOpacity, tc_drown_board_opacity, 80, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: background opacity")
+MACRO_CONFIG_INT(TcDrownBoardOpacity, tc_drown_board_opacity, 70, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: opacity")
+MACRO_CONFIG_INT(TcDrownBoardScale, tc_drown_board_scale, 70, 50, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: size percentage (automatically fits available screen space)")
 MACRO_CONFIG_INT(TcDrownBoardShowTee, tc_drown_board_show_tee, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: show player Tee")
 // 落水榜列选择位掩码：bit0 落水 bit1 死亡 bit2 救援 bit3 坚持 bit4 全灭 bit5 跳跃
 // bit6 出钩 bit7 钩人 bit8 存活时间 bit9 冻结时间 bit10 效率；默认 133 = 落水+救援+钩人

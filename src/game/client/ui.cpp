@@ -820,6 +820,7 @@ vec2 CUi::CalcAlignedCursorPos(const CUIRect *pRect, vec2 TextSize, int Align, c
 
 CLabelResult CUi::DoLabel(const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps) const
 {
+	ObserveLabel(*pRect, pText);
 	if(pText[0] == '\0' || IsRectClipped(*pRect, Size + 4.0f))
 		return CLabelResult{.m_Truncated = false};
 
@@ -884,6 +885,7 @@ CLabelResult CUi::DoLabel(const CUIRect *pRect, const char *pText, float Size, i
 
 	void CUi::DoLabelStreamed(CUIElement::SUIElementRect &RectEl, const CUIRect *pRect, const char *pText, float Size, int Align, const SLabelProperties &LabelProps, int StrLen, const CTextCursor *pReadCursor) const
 	{
+		ObserveLabel(*pRect, pText); // Observe the draw position, never the cache's (0, 0) measurement rect.
 		const int ReadCursorGlyphCount = pReadCursor == nullptr ? -1 : pReadCursor->m_GlyphCount;
 		bool NeedsRecreate = false;
 		const ColorRGBA OutlineColor = (TClientLiquidGlass::IsFrameActive() || TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0)) ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->GetTextOutlineColor();
@@ -1348,6 +1350,8 @@ int CUi::DoButton_Menu(CUIElement &UIElement, const CButtonContainer *pId, const
 		TextRender()->SetRenderFlags(0);
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 	}
+	if(HasLabelObserver())
+		ObserveLabel(Text, UIElement.Rect(0)->m_Text.c_str());
 	ColorRGBA ColorText(TextRender()->DefaultTextColor());
 	ColorRGBA ColorTextOutline(LiquidGlass ? ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f) : TextRender()->DefaultTextOutlineColor());
 	if(UIElement.Rect(0)->m_UITextContainer.Valid())
@@ -1801,6 +1805,11 @@ float CUi::DoScrollbarH(const void *pId, const CUIRect *pRect, float Current, co
 
 bool CUi::DoScrollbarOption(const void *pId, int *pOption, const CUIRect *pRect, const char *pStr, int Min, int Max, const IScrollbarScale *pScale, unsigned Flags, const char *pSuffix)
 {
+	if(HasLabelObserver() && IsRectClipped(*pRect, 0.0f))
+	{
+		ObserveLabel(*pRect, pStr);
+		return false; // Offscreen search layout must not consume slider input.
+	}
 	const bool Infinite = Flags & CUi::SCROLLBAR_OPTION_INFINITE;
 	const bool NoClampValue = Flags & CUi::SCROLLBAR_OPTION_NOCLAMPVALUE;
 	const bool MultiLine = Flags & CUi::SCROLLBAR_OPTION_MULTILINE;

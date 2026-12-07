@@ -47,11 +47,16 @@ CALL = re.compile(r'\b(Localize|TCLocalize|Localizable|TCLocalizable)\(\s*"((?:[
 FUNC = re.compile(r"^void CMenus::(RenderSettings\w+)\(", re.M)
 CONTROL_LABEL_ARGUMENT = {
     "DoButton_CheckBox": 2,
+    "DoButton_CheckBox_Common": 2,
     "DoButton_CheckBox_Number": 2,
     "DoButton_CheckBoxAutoVMarginAndSet": 2,
     "DoLine_KeyReader": 4,
     "DoLine_RadioMenu": 2,
     "DoButton_Menu": 2,
+    "DoSliderFloat": 4,
+    "DoLine_ColorPicker": 6,
+    "DoLabel": 2,
+    "DoLabel_AutoLineSize": 1,
     "DoSliderWithScaledValue": 4,
     "DoSliderWithTenthsValue": 4,
     "DoSliderWithDividedValue": 4,
@@ -165,6 +170,22 @@ def _add_literal_keys(entries, page, subtab, fragment):
         entries.add((page, subtab, match.group(2), match.group(3) or ""))
 
 
+def _add_control_keys(entries, page, subtab, fragment):
+    formatted_labels = {}
+    for name, args in _calls(fragment):
+        if name == "str_format" and len(args) >= 4:
+            # Resolve only buffers subsequently used as a visible control label.
+            formatted_labels[args[0].strip()] = ", ".join(args[3:])
+        elif page == 5 and name in ("Localizable", "TCLocalizable"):
+            # Controls stores action labels in SBindOption records, not char* arrays.
+            _add_literal_keys(entries, page, subtab, name + "(" + ", ".join(args) + ")")
+        else:
+            label_arg = CONTROL_LABEL_ARGUMENT.get(name)
+            if label_arg and label_arg <= len(args):
+                label = args[label_arg - 1].strip()
+                _add_literal_keys(entries, page, subtab, formatted_labels.get(label, label))
+
+
 LABEL_ARRAY = re.compile(r"(?:const|static)\s+char\s*\*\s*((?:ap|s_a)\w*)\s*\[[^]]*\]\s*=\s*\{(.*?)\};", re.S)
 
 
@@ -172,10 +193,7 @@ def page_entries(page, text):
     entries = set()
 
     def controls(fragment, subtab):
-        for name, args in _calls(fragment):
-            label_arg = 6 if page == 4 and name == "DoLine_ColorPicker" else CONTROL_LABEL_ARGUMENT.get(name)
-            if label_arg and label_arg <= len(args):
-                _add_literal_keys(entries, page, subtab, args[label_arg - 1])
+        _add_control_keys(entries, page, subtab, fragment)
         for array in LABEL_ARRAY.finditer(fragment):
             if page in (4, 9) and array[1] == "apTabNames":
                 for tab, label in enumerate(CALL.finditer(array[2])):
@@ -207,7 +225,7 @@ def collect_entries():
             labels = page_entries(page, text)
             if relative.endswith("menus_settings_tee7.cpp"):
                 # The footer shows Delete in Basic, Save in Custom. Custom colors is in the part editor.
-                routes = {"Delete": 2, "Save": 3, "Custom colors": 3}
+                routes = {"Basic": 2, "Custom": 3, "Delete": 2, "Save": 3, "Custom colors": 3}
                 tee_sixup.update((page, routes.get(key, subtab), key, ctx) for page, subtab, key, ctx in labels)
             elif page == 3:
                 tee_legacy.update(labels)
@@ -230,20 +248,12 @@ def collect_entries():
         else:
             continue
         fragment = text[begin:end]
-        for call_name, args in _calls(fragment):
-            if call_name in CONTROL_LABEL_ARGUMENT:
-                label_index = CONTROL_LABEL_ARGUMENT[call_name] - 1
-                if label_index < len(args):
-                    _add_literal_keys(entries, page, subtab, args[label_index])
+        _add_control_keys(entries, page, subtab, fragment)
         for array in re.finditer(r"(?:const|static)\s+char\s*\*\s*(?:ap|s_a)\w*\s*\[[^]]*\]\s*=\s*\{(.*?)\};", fragment, re.S):
             _add_literal_keys(entries, page, subtab, array.group(1))
 
     assets = ROOT / "src/game/client/components/tclient/menus_tclient_assets.cpp"
-    for call_name, args in _calls(assets.read_text(encoding="utf-8")):
-        if call_name in CONTROL_LABEL_ARGUMENT:
-            label_index = CONTROL_LABEL_ARGUMENT[call_name] - 1
-            if label_index < len(args):
-                _add_literal_keys(entries, 10, 7, args[label_index])
+    _add_control_keys(entries, 10, 7, assets.read_text(encoding="utf-8"))
 
     for (page, subtab), label in SUBTAB_LABELS.items():
         entries.add((page, subtab, label, ""))

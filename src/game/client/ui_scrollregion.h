@@ -125,6 +125,7 @@ private:
 	float m_SliderGrabPos; // where did user grab the slider
 	float m_ContentScrollOffset;
 	CScrollRegionParams m_Params;
+	CScrollRegion *m_pParentScrollRegion = nullptr;
 
 public:
 	enum EScrollOption
@@ -141,6 +142,7 @@ public:
 	void End();
 	bool AddRect(const CUIRect &Rect, bool ShouldScrollHere = false); // returns true if the added rect is visible (not clipped)
 	void ScrollHere(EScrollOption Option = SCROLLHERE_KEEP_IN_VIEW);
+	void ScrollToRect(const CUIRect &Rect); // reveal without changing content measurement
 	void ScrollRelative(EScrollRelative Direction, float SpeedMultiplier = 1.0f);
 	void ScrollRelativeDirect(vec2 ScrollAmount);
 	void DoEdgeScrolling();

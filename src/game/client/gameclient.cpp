@@ -2892,7 +2892,7 @@ void CGameClient::ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld)
 
 void CGameClient::OnPredict()
 {
-	const bool CollectTaterPlusPerf = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 17 && m_Snap.m_LocalClientId >= 0;
+	const bool CollectTaterPlusPerf = g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && (FastInputMode() == 17 || FastInputMode() == 20) && m_Snap.m_LocalClientId >= 0;
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
 	constexpr int64_t PerfFrequency = 1000000000;
 	const int64_t PredictionStart = CollectTaterPlusPerf ? time_get_nanoseconds().count() : 0;
@@ -4550,7 +4550,7 @@ void CGameClient::UpdateSpectatorCursor()
 bool CGameClient::TcTaterPlusUpdateDiagState()
 {
 	const int Mode = FastInputMode();
-	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || (Mode != 17 && Mode != 18 && Mode != 19))
+	if(g_Config.m_TcFastInputDiag == 0 || g_Config.m_TcFastInput == 0 || (Mode != 17 && Mode != 18 && Mode != 19 && Mode != 20))
 	{
 		for(auto &Stats : m_aTaterPlusPerfStats)
 			Stats = {};
@@ -4577,6 +4577,7 @@ void CGameClient::UpdateRenderedCharacters()
 		for(auto &State : m_aTaterDiagState)
 			State = {};
 	const bool TaterPlusPerfEnabled = TcTaterPlusUpdateDiagState();
+	const bool MeasuredWork = FastInputMode() == 17 || FastInputMode() == 20;
 	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
 	m_aTaterPlusPerfStats[PerfConnection].m_SampleDiag = {};
 	m_aTaterPlusPerfStats[PerfConnection].m_CollectSample = TaterPlusPerfEnabled;
@@ -4726,13 +4727,14 @@ void CGameClient::UpdateRenderedCharacters()
 				// 相邻本地角色渲染采样点间隔；包含主循环等待，不是 GPU 耗时。
 				const auto Frame = Stats.m_FrameDiag.AddFrame(time_get_nanoseconds().count(), PredFrozen, SnapFrozen, m_TaterPlusFrameLogLimiter);
 				if(Frame.m_ShouldLog)
-					log_info("tater-diag", "[DEBUG-TATER-FRAME] connection=%d interval_us=%lld prediction_us=%lld extra_us=%lld sample_us=%lld pred_change=%d snap_change=%d pred_frozen=%d snap_frozen=%d freeze_ticks=%d freeze_end=%d pred_deep=%d pred_live=%d snap_deep=%d snap_live=%d game_tick=%d pred_tick=%d freeze_adjusted=%d mode=%d ahead_ticks=%.3f frame_delta=%.2f prediction_delta=%.2f fallback_flags=%d",
-						PerfConnection, static_cast<long long>(Frame.m_IntervalUs), static_cast<long long>(FastInputMode() == 17 ? Frame.m_PredictionUs : -1),
-						static_cast<long long>(FastInputMode() == 17 ? Frame.m_ExtraUs : -1), static_cast<long long>(FastInputMode() == 17 ? Frame.m_SampleUs : -1),
+					log_info("tater-diag", "[DEBUG-TATER-FRAME] connection=%d interval_us=%lld prediction_us=%lld extra_us=%lld sample_us=%lld pred_change=%d snap_change=%d pred_frozen=%d snap_frozen=%d freeze_ticks=%d freeze_end=%d pred_deep=%d pred_live=%d snap_deep=%d snap_live=%d game_tick=%d pred_tick=%d freeze_adjusted=%d mode=%d ahead_ticks=%.3f frame_delta=%.2f prediction_delta=%.2f fallback_flags=%d render_id=%llu predict_includes_extra=1",
+						PerfConnection, static_cast<long long>(Frame.m_IntervalUs), static_cast<long long>(MeasuredWork ? Frame.m_PredictionUs : -1),
+						static_cast<long long>(MeasuredWork ? Frame.m_ExtraUs : -1), static_cast<long long>(MeasuredWork ? Frame.m_SampleUs : -1),
 						Frame.m_PredFreezeChange, Frame.m_SnapFreezeChange, PredFrozen, SnapFrozen, pChar->m_FreezeTime, Data.m_FreezeEnd,
 						pChar->Core()->m_DeepFrozen, pChar->Core()->m_LiveFrozen, Data.m_DeepFrozen, Data.m_LiveFrozen,
 						Client()->GameTick(PerfConnection), Client()->PredGameTick(PerfConnection), g_Config.m_TcRemoveAnti,
-						FastInputMode(), Stats.m_SampleDiag.m_AheadTicks, Stats.m_FrameDelta, Stats.m_PredictionDifference, Stats.m_SampleDiag.m_FallbackFlags);
+						FastInputMode(), Stats.m_SampleDiag.m_AheadTicks, Stats.m_FrameDelta, Stats.m_PredictionDifference, Stats.m_SampleDiag.m_FallbackFlags,
+						static_cast<unsigned long long>(Client()->RenderFrameId()));
 			}
 			else
 				Stats.BreakFrameSequence();
@@ -4743,19 +4745,19 @@ void CGameClient::UpdateRenderedCharacters()
 	}
 
 	m_aTaterPlusPerfStats[PerfConnection].m_CollectSample = false;
-	if(TaterPlusPerfEnabled && FastInputMode() == 17)
+	if(TaterPlusPerfEnabled && MeasuredWork)
 	{
 		const int64_t Now = time_get();
 		const int64_t Frequency = time_freq();
 		auto &Stats = m_aTaterPlusPerfStats[PerfConnection];
 		if(Stats.ReadyToLog(Now, Frequency))
 		{
-			log_info("tater-diag", "[DEBUG-TATER-PERF] predict_calls=%d predict_us=%lld predict_max_us=%lld extra_ticks=%d extra_us=%lld extra_max_us=%lld sample_calls=%d sample_us=%lld sample_max_us=%lld scans=%d tile_reads=%d tile_cache_hits=%d fallback_hazard=%d fallback_invalid=%d frame_delta_max=%.2f prediction_delta_max=%.2f hook=%d",
+			log_info("tater-diag", "[DEBUG-TATER-PERF] predict_calls=%d predict_us=%lld predict_max_us=%lld extra_ticks=%d extra_us=%lld extra_max_us=%lld sample_calls=%d sample_us=%lld sample_max_us=%lld scans=%d tile_reads=%d tile_cache_hits=%d fallback_hazard=%d fallback_invalid=%d frame_delta_max=%.2f prediction_delta_max=%.2f hook=%d mode=%d predict_includes_extra=1",
 				Stats.m_PredictionCalls, static_cast<long long>(Stats.m_PredictionUs), static_cast<long long>(Stats.m_MaxPredictionUs),
 				Stats.m_ExtraTicks, static_cast<long long>(Stats.m_ExtraTickUs), static_cast<long long>(Stats.m_MaxExtraTickUs),
 				Stats.m_SampleCalls, static_cast<long long>(Stats.m_SampleUs), static_cast<long long>(Stats.m_MaxSampleUs),
 				Stats.m_HazardChecks, Stats.m_TileReads, Stats.m_TileCacheHits, Stats.m_FallbackHazard, Stats.m_FallbackInvalid,
-				Stats.m_MaxFrameDelta, Stats.m_MaxPredictionDifference, Stats.m_HookState);
+				Stats.m_MaxFrameDelta, Stats.m_MaxPredictionDifference, Stats.m_HookState, FastInputMode());
 			Stats.ResetWindow(Now);
 		}
 	}
@@ -5877,6 +5879,25 @@ void CGameClient::TcTaterInputDiag(int ClientId, int Reason, int Tick, vec2 Base
 
 vec2 CGameClient::TcCloudPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 RegularPos)
 {
+	const bool CollectPerf = ClientId == m_Snap.m_LocalClientId && g_Config.m_TcFastInputDiag != 0 && g_Config.m_TcFastInput != 0 && FastInputMode() == 20;
+	const int PerfConnection = std::clamp(g_Config.m_ClDummy, 0, NUM_DUMMIES - 1);
+	constexpr int64_t PerfFrequency = 1000000000;
+	const int64_t SampleStart = CollectPerf ? time_get_nanoseconds().count() : 0;
+	auto *pDiag = CollectPerf ? m_aTaterPlusPerfStats[PerfConnection].SampleDiag(true) : nullptr;
+	int HazardChecks = 0;
+	int TileReads = 0;
+	int TileCacheHits = 0;
+	const auto RecordSample = [&](vec2 Pos, int Flags) {
+		if(CollectPerf)
+		{
+			if(pDiag)
+				pDiag->m_FallbackFlags |= Flags;
+			const int Reason = Flags == 0 ? 0 : (Flags & FastInput::CTaterPlusSampleDiag::HAZARD) != 0 ? 1 : 2;
+			m_aTaterPlusPerfStats[PerfConnection].AddSample(time_get(),
+				FastInput::ElapsedMicroseconds(SampleStart, time_get_nanoseconds().count(), PerfFrequency), HazardChecks, TileReads, TileCacheHits, Reason);
+		}
+		return Pos;
+	};
 	const int UpperTick = SnapshotInputMaxTick(ClientId);
 	int TargetTick = BaseTick;
 	float TargetIntra = BaseIntra;
@@ -5884,22 +5905,28 @@ vec2 CGameClient::TcCloudPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 	if(ClientId < 0 || ClientId >= MAX_CLIENTS || BaseTick <= 0 || TargetTick < BaseTick ||
 		TargetTick - BaseTick > 5 || TargetTick > UpperTick ||
 		!std::isfinite(BaseIntra) || BaseIntra < 0.0f || BaseIntra > 1.0f)
-		return RegularPos;
+		return RecordSample(RegularPos, std::isfinite(BaseIntra) ? FastInput::CTaterPlusSampleDiag::INVALID_SLOTS : FastInput::CTaterPlusSampleDiag::NONFINITE);
 	const auto &Data = m_aClients[ClientId];
 	for(int Tick = BaseTick - 1; Tick <= TargetTick; ++Tick)
 		if(Data.m_aPredTick[Tick % 200] != Tick || !FastInput::FinitePos(Data.m_aPredPos[Tick % 200]))
-			return RegularPos;
+			return RecordSample(RegularPos, Data.m_aPredTick[Tick % 200] != Tick ? FastInput::CTaterPlusSampleDiag::INVALID_SLOTS : FastInput::CTaterPlusSampleDiag::NONFINITE);
 
 	FastInput::CTaterPlusTileCache TileCache;
 	const auto ReadTiles = [&](int Index, int &GameTile, int &FrontTile) {
 		if(!TileCache.TryGet(Index, GameTile, FrontTile))
 		{
+			if(CollectPerf)
+				TileReads += 2;
 			GameTile = Collision()->GetTileIndex(Index);
 			FrontTile = Collision()->GetFrontTileIndex(Index);
 			TileCache.Store(Index, GameTile, FrontTile);
 		}
+		else if(CollectPerf)
+			++TileCacheHits;
 	};
 	const auto IsHazard = [&](vec2 Pos) {
+		if(CollectPerf)
+			++HazardChecks;
 		int GameTile;
 		int FrontTile;
 		ReadTiles(Collision()->GetPureMapIndex(Pos), GameTile, FrontTile);
@@ -5916,24 +5943,26 @@ vec2 CGameClient::TcCloudPlusSamplePos(int ClientId, int BaseTick, float BaseInt
 		return false;
 	};
 	// 普通时间线已落水时交还普通位置，不用滞后的冻结时钟把角色拉回岸上。
-	if(!FastInput::FinitePos(RegularPos) || IsHazard(RegularPos))
-		return RegularPos;
+	if(!FastInput::FinitePos(RegularPos))
+		return RecordSample(RegularPos, FastInput::CTaterPlusSampleDiag::NONFINITE);
+	if(IsHazard(RegularPos))
+		return RecordSample(RegularPos, FastInput::CTaterPlusSampleDiag::HAZARD);
 	vec2 Previous = mix(Data.m_aPredPos[(BaseTick - 1) % 200], Data.m_aPredPos[BaseTick % 200], BaseIntra);
 	if(IsHazard(Previous))
-		return RegularPos;
+		return RecordSample(RegularPos, FastInput::CTaterPlusSampleDiag::HAZARD);
 	// 只约束额外路径；逐 tick 检查，遇到危险取最后安全点，传送跳变不直线外推。
 	for(int Tick = BaseTick; Tick <= TargetTick; ++Tick)
 	{
 		const float SegmentDistance = distance(Data.m_aPredPos[(Tick - 1) % 200], Data.m_aPredPos[Tick % 200]);
 		if(!std::isfinite(SegmentDistance) || SegmentDistance > 256.0f)
-			return Previous;
+			return RecordSample(Previous, std::isfinite(SegmentDistance) ? FastInput::CTaterPlusSampleDiag::INVALID_PATH : FastInput::CTaterPlusSampleDiag::NONFINITE);
 		const vec2 Candidate = Tick == TargetTick ? mix(Data.m_aPredPos[(Tick - 1) % 200], Data.m_aPredPos[Tick % 200], TargetIntra) : Data.m_aPredPos[Tick % 200];
 		vec2 LastSafe = Previous;
 		if(!FastInput::TaterPlusSegmentSafe(Previous, Candidate, IsHazard, &LastSafe))
-			return LastSafe;
+			return RecordSample(LastSafe, FastInput::CTaterPlusSampleDiag::HAZARD);
 		Previous = Candidate;
 	}
-	return Previous;
+	return RecordSample(Previous, 0);
 }
 
 vec2 CGameClient::TcTaterPlusSamplePos(int ClientId, int BaseTick, float BaseIntra, vec2 BasePos)

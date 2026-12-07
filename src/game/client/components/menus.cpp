@@ -144,7 +144,10 @@ int CMenus::DoButton_Menu(CButtonContainer *pButtonContainer, const char *pText,
 		if(LiquidGlass)
 		{
 			if(Ui()->IsRectClipped(*pRect, 6.0f))
+			{
+				Ui()->ObserveLabel(*pRect, pText);
 				return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, Flags);
+			}
 			// 规范 §5.3 pill-btn + §4.3 按下缩放 0.962：统一按钮胶囊圆角与字号上限
 			const CUIRect DrawRect = TClientLiquidGlass::ScaleRectCenter(*pRect, TClientLiquidGlass::SamplePressScale(pButtonContainer, Ui()->CheckActiveItem(pButtonContainer), Ui()->HotItem() == pButtonContainer));
 			Text = DrawRect;
@@ -338,7 +341,10 @@ int CMenus::DoButton_CheckBox_Common(const void *pId, const char *pText, const c
 		if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
 		{
 			if(Ui()->IsRectClipped(*pRect, 6.0f))
+			{
+				Ui()->ObserveLabel(*pRect, pText);
 				return Ui()->DoButtonLogic(pId, 0, pRect, Flags);
+			}
 			const bool Checkable = *pBoxText == 'X';
 			const bool Indeterminate = *pBoxText == 'O';
 			const bool IsNumericControl = (*pBoxText >= '0' && *pBoxText <= '9') || *pBoxText == '-';
@@ -3252,6 +3258,9 @@ extern bool g_TClientResetIngameQuickSettings;
 
 void CMenus::OnRender()
 {
+	const bool SearchSettingsIngame = Client()->State() == IClient::STATE_ONLINE || Client()->State() == IClient::STATE_DEMOPLAYBACK;
+	if(!IsActive() || (!SearchSettingsIngame && m_ShowStart) || (SearchSettingsIngame ? m_GamePage : m_MenuPage) != PAGE_SETTINGS)
+		CancelSettingsSearchReveal();
 	if(!IsActive() || Client()->State() != IClient::STATE_ONLINE || m_GamePage != PAGE_SETTINGS)
 		g_TClientResetIngameQuickSettings = true;
 

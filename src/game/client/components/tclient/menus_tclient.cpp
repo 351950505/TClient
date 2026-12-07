@@ -5039,16 +5039,16 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
 	Ui()->DoLabel(&Label, TCLocalize("Drown board"), HeadlineFontSize, TEXTALIGN_ML);
 	LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
-	g_Config.m_TcDrownBoardColumns = 133; // 1 Freezes + 4 Saves + 128 Player hooks
-	g_Config.m_TcDrownBoardResetOnWipe = 1; // 全队冻结后等全员死亡才重置，默认开启
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcDrownBoard, TCLocalize("Show the team drown board on Gores maps"), &g_Config.m_TcDrownBoard, &LeftView, LineSize);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcDrownBoardIncludeTeam0, TCLocalize("Include Team 0"), &g_Config.m_TcDrownBoardIncludeTeam0, &LeftView, LineSize);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcDrownBoardShowTee, TCLocalize("Show player Tee"), &g_Config.m_TcDrownBoardShowTee, &LeftView, LineSize);
 	LeftView.HSplitTop(LineSize, &Button, &LeftView);
 	Ui()->DoScrollbarOption(&g_Config.m_TcDrownBoardMaxPlayers, &g_Config.m_TcDrownBoardMaxPlayers, &Button, TCLocalize("Players shown"), 1, 16, &CUi::ms_LinearScrollbarScale, 0, "");
 	LeftView.HSplitTop(LineSize, &Button, &LeftView);
-	Ui()->DoScrollbarOption(&g_Config.m_TcDrownBoardOpacity, &g_Config.m_TcDrownBoardOpacity, &Button, TCLocalize("Board opacity"), 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
-	LeftView.HSplitTop(LineSize, &Label, &LeftView);
+		Ui()->DoScrollbarOption(&g_Config.m_TcDrownBoardOpacity, &g_Config.m_TcDrownBoardOpacity, &Button, TCLocalize("Board opacity"), 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
+		LeftView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : LineSize, &Button, &LeftView);
+		Ui()->DoScrollbarOption(&g_Config.m_TcDrownBoardScale, &g_Config.m_TcDrownBoardScale, &Button, TCLocalize("Drown board scale"), 50, 200, &CUi::ms_LinearScrollbarScale, 0, "%");
+		LeftView.HSplitTop(LineSize, &Label, &LeftView);
 	Ui()->DoLabel(&Label, TCLocalize("Counts drownings, saves (the tee leaves freeze) and player hooks for your DDRace team. Only shown on Gores maps."), EditBoxFontSize, TEXTALIGN_TL);
 
 	// Keep the preference accessible offline, even without a Gores connection.

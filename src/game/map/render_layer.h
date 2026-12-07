@@ -50,7 +50,9 @@ public:
 	int m_RenderType = 0;
 	int m_EntityOverlayVal = 0;
 	bool m_CutoutFreezeOutlines = false;
+	bool m_CutoutTeleOutlines = false;
 	int m_FreezeOutlineWidth = 0;
+	int m_TeleOutlineWidth = 0;
 	CFreezeOutlineMapView m_FreezeOutlineMap;
 	vec2 m_Center = vec2(0.0f, 0.0f);
 	float m_Zoom = 0.0f;
@@ -297,6 +299,7 @@ protected:
 	ColorRGBA GetRenderColor(const CRenderLayerParams &Params) const override { return ColorRGBA(1.0f, 1.0f, 1.0f, Params.m_EntityOverlayVal / 100.0f); }
 	IGraphics::CTextureHandle GetTexture() const override;
 	bool ShouldCutoutFreezeOutlines(const CRenderLayerParams &Params) const;
+	bool ShouldCutoutTeleOutlines(const CRenderLayerParams &Params) const;
 	void RenderTilemapWithFreezeCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags);
 	void RenderTileBorderForCutout(const ColorRGBA &Color, const CRenderLayerParams &Params);
 };
@@ -343,6 +346,7 @@ protected:
 private:
 	std::optional<CRenderLayerTile::CTileLayerVisuals> m_VisualTeleNumbers;
 	CTeleTile *m_pTeleTiles;
+	void RenderTelemapWithCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags);
 };
 
 class CRenderLayerEntitySpeedup final : public CRenderLayerEntityBase

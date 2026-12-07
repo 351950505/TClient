@@ -2630,16 +2630,12 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 		}
 	}
 
-	// ---- 第一行：左侧分类胶囊组 + "+ 添加分类" | 右侧搜索框 + "↻ 刷新列表" ----
-	CUIRect RightTop, CatArea, SearchField, RefreshBtn;
+	// ---- 第一行：左侧分类胶囊组 + "+ 添加分类" | 右侧搜索框 ----
+	CUIRect CatArea, SearchField;
 	const float RightWidth = std::clamp(TopRow.w * 0.48f, std::min(TClientLiquidGlass::Px(240.0f), TopRow.w * 0.44f), TopRow.w * 0.54f);
-	TopRow.VSplitRight(RightWidth, &CatArea, &RightTop);
+	TopRow.VSplitRight(RightWidth, &CatArea, &SearchField);
 	CatArea.VSplitRight(Gap, &CatArea, nullptr);
 
-	// 刷新按钮 + 搜索框
-	const float RefreshW = std::min(TClientLiquidGlass::Px(96.0f), RightTop.w * 0.42f);
-	RightTop.VSplitRight(RefreshW, &SearchField, &RefreshBtn);
-	SearchField.VSplitRight(Gap, &SearchField, nullptr);
 	static CLineInput s_FilterInput(g_Config.m_BrFilterString, sizeof(g_Config.m_BrFilterString));
 	if(!Ui()->IsPopupOpen() && Input()->KeyPress(KEY_F) && Input()->ModifierIsPressed())
 	{
@@ -2654,23 +2650,7 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 		GameClient()->m_Tooltips.DoToolTip(&s_FilterInput, &SearchField, s_aSearchTip);
 	}
 
-	// 刷新按钮
-	static CButtonContainer s_RefreshBtn;
-	const bool Refreshing = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
-		{
-			const CUIRect RefreshDraw = TClientLiquidGlass::ScaleRectCenter(RefreshBtn, TClientLiquidGlass::SamplePressScale(&s_RefreshBtn, Ui()->CheckActiveItem(&s_RefreshBtn), Ui()->HotItem() == &s_RefreshBtn));
-			const bool Hot = Ui()->HotItem() == &s_RefreshBtn;
-			TClientLiquidGlass::DrawPillButton(Graphics(), RefreshDraw, Hot, false, g_Config.m_TcUiLiquidGlass);
-			char aRefLabel[64];
-			str_format(aRefLabel, sizeof(aRefLabel), Refreshing ? "%s…" : "%s", TCLocalize("Refresh list"));
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
-			Ui()->DoLabel(&RefreshDraw, aRefLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-		}
-		if(Ui()->DoButtonLogic(&s_RefreshBtn, 0, &RefreshBtn, BUTTONFLAG_LEFT) || (!Ui()->IsPopupOpen() && (Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))))
-			RefreshBrowserTab(true);
-
-		// 分类胶囊组 + "+ 添加分类" 按钮
+	// 分类胶囊组 + "+ 添加分类" 按钮
 		CUIRect CatPillRect, AddCatBtnRect;
 		const float AddCatW = std::min(TClientLiquidGlass::Px(94.0f), CatArea.w * 0.34f);
 		CatArea.VSplitRight(AddCatW, &CatPillRect, &AddCatBtnRect);
@@ -2899,14 +2879,16 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 	RenderServerbrowserServerList(ServerList, WasListboxItemActivated);
 	RenderServerbrowserToolBox(ToolBox);
 
-	// ---- 第四行：地址框 + 复制地址 + 进入服务器 + 在线统计 ----
-	CUIRect AddrInputRect, CopyBtnRect, JoinBtnRect, StatsRect;
+	// ---- 第四行：地址框 + 复制地址 + 进入服务器 + 刷新列表 + 在线统计 ----
+	CUIRect AddrInputRect, CopyBtnRect, JoinBtnRect, RefreshBtnRect, StatsRect;
 	const float AddrW = std::min(TClientLiquidGlass::Px(280.0f), BottomRow.w * 0.36f);
 	BottomRow.VSplitLeft(AddrW, &AddrInputRect, &BottomRow);
 	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
 	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(84.0f), BottomRow.w * 0.30f), &CopyBtnRect, &BottomRow);
 	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
-	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(104.0f), BottomRow.w * 0.45f), &JoinBtnRect, &StatsRect);
+	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(104.0f), BottomRow.w * 0.45f), &JoinBtnRect, &BottomRow);
+	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
+	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(96.0f), BottomRow.w * 0.42f), &RefreshBtnRect, &StatsRect);
 
 	static CLineInput s_ServerAddressInput(g_Config.m_UiServerAddress, sizeof(g_Config.m_UiServerAddress));
 	s_ServerAddressInput.SetEmptyText("127.0.0.1:8303");
@@ -2935,7 +2917,23 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 					Connect(g_Config.m_UiServerAddress);
 			}
 
-	{
+			// 刷新列表（进入服务器右侧）
+			{
+				static CButtonContainer s_RefreshBtn;
+				const bool Refreshing = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
+				const CUIRect RefreshDraw = TClientLiquidGlass::ScaleRectCenter(RefreshBtnRect, TClientLiquidGlass::SamplePressScale(&s_RefreshBtn, Ui()->CheckActiveItem(&s_RefreshBtn), Ui()->HotItem() == &s_RefreshBtn));
+				const bool Hot = Ui()->HotItem() == &s_RefreshBtn;
+				TClientLiquidGlass::DrawPillButton(Graphics(), RefreshDraw, Hot, false, g_Config.m_TcUiLiquidGlass);
+				char aRefLabel[64];
+				str_format(aRefLabel, sizeof(aRefLabel), Refreshing ? "%s…" : "%s", TCLocalize("Refresh list"));
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+				Ui()->DoLabel(&RefreshDraw, aRefLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_RefreshBtn, 0, &RefreshBtnRect, BUTTONFLAG_LEFT) || (!Ui()->IsPopupOpen() && (Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed()))))
+					RefreshBrowserTab(true);
+			}
+
+		{
 		int TotalPlayers = 0;
 		for(int i = 0; i < ServerBrowser()->NumSortedServers(); ++i)
 			TotalPlayers += ServerBrowser()->SortedGet(i)->m_NumFilteredPlayers;

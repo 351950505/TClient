@@ -27,9 +27,9 @@ namespace tclient_hook_tile
 		return CachedFrame != CurrentFrame || CachedClientId != ClientId;
 	}
 
-	inline bool FreezeHighlightMarked(bool Enabled, bool PredictedTarget, bool HookedTarget, bool Frozen)
+	inline bool FreezeHighlightMarked(bool Enabled, bool PredictedTarget, bool HookedTarget, bool Frozen, bool ViewFrozen)
 	{
-		return Enabled && PredictedTarget && !HookedTarget && Frozen;
+		return Enabled && PredictedTarget && !HookedTarget && Frozen && !ViewFrozen;
 	}
 
 	inline bool SegmentBoundsMayIntersect(vec2 Start, vec2 End, vec2 Point, float Radius)

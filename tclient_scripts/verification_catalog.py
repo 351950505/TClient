@@ -43,6 +43,13 @@ SUITES = [
         "evidence": "生产搜索匹配与提取的设置缓存/过滤/点击路由（不启动客户端）", "timeout": 90,
     },
     {
+        "id": "tele-cutout-runtime", "type": "python", "path": "tclient_scripts/test_tele_cutout_runtime.py",
+        "requires_build_dir": True,
+        "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
+        "groups": ["native", "runtime"], "quick": False,
+        "evidence": "实际 RenderTelemap 绘制矩形与现场叠层夹具（无 GPU、编号叠加或客户端实机）", "timeout": 90,
+    },
+    {
         "id": "release-offline", "type": "python", "path": "tclient_scripts/test_release_orchestrator.py",
         "args": ["DryRunTests", "ReleaseBodyEncodingTests", "MasterSyncParsingTests", "PublishTests",
                  "FullReleaseWorkflowTests", "ReleaseArchiveValidationTests"],

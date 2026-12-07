@@ -1720,9 +1720,12 @@ void CPlayers::OnRender()
 	const int HookPredictTargetId = pHookPredictLanding ? pHookPredictLanding->m_PlayerId : -1;
 	// 实际钩中的目标用于屏蔽预判染色：只提示尚未被钩中的候选目标。
 	int HookHeldId = -1;
+	bool HookPredictViewFrozen = false;
 	if(in_range(HookPredictViewId, MAX_CLIENTS - 1))
 	{
-		const auto &ViewChar = GameClient()->m_aClients[HookPredictViewId].m_RenderCur;
+		const auto &ViewClient = GameClient()->m_aClients[HookPredictViewId];
+		HookPredictViewFrozen = ViewClient.m_FreezeEnd != 0 || ViewClient.m_LiveFrozen;
+		const auto &ViewChar = ViewClient.m_RenderCur;
 		if(ViewChar.m_HookState == HOOK_GRABBED && in_range(ViewChar.m_HookedPlayer, MAX_CLIENTS - 1))
 			HookHeldId = ViewChar.m_HookedPlayer;
 	}
@@ -1821,11 +1824,11 @@ void CPlayers::OnRender()
 		else
 			Alpha = 0.0f;
 
-		// 预判冻结 tee 染色：冻结且未被实际钩中的预测目标立即亮，钩中或解冻立即灭。
+		// 预判冻结 tee 染色：视角主人未冻结时，未被实际钩中的冻结目标立即亮。
 		// 卡锤染色仍优先于预判，避免两个高亮颜色叠在一起。
 		const bool HookPredictFrozenMarked = tclient_hook_tile::FreezeHighlightMarked(
 			g_Config.m_TcHookTileHighlightFreeze != 0, i == HookPredictTargetId, i == HookHeldId,
-			GameClient()->m_aClients[i].m_FreezeEnd != 0 || GameClient()->m_aClients[i].m_LiveFrozen);
+			GameClient()->m_aClients[i].m_FreezeEnd != 0 || GameClient()->m_aClients[i].m_LiveFrozen, HookPredictViewFrozen);
 		float &HookPredictAlpha = m_aHookPredictHighlightAlpha[i];
 		HookPredictAlpha = tclient_hook_tile::FreezeHighlightAlpha(HookPredictFrozenMarked);
 		if(Alpha <= 0.001f && HookPredictAlpha > 0.001f)

@@ -124,18 +124,22 @@ expect(!/TcOutlineOpacity|Outline opacity multiplier/.test(outlineSection), '隐
 const outlineRenderStart = OUTLINES_CPP.indexOf('void COutlines::OnRender()');
 const outlineRender = OUTLINES_CPP.slice(outlineRenderStart);
 expect(outlineRenderStart >= 0 && outlineRender.includes('MakeFreezeOutlineGeometry'), 'Outline strokes use shared edge geometry');
-expect(outlineRender.includes('Type == OUTLINE_FREEZE') && outlineRender.includes('g_Config.m_TcOutlineTransparent'), 'Freeze cutout retains its outline-width geometry');
-expect(/if\(g_Config\.m_TcOutlineTransparent && Type == OUTLINE_FREEZE\)\s*continue;[\s\S]*?QuadsDrawTL\(/.test(outlineRender), '镂空模式必须在绘制前跳过原冻结描边');
+expect(outlineRender.includes('Type == OUTLINE_FREEZE') && outlineRender.includes('Type == OUTLINE_TELE') && outlineRender.includes('g_Config.m_TcOutlineTransparent'), 'Freeze/tele cutout retains its outline-width geometry');
+expect(/if\(g_Config\.m_TcOutlineTransparent && \(Type == OUTLINE_FREEZE \|\| Type == OUTLINE_TELE\)\)\s*continue;[\s\S]*?QuadsDrawTL\(/.test(outlineRender), '镂空模式必须在绘制前跳过原冻结/传送描边');
 expect(!OUTLINES_CPP.includes('m_TcOutlineOpacity'), 'Freeze-band cutout has no unrelated opacity slider');
 const mapLayers = READ('src', 'game', 'client', 'components', 'maplayers.cpp');
-expect(mapLayers.includes('m_CutoutFreezeOutlines') && mapLayers.includes('m_FreezeOutlineMap') && mapLayers.includes('m_FreezeOutlineWidth'), 'Pass the enabled outline map and configured width into entity tile rendering');
+expect(mapLayers.includes('m_CutoutFreezeOutlines') && mapLayers.includes('m_FreezeOutlineMap') && mapLayers.includes('m_FreezeOutlineWidth') && mapLayers.includes('m_CutoutTeleOutlines') && mapLayers.includes('m_TeleOutlineWidth'), 'Pass the enabled outline map and configured freeze/tele widths into entity tile rendering');
 const renderLayer = READ('src', 'game', 'map', 'render_layer.cpp');
-expect(renderLayer.includes('RenderTilemapWithFreezeCutout') && renderLayer.includes('ShouldCutoutFreezeOutlines'), 'Apply tile cutout to both buffered and immediate entity layer paths');
+expect(renderLayer.includes('RenderTilemapWithFreezeCutout') && renderLayer.includes('ShouldCutoutFreezeOutlines') && renderLayer.includes('RenderTelemapWithCutout') && renderLayer.includes('ShouldCutoutTeleOutlines'), 'Apply tile cutout to both buffered and immediate entity layer paths for freeze and tele');
 const renderMap = READ('src', 'game', 'map', 'render_map.cpp');
 expect(/RenderMap\(\)->RenderTilemap\(m_pTiles,[^;]*&Params\.m_FreezeOutlineMap,\s*Params\.m_FreezeOutlineWidth,/.test(renderLayer) &&
 	/TILE_FREEZE \|\|[^;]*?TILE_DFREEZE \|\|[^;]*?TILE_LFREEZE[^;]*?const auto Cutout = MakeFreezeOutlineGeometry\(\*pFreezeOutlineMap, x, y, FREEZE_OUTLINE_FREEZE, FreezeOutlineWidth,[^;]*;\s*if\(Cutout\.m_NumBand > 0\)[\s\S]*?for\(int i = 0; i < Cutout\.m_NumInterior; \+\+i\)\s*\{\s*const auto &Rect = Cutout\.m_aInterior\[i\];\s*DrawSubTile\(Rect\.[^;]+;\s*\}\s*DidDrawCutout = true;[\s\S]*?if\(!DidDrawCutout &&/.test(renderMap),
 	'Game/Front 只用冻结宽度裁实际冻结贴图区块，不再补画完整冻结贴图');
-const outlineHelp = 'Cut the freeze texture beneath exposed outline-width strips so the background shows through. Frozen tiles still freeze your Tee.';
+expect(/RenderMap\(\)->RenderTelemap\(m_pTeleTiles,[^;]*&Params\.m_FreezeOutlineMap,\s*Params\.m_TeleOutlineWidth\)/.test(renderLayer) &&
+	/const auto Cutout = MakeFreezeOutlineGeometry\(TeleOutlineMap, 1, 1, FREEZE_OUTLINE_TELE, OutlineWidth, false, true\)[\s\S]*?for\(int i = 0; i < Cutout\.m_NumInterior; \+\+i\)[\s\S]*?DidDrawCutout = true;/.test(renderMap) &&
+	!/pOutlineMap->TypeAt\(x, y\) == FREEZE_OUTLINE_TELE/.test(renderMap),
+	'Tele 使用独立邻域与传送宽度裁贴图，冻结叠层不阻止裁切；实际绘制由 tele-cutout-runtime 回归');
+const outlineHelp = 'Cut the freeze or tele texture beneath exposed outline-width strips so the layer beneath shows through. Frozen tiles still freeze your Tee; teleporters still teleport.';
 expect(entries.some(entry => entry.name === 'TcOutlineTransparent' && entry.help === outlineHelp), 'Help describes the cutout while preserving gameplay freeze');
 for(const key of ['Cut out freeze borders', outlineHelp])
   expect(SC.has('\n' + key), `简体词典缺少冻结边带镂空说明: ${key}`);

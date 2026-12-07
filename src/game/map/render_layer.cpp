@@ -1494,6 +1494,12 @@ bool CRenderLayerEntityBase::ShouldCutoutFreezeOutlines(const CRenderLayerParams
 		Params.m_FreezeOutlineMap.m_pTypes && Params.m_FreezeOutlineWidth > 0;
 }
 
+bool CRenderLayerEntityBase::ShouldCutoutTeleOutlines(const CRenderLayerParams &Params) const
+{
+	return Params.m_CutoutTeleOutlines && Params.m_EntityOverlayVal > 0 &&
+		Params.m_FreezeOutlineMap.m_pTypes && Params.m_TeleOutlineWidth > 0;
+}
+
 void CRenderLayerEntityBase::RenderTilemapWithFreezeCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags)
 {
 	RenderMap()->RenderTilemap(m_pTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, RenderFlags,
@@ -1655,8 +1661,28 @@ void CRenderLayerEntityTele::Unload()
 	}
 }
 
+void CRenderLayerEntityTele::RenderTelemapWithCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags)
+{
+	RenderMap()->RenderTelemap(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, RenderFlags,
+		&Params.m_FreezeOutlineMap, Params.m_TeleOutlineWidth);
+}
+
 void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
 {
+	if(ShouldCutoutTeleOutlines(Params))
+	{
+		if(Params.m_RenderTileBorder)
+			RenderTileBorderForCutout(Color, Params);
+		Graphics()->BlendNormal();
+		RenderTelemapWithCutout(Color, Params, LAYERRENDERFLAG_TRANSPARENT);
+		if(Params.m_RenderText)
+		{
+			Graphics()->TextureSet(m_pMapImages->GetOverlayCenter());
+			RenderTileLayer(Color, Params, &m_VisualTeleNumbers.value());
+		}
+		return;
+	}
+
 	RenderTileLayer(Color, Params);
 	if(Params.m_RenderText)
 	{
@@ -1667,6 +1693,15 @@ void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(const ColorRGBA &Colo
 
 void CRenderLayerEntityTele::RenderTileLayerNoTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
 {
+	if(ShouldCutoutTeleOutlines(Params))
+	{
+		Graphics()->BlendNormal();
+		RenderTelemapWithCutout(Color, Params, (Params.m_RenderTileBorder ? TILERENDERFLAG_EXTEND : 0) | LAYERRENDERFLAG_TRANSPARENT);
+		int OverlayRenderFlags = (Params.m_RenderText ? OVERLAYRENDERFLAG_TEXT : 0) | (Params.m_RenderInvalidTiles ? OVERLAYRENDERFLAG_EDITOR : 0);
+		RenderMap()->RenderTeleOverlay(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, OverlayRenderFlags, Color.a);
+		return;
+	}
+
 	Graphics()->BlendNone();
 	RenderMap()->RenderTelemap(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, (Params.m_RenderTileBorder ? TILERENDERFLAG_EXTEND : 0) | LAYERRENDERFLAG_OPAQUE);
 	Graphics()->BlendNormal();

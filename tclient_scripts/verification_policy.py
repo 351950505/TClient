@@ -54,6 +54,8 @@ def _path_impact(path):
     if path in ("tclient_scripts/test_map_progress_pipeline.py",
                 "tclient_scripts/map_progress_pipeline_fixture.cpp.in"):
         return {"native", "build", "runtime", "ui"}, "C++ 终点进度生命周期夹具需用当前源码构建目录编译：选择相关 native/build/runtime 测试。"
+    if path == "tclient_scripts/test_tele_cutout_runtime.py":
+        return {"native", "build", "runtime"}, "传送绘制夹具需用同树编译器：选择相关 native/build/runtime 测试。"
     if path.startswith(("scripts/", "tclient_scripts/", ".github/")):
         groups = set()
         for tokens, group in _FEATURES:

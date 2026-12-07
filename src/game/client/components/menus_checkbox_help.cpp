@@ -107,7 +107,7 @@ const SCheckBoxHelpEntry g_aCheckBoxHelp[] = {
 
 	{&g_Config.m_TcOutline, "Draw outline strokes around map tiles."},
 	{&g_Config.m_TcOutlineEntities, "Restrict outlines to the entities layer."},
-	{&g_Config.m_TcOutlineTransparent, "Cut the freeze texture beneath exposed outline-width strips so the background shows through. Frozen tiles still freeze your Tee."},
+	{&g_Config.m_TcOutlineTransparent, "Cut the freeze or tele texture beneath exposed outline-width strips so the layer beneath shows through. Frozen tiles still freeze your Tee; teleporters still teleport."},
 	{&g_Config.m_TcPetShow, "Show a small pet following your tee."},
 	{&g_Config.m_TcPingwheel, "Enable the Ping wheel to send signals and show signals received from others."},
 	{&g_Config.m_TcPlayerIndicator, "Radially mark other players around your tee."},

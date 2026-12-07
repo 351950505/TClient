@@ -295,3 +295,43 @@ TEST(FreezeOutlineGeometry, AdjacentFreezeTilesDoNotDuplicateTheirSharedSeam)
 	EXPECT_EQ(Geometry.m_aInterior[0].m_Width, 32);
 	EXPECT_EQ(Geometry.m_aInterior[0].m_Height, 32);
 }
+
+TEST(FreezeOutlineGeometry, TeleCutoutUsesTelePriorityAndConfiguredWidth)
+{
+	int aTypes[9]{};
+	aTypes[4] = FREEZE_OUTLINE_TELE;
+	aTypes[1] = FREEZE_OUTLINE_FREEZE;
+	aTypes[7] = FREEZE_OUTLINE_KILL;
+	const CFreezeOutlineMapView Map{aTypes, 3, 3};
+
+	const int Width = 5;
+	const auto Geometry = MakeFreezeOutlineGeometry(Map, 1, 1, FREEZE_OUTLINE_TELE, Width, false, true);
+	ASSERT_GT(Geometry.m_NumBand, 0);
+
+	bool aBand[32][32]{};
+	bool aInterior[32][32]{};
+	for(int i = 0; i < Geometry.m_NumBand; ++i)
+	{
+		const auto &Band = Geometry.m_aBand[i];
+		for(int Y = Band.m_Y; Y < Band.m_Y + Band.m_Height; ++Y)
+			for(int X = Band.m_X; X < Band.m_X + Band.m_Width; ++X)
+				aBand[Y][X] = true;
+	}
+	for(int i = 0; i < Geometry.m_NumInterior; ++i)
+	{
+		const auto &Rect = Geometry.m_aInterior[i];
+		for(int Y = Rect.m_Y; Y < Rect.m_Y + Rect.m_Height; ++Y)
+			for(int X = Rect.m_X; X < Rect.m_X + Rect.m_Width; ++X)
+				aInterior[Y][X] = true;
+	}
+
+	EXPECT_TRUE(aBand[0][16]); // Freeze is lower priority than tele, so the top edge stays exposed.
+	EXPECT_FALSE(aInterior[0][16]);
+	EXPECT_TRUE(aBand[Width - 1][16]);
+	EXPECT_FALSE(aBand[Width][16]);
+	EXPECT_FALSE(aBand[31][16]); // Kill is higher priority, so it covers the bottom edge.
+	EXPECT_TRUE(aInterior[31][16]);
+	for(int Y = 0; Y < 32; ++Y)
+		for(int X = 0; X < 32; ++X)
+			EXPECT_NE(aBand[Y][X], aInterior[Y][X]);
+}

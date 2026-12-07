@@ -1012,7 +1012,7 @@ void CRenderMap::RenderTuneOverlay(CTuneTile *pTune, int w, int h, float Scale, 
 	Graphics()->MapScreen(ScreenRect);
 }
 
-void CRenderMap::RenderTelemap(CTeleTile *pTele, int w, int h, float Scale, ColorRGBA Color, int RenderFlags)
+void CRenderMap::RenderTelemap(CTeleTile *pTele, int w, int h, float Scale, ColorRGBA Color, int RenderFlags, const CFreezeOutlineMapView *pOutlineMap, int OutlineWidth)
 {
 	CScreenRect ScreenRect = Graphics()->GetScreen();
 
@@ -1103,13 +1103,69 @@ void CRenderMap::RenderTelemap(CTeleTile *pTele, int w, int h, float Scale, Colo
 						y3 = y0 + 1;
 					}
 
-					if(Graphics()->HasTextureArraysSupport())
+					bool DidDrawCutout = false;
+					if(pOutlineMap && pOutlineMap->m_pTypes && OutlineWidth > 0 && pTele[c].m_Number != 0 && x >= 0 && x < w && y >= 0 && y < h)
+					{
+						// 共享图可能被底层冻结覆盖；仅在传送裁切时恢复邻格传送类型，保留高优先级实体。
+						int aOutlineTypes[9];
+						for(int OffsetY = -1; OffsetY <= 1; ++OffsetY)
+						{
+							for(int OffsetX = -1; OffsetX <= 1; ++OffsetX)
+							{
+								const int TileX = std::clamp(x + OffsetX, 0, w - 1);
+								const int TileY = std::clamp(y + OffsetY, 0, h - 1);
+								const auto &Tele = pTele[TileY * w + TileX];
+								const int TeleType = Tele.m_Number != 0 && Tele.m_Type != 0 ? FREEZE_OUTLINE_TELE : FREEZE_OUTLINE_NONE;
+								aOutlineTypes[(OffsetY + 1) * 3 + OffsetX + 1] = std::max(pOutlineMap->TypeAt(x + OffsetX, y + OffsetY), TeleType);
+							}
+						}
+						const CFreezeOutlineMapView TeleOutlineMap{aOutlineTypes, 3, 3};
+						const auto Cutout = MakeFreezeOutlineGeometry(TeleOutlineMap, 1, 1, FREEZE_OUTLINE_TELE, OutlineWidth, false, true);
+						if(Cutout.m_NumBand > 0)
+						{
+							auto DrawSubTile = [&](float Left, float Top, float Right, float Bottom) {
+								auto UvAt = [&](float u, float v) {
+									return vec2(
+										x0 * (1.0f - u) * (1.0f - v) + x1 * u * (1.0f - v) + x2 * u * v + x3 * (1.0f - u) * v,
+										y0 * (1.0f - u) * (1.0f - v) + y1 * u * (1.0f - v) + y2 * u * v + y3 * (1.0f - u) * v);
+								};
+								const vec2 TopLeftUv = UvAt(Left, Top);
+								const vec2 TopRightUv = UvAt(Right, Top);
+								const vec2 BottomRightUv = UvAt(Right, Bottom);
+								const vec2 BottomLeftUv = UvAt(Left, Bottom);
+								const float PosX = x * Scale + Left * Scale;
+								const float PosY = y * Scale + Top * Scale;
+								const float PartWidth = (Right - Left) * Scale;
+								const float PartHeight = (Bottom - Top) * Scale;
+								IGraphics::CQuadItem QuadItem(PosX, PosY, PartWidth, PartHeight);
+								if(Graphics()->HasTextureArraysSupport())
+								{
+									Graphics()->QuadsSetSubsetFree(TopLeftUv.x, TopLeftUv.y, TopRightUv.x, TopRightUv.y, BottomRightUv.x, BottomRightUv.y, BottomLeftUv.x, BottomLeftUv.y, Index);
+									Graphics()->QuadsTex3DDrawTL(&QuadItem, 1);
+								}
+								else
+								{
+									Graphics()->QuadsSetSubsetFree(TopLeftUv.x, TopLeftUv.y, TopRightUv.x, TopRightUv.y, BottomRightUv.x, BottomRightUv.y, BottomLeftUv.x, BottomLeftUv.y);
+									Graphics()->QuadsDrawTL(&QuadItem, 1);
+								}
+							};
+
+							for(int i = 0; i < Cutout.m_NumInterior; ++i)
+							{
+								const auto &Rect = Cutout.m_aInterior[i];
+								DrawSubTile(Rect.m_X / 32.0f, Rect.m_Y / 32.0f, (Rect.m_X + Rect.m_Width) / 32.0f, (Rect.m_Y + Rect.m_Height) / 32.0f);
+							}
+							DidDrawCutout = true;
+						}
+					}
+
+					if(!DidDrawCutout && Graphics()->HasTextureArraysSupport())
 					{
 						Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x2, y2, x3, y3, Index);
 						IGraphics::CQuadItem QuadItem(x * Scale, y * Scale, Scale, Scale);
 						Graphics()->QuadsTex3DDrawTL(&QuadItem, 1);
 					}
-					else
+					else if(!DidDrawCutout)
 					{
 						Graphics()->QuadsSetSubsetFree(x0, y0, x1, y1, x2, y2, x3, y3);
 						IGraphics::CQuadItem QuadItem(x * Scale, y * Scale, Scale, Scale);

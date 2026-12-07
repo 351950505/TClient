@@ -43,12 +43,30 @@ TEST(ClientHookTile, PredictionCacheKeyChangesForNextFrameAndTarget)
 TEST(ClientHookTile, FreezeHighlightRequiresEnabledPredictedUnhookedFrozenTarget)
 {
 	using tclient_hook_tile::FreezeHighlightMarked;
-	EXPECT_FALSE(FreezeHighlightMarked(false, true, false, true));
-	EXPECT_FALSE(FreezeHighlightMarked(false, false, true, true));
-	EXPECT_FALSE(FreezeHighlightMarked(true, false, false, true));
-	EXPECT_FALSE(FreezeHighlightMarked(true, false, true, false));
-	EXPECT_TRUE(FreezeHighlightMarked(true, true, false, true));
-	EXPECT_FALSE(FreezeHighlightMarked(true, false, true, true));
+	EXPECT_FALSE(FreezeHighlightMarked(false, true, false, true, false));
+	EXPECT_FALSE(FreezeHighlightMarked(false, false, true, true, false));
+	EXPECT_FALSE(FreezeHighlightMarked(true, false, false, true, false));
+	EXPECT_FALSE(FreezeHighlightMarked(true, false, true, false, false));
+	EXPECT_TRUE(FreezeHighlightMarked(true, true, false, true, false));
+	EXPECT_FALSE(FreezeHighlightMarked(true, false, true, true, false));
+}
+
+TEST(ClientHookTile, FrozenViewerNeverHighlightsTargets)
+{
+	for(bool Enabled : {false, true})
+		for(bool PredictedTarget : {false, true})
+			for(bool HookedTarget : {false, true})
+				for(bool Frozen : {false, true})
+					EXPECT_FALSE(tclient_hook_tile::FreezeHighlightMarked(Enabled, PredictedTarget, HookedTarget, Frozen, true));
+}
+
+TEST(ClientHookTile, ViewerFreezeAndThawUpdateHighlightImmediately)
+{
+	using tclient_hook_tile::FreezeHighlightAlpha;
+	using tclient_hook_tile::FreezeHighlightMarked;
+	EXPECT_FLOAT_EQ(FreezeHighlightAlpha(FreezeHighlightMarked(true, true, false, true, false)), 1.0f);
+	EXPECT_FLOAT_EQ(FreezeHighlightAlpha(FreezeHighlightMarked(true, true, false, true, true)), 0.0f);
+	EXPECT_FLOAT_EQ(FreezeHighlightAlpha(FreezeHighlightMarked(true, true, false, true, false)), 1.0f);
 }
 
 TEST(ClientHookTile, SegmentBoundsRejectDistantPlayersAndKeepConservativeCandidates)
@@ -81,17 +99,17 @@ TEST(ClientHookTile, SegmentBoundsNeverRejectAnExactSegmentHit)
 TEST(ClientHookTile, HookedFrozenPredictionTargetIsNotHighlighted)
 {
 	using tclient_hook_tile::FreezeHighlightMarked;
-	EXPECT_TRUE(FreezeHighlightMarked(true, true, false, true));
-	EXPECT_FALSE(FreezeHighlightMarked(true, true, true, true));
+	EXPECT_TRUE(FreezeHighlightMarked(true, true, false, true, false));
+	EXPECT_FALSE(FreezeHighlightMarked(true, true, true, true, false));
 }
 
 TEST(ClientHookTile, HookedAndAliveTargetsLoseHighlightImmediately)
 {
 	using tclient_hook_tile::FreezeHighlightAlpha;
 	using tclient_hook_tile::FreezeHighlightMarked;
-	const bool FrozenTarget = FreezeHighlightMarked(true, true, false, true);
-	const bool HookedTarget = FreezeHighlightMarked(true, true, true, true);
-	const bool AliveTarget = FreezeHighlightMarked(true, true, false, false);
+	const bool FrozenTarget = FreezeHighlightMarked(true, true, false, true, false);
+	const bool HookedTarget = FreezeHighlightMarked(true, true, true, true, false);
+	const bool AliveTarget = FreezeHighlightMarked(true, true, false, false, false);
 	EXPECT_FLOAT_EQ(FreezeHighlightAlpha(FrozenTarget), 1.0f);
 	EXPECT_FLOAT_EQ(FreezeHighlightAlpha(HookedTarget), 0.0f);
 	EXPECT_FLOAT_EQ(FreezeHighlightAlpha(AliveTarget), 0.0f);

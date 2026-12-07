@@ -252,7 +252,7 @@ MACRO_CONFIG_INT(TcRevertHookLine, tc_revert_hook_line, 0, 0, 1, CFGFLAG_CLIENT 
 // Outline Variables
 MACRO_CONFIG_INT(TcOutline, tc_outline, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Draws outlines")
 MACRO_CONFIG_INT(TcOutlineEntities, tc_outline_in_entities, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Only show outlines in entities")
-MACRO_CONFIG_INT(TcOutlineTransparent, tc_outline_transparent, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Cut the outline band out of freeze entity textures; does not affect gameplay")
+MACRO_CONFIG_INT(TcOutlineTransparent, tc_outline_transparent, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Cut the outline band out of freeze and tele entity textures; does not affect gameplay")
 
 MACRO_CONFIG_INT(TcOutlineSolid, tc_outline_solid, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Draws outline around hook and unhook")
 MACRO_CONFIG_INT(TcOutlineFreeze, tc_outline_freeze, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Draws outline around freeze and deep")

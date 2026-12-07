@@ -59,17 +59,11 @@ TEST(TClientLiquidGlass, IngameAndAnyActivationRespectModeAndEditor)
 	EXPECT_FALSE(TClientLiquidGlass::IsAnyActive(1, IClient::STATE_ONLINE, true));
 }
 
-// UI 测试包构建默认打开新版界面，正式构建默认关闭。
-// 两侧都由这里守住，避免误把测试包默认值带进正式发布，或测试包又变回默认关闭。
+// 正式包与测试包统一默认开启，避免共用配置时因默认值省略而切回旧界面。
 TEST(TClientLiquidGlass, DefaultFollowsBuildKind)
 {
-#if defined(CONF_TCLIENT_TEST_GLASS_DEFAULT)
 	EXPECT_EQ(DefaultConfig::TcUiLiquidGlass, 1);
 	EXPECT_EQ(TCLIENT_LIQUID_GLASS_DEFAULT, 1);
-#else
-	EXPECT_EQ(DefaultConfig::TcUiLiquidGlass, 0);
-	EXPECT_EQ(TCLIENT_LIQUID_GLASS_DEFAULT, 0);
-#endif
 	// 两种构建都必须让默认值落在合法区间内，否则 CConfig 注册时会断言失败。
 	EXPECT_GE(DefaultConfig::TcUiLiquidGlass, 0);
 	EXPECT_LE(DefaultConfig::TcUiLiquidGlass, 2);

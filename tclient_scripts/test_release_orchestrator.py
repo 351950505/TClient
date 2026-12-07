@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import release_orchestrator
+import probe_update_mirrors
 
 
 class SpecValidationTests(unittest.TestCase):
@@ -415,8 +416,9 @@ class MirrorEvidenceTests(unittest.TestCase):
         paths = {"root": root}
         report_path, header = release_orchestrator.mirror_files(spec, paths)
         header.parent.mkdir(parents=True)
-        header.write_text("// tested mirrors\n", encoding="utf-8")
-        report = {"schema": 1, "catalog_url": "https://github.akams.cn/", "fetched_at": datetime.now(timezone.utc).isoformat(), "release_version": spec["version"], "source_commit": spec["target_commit"], "probe_regions": ["local"], "header_sha256": release_orchestrator.sha256_of(header), "selected": [{"prefix": "https://mirror.example/"}], "reference": {"tag": "v1.7.8.72"}}
+        prefixes = [f"https://mirror{index}.example.com/" for index in range(1, 5)]
+        header.write_bytes(probe_update_mirrors.make_header(prefixes).encode("utf-8"))
+        report = {"schema": 1, "catalog_url": "https://github.akams.cn/", "fetched_at": datetime.now(timezone.utc).isoformat(), "release_version": spec["version"], "source_commit": spec["target_commit"], "probe_regions": ["local"], "header_sha256": release_orchestrator.sha256_of(header), "selected": [{"prefix": prefix, "package_ok": True} for prefix in prefixes], "reference": {"tag": "v1.7.8.72"}}
         report_path.write_text(json.dumps(report), encoding="utf-8")
         return spec, paths, report, report_path, header
 
@@ -438,6 +440,93 @@ class MirrorEvidenceTests(unittest.TestCase):
             header.write_text("// modified after testing\n", encoding="utf-8")
             with self.assertRaisesRegex(RuntimeError, "header differs"):
                 release_orchestrator.verify_mirror_inputs(spec, paths, {})
+
+    def test_release_requires_exactly_four_selected_mirrors(self):
+        for count in (0, 1, 2, 3, 5):
+            with self.subTest(count=count), tempfile.TemporaryDirectory() as tmp:
+                spec, paths, report, report_path, _ = self.fixture(tmp)
+                report["selected"] = [{"prefix": f"https://mirror{index}.example.com/", "package_ok": True}
+                                      for index in range(1, count + 1)]
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "exactly 4 verified mirrors"):
+                    release_orchestrator.verify_mirror_inputs(spec, paths, {})
+
+    def test_excluded_selected_mirrors_are_rejected(self):
+        for domain in ("github1.me3.dpdns.org", "github2.me3.dpdns.org", "ghfast.top"):
+            with self.subTest(domain=domain), tempfile.TemporaryDirectory() as tmp:
+                spec, paths, report, report_path, _ = self.fixture(tmp)
+                report["selected"][0]["prefix"] = "https://" + domain + "/"
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "excluded update mirror selected"):
+                    release_orchestrator.verify_mirror_inputs(spec, paths, {})
+
+    def test_duplicate_or_invalid_selected_mirrors_are_rejected(self):
+        for prefix in ("https://mirror1.example.com/", "https://MIRROR4.example.com/", "https://mirror4.example.com/path/"):
+            with self.subTest(prefix=prefix), tempfile.TemporaryDirectory() as tmp:
+                spec, paths, report, report_path, _ = self.fixture(tmp)
+                report["selected"][-1]["prefix"] = prefix
+                report_path.write_text(json.dumps(report), encoding="utf-8")
+                with self.assertRaisesRegex(RuntimeError, "invalid or repeated mirror prefix"):
+                    release_orchestrator.verify_mirror_inputs(spec, paths, {})
+
+    def test_every_selected_mirror_requires_local_package_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec, paths, report, report_path, _ = self.fixture(tmp)
+            for index, item in enumerate(report["selected"]):
+                for status in (None, False, 1, "true"):
+                    with self.subTest(index=index, status=status):
+                        if status is None:
+                            item.pop("package_ok", None)
+                        else:
+                            item["package_ok"] = status
+                        report_path.write_text(json.dumps(report), encoding="utf-8")
+                        with self.assertRaisesRegex(RuntimeError, "local package/resume verification"):
+                            release_orchestrator.verify_mirror_inputs(spec, paths, {})
+                item["package_ok"] = True
+
+    def test_every_selected_mirror_requires_each_regional_package_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec, paths, report, report_path, _ = self.fixture(tmp)
+            regions = ("cn-guangzhou", "cn-beijing")
+            spec["mirror_probe_nodes"] = [{"region": region, "host": "probe"} for region in regions]
+            report["probe_regions"] += list(regions)
+            for item in report["selected"]:
+                item["regional_results"] = {region: {"package_ok": True} for region in regions}
+            report_path.write_text(json.dumps(report), encoding="utf-8")
+            release_orchestrator.verify_mirror_inputs(spec, paths, {})
+            for index, item in enumerate(report["selected"]):
+                for region in regions:
+                    for status in (None, False):
+                        with self.subTest(index=index, region=region, status=status):
+                            item["regional_results"][region] = {} if status is None else {"package_ok": status}
+                            report_path.write_text(json.dumps(report), encoding="utf-8")
+                            with self.assertRaisesRegex(RuntimeError, "verification in a required region"):
+                                release_orchestrator.verify_mirror_inputs(spec, paths, {})
+                    item["regional_results"][region] = {"package_ok": True}
+
+    def test_injected_header_sources_are_rejected_even_with_matching_hash(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            spec, paths, report, report_path, header = self.fixture(tmp)
+            original = header.read_bytes()
+            for domain in ("github1.me3.dpdns.org", "github2.me3.dpdns.org", "ghfast.top", "extra.example.com"):
+                with self.subTest(domain=domain):
+                    injected = ("https://" + domain + "/https://github.com/" + release_orchestrator.GITHUB_REPO
+                                + "/releases/latest/download/TClient-update-win64.json")
+                    header.write_bytes(original.replace(b"[] = {\n", b"[] = {\n\t" + json.dumps(injected).encode("ascii") + b",\n", 1))
+                    report["header_sha256"] = release_orchestrator.sha256_of(header)
+                    report_path.write_text(json.dumps(report), encoding="utf-8")
+                    with self.assertRaisesRegex(RuntimeError, "header does not match selected mirrors"):
+                        release_orchestrator.verify_mirror_inputs(spec, paths, {})
+
+    def test_probe_command_explicitly_selects_exactly_four_mirrors(self):
+        spec = {"version": "1.7.8.73", "target_commit": "a" * 40,
+                "mirror_probe_nodes": [{"region": "cn-guangzhou", "host": "aliyun"}]}
+        self.assertEqual(release_orchestrator.release_mirror_probe_command(
+            "python", "probe.py", "repo", "report.json", "mirrors.h", spec), [
+                "python", "-I", "probe.py", "--repo", "repo", "--output", "report.json", "--header", "mirrors.h",
+                "--release-version", "1.7.8.73", "--source-commit", "a" * 40, "--max-selected", "4",
+                "--probe-node", "cn-guangzhou=aliyun",
+            ])
 
     def test_timed_probe_persists_exact_evidence_for_build_and_resume(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -497,12 +586,22 @@ class MirrorEvidenceTests(unittest.TestCase):
 
     def test_packaged_client_must_embed_selected_sources(self):
         with tempfile.TemporaryDirectory() as tmp:
-            spec, paths, _, _, _ = self.fixture(tmp)
+            spec, paths, report, _, _ = self.fixture(tmp)
+            prefixes = [item["prefix"] for item in report["selected"]]
+            sources = [(prefix + "https://github.com/" + release_orchestrator.GITHUB_REPO
+                        + "/releases/latest/download/TClient-update-win64.json").encode("ascii") for prefix in prefixes]
             with self.assertRaisesRegex(RuntimeError, "client lacks"):
                 release_orchestrator.verify_mirror_inputs(spec, paths, {}, client=b"old client")
-            data = b"https://mirror.example/https://github.com/351950505/TClient/releases/latest/download/TClient-update-win64.json"
+            for index in range(4):
+                with self.subTest(missing=prefixes[index]), self.assertRaisesRegex(RuntimeError, "client lacks"):
+                    release_orchestrator.verify_mirror_inputs(spec, paths, {}, client=b"\0".join(sources[:index] + sources[index + 1:]))
+            data = b"\0".join(sources)
             record = release_orchestrator.verify_mirror_inputs(spec, paths, {}, client=data, fresh=True)
-            self.assertEqual(record["selected"], ["https://mirror.example/"])
+            self.assertEqual(record["selected"], prefixes)
+            for domain in ("github1.me3.dpdns.org", "github2.me3.dpdns.org", "ghfast.top"):
+                with self.subTest(excluded=domain), self.assertRaisesRegex(RuntimeError, "client contains an excluded update mirror"):
+                    release_orchestrator.verify_mirror_inputs(spec, paths, {}, client=data + b"\0https://" + domain.encode("ascii") + b"/")
+                release_orchestrator.verify_mirror_inputs(spec, paths, {}, client=data + b"\0" + domain.encode("ascii"))
 
 
 class ReleaseBodyEncodingTests(unittest.TestCase):
@@ -984,19 +1083,21 @@ class PublishTests(unittest.TestCase):
         self.spec["build_dir"] = str(self.root / "build")
         report_path, header = release_orchestrator.mirror_files(self.spec, {"root": root})
         header.parent.mkdir(parents=True, exist_ok=True)
-        header.write_text("// tested mirrors\n", encoding="utf-8")
+        prefixes = [f"https://mirror{index}.example.com/" for index in range(1, 5)]
+        header.write_bytes(probe_update_mirrors.make_header(prefixes).encode("utf-8"))
         report = {
             "schema": 1, "catalog_url": "https://github.akams.cn/",
             "fetched_at": (datetime.now(timezone.utc) - timedelta(days=2)).isoformat(),
             "release_version": self.spec["version"], "source_commit": self.spec["target_commit"],
             "probe_regions": ["local"],
             "header_sha256": release_orchestrator.sha256_of(header),
-            "selected": [{"prefix": "https://mirror.example/"}], "reference": {"tag": "v1.7.8.98"},
+            "selected": [{"prefix": prefix, "package_ok": True} for prefix in prefixes], "reference": {"tag": "v1.7.8.98"},
         }
         report_path.write_text(json.dumps(report), encoding="utf-8")
         frozen = self.real_verify_mirrors(self.spec, {"root": root}, {})
         self.state = {"phases": {"mirror_probe": frozen}}
-        self.content["DDNet.exe"] = b"https://mirror.example/https://github.com/351950505/TClient/releases/latest/download/TClient-update-win64.json"
+        self.content["DDNet.exe"] = b"\0".join((prefix + "https://github.com/" + release_orchestrator.GITHUB_REPO
+                                               + "/releases/latest/download/TClient-update-win64.json").encode("ascii") for prefix in prefixes)
         client = self.root / "DDNet.exe"
         client.write_bytes(self.content["DDNet.exe"])
         self.records[0].update(size=client.stat().st_size, sha256=release_orchestrator.sha256_of(client))

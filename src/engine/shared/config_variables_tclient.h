@@ -527,13 +527,9 @@ MACRO_CONFIG_INT(TcUiAccentAngle, tc_ui_accent_angle, 0, 0, 360, CFGFLAG_CLIENT 
 MACRO_CONFIG_INT(TcUiAccentSpeed, tc_ui_accent_speed, 30, 1, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "UI accent animation speed")
 MACRO_CONFIG_INT(TcUiBackgroundOpacity, tc_ui_background_opacity, 80, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Modern UI panel background opacity")
 // 游戏外液态玻璃菜单：0 关，1 原稿珊瑚强调色，2 跟随 tc_ui_accent。
-// 正式构建默认 0；UI 测试包构建（CMake 打开 TCLIENT_TEST_GLASS_DEFAULT）默认 1，
-// 让测试包一启动就展示新版界面。两侧默认值由回归测试守住。
-#if defined(CONF_TCLIENT_TEST_GLASS_DEFAULT)
+// 正式包和测试包统一默认开启；已保存的关闭或跟随强调色选择仍按配置加载。
+// 两类构建使用相同默认值，避免共用配置时因省略默认项而切回旧界面。
 #define TCLIENT_LIQUID_GLASS_DEFAULT 1
-#else
-#define TCLIENT_LIQUID_GLASS_DEFAULT 0
-#endif
 MACRO_CONFIG_INT(TcUiLiquidGlass, tc_ui_liquid_glass, TCLIENT_LIQUID_GLASS_DEFAULT, 0, 2, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Out-of-game liquid glass menus: 0 off, 1 original coral accent, 2 follow tc_ui_accent")
 MACRO_CONFIG_STR(TcBrCustomTabs, tc_br_custom_tabs, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Custom server browser keyword tabs")
 MACRO_CONFIG_STR(TcBrColumnWidths, tc_br_column_widths, 128, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Saved server browser column widths")

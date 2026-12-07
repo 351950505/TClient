@@ -1201,11 +1201,8 @@ Follow interface accent
 Out-of-game menu style
 == 遊戲外選單樣式
 
-Liquid glass changes only the out-of-game menus. It is disabled by default.
-== 液態玻璃只會影響遊戲外選單，預設為關閉。
-
-Liquid glass changes only the out-of-game menus. This test build has it enabled by default.
-== 液態玻璃只會影響遊戲外選單，本測試版預設開啟。
+Liquid glass is enabled by default in release and test builds. Saved menu style choices are preserved.
+== 正式版和測試版均預設開啟液態玻璃，已儲存的選單樣式選擇保持不變。
 
 No matching settings
 == 沒有符合的設定項目

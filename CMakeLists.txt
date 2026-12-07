@@ -146,7 +146,7 @@ option(MYSQL "Enable mysql support" OFF)
 option(TEST_MYSQL "Test mysql support in unit tests (also sets -DMYSQL=ON)" OFF)
 option(AUTOUPDATE "Enable the autoupdater" OFF)
 option(TCLIENT_RELEASE_MIRRORS "Embed mirrors verified for this release build" OFF)
-option(TCLIENT_TEST_GLASS_DEFAULT "UI test packages: default tc_ui_liquid_glass to 1 in this build; release builds keep it off" OFF)
+option(TCLIENT_TEST_GLASS_DEFAULT "Legacy UI test build marker; liquid glass defaults to on in all builds" OFF)
 option(INFORM_UPDATE "Inform about available updates" ON)
 option(VIDEORECORDER "Enable video recording support via FFmpeg" ON)
 option(UPNP "Enable UPnP support" OFF)
@@ -3337,8 +3337,8 @@ if(CLIENT)
   endif()
 
   if(TCLIENT_TEST_GLASS_DEFAULT)
-    # UI 测试包构建：tc_ui_liquid_glass 默认 1，并在提示文案里说明本测试版默认开启。
-    # 正式构建不打开，默认仍为 0。默认值本身由 engine-shared 的 config.cpp 注册。
+    # 保留旧测试缓存标记；正式和测试构建的界面默认值现在统一为 1。
+    # 默认值仍由 engine-shared 的 config.cpp 注册，不覆盖已保存的选择。
     target_compile_definitions(engine-shared PRIVATE CONF_TCLIENT_TEST_GLASS_DEFAULT)
     target_compile_definitions(game-client PRIVATE CONF_TCLIENT_TEST_GLASS_DEFAULT)
   endif()

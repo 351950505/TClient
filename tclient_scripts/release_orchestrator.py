@@ -196,13 +196,19 @@ def verify_mirror_inputs(spec, paths, state, client=None, fresh=False):
     require(required_regions.issubset(measured_regions), "mirror report lacks required regional measurements")
     require(report.get("header_sha256") == sha256_of(header), "mirror header differs from its tested report; rebuild from a fresh probe")
     selected = report.get("selected", [])
-    require(1 <= len(selected) <= 5, "no verified release mirrors selected")
+    probe = load_module("probe_update_mirrors", Path(__file__).with_name("probe_update_mirrors.py"))
+    require(isinstance(selected, list) and len(selected) == probe.REQUIRED_MIRRORS,
+            f"release requires exactly {probe.REQUIRED_MIRRORS} verified mirrors")
     for item in selected:
+        require(item.get("package_ok") is True, "selected mirror lacks complete local package/resume verification")
         regional = item.get("regional_results", {})
-        require(all(regional.get(region, {}).get("package_ok") for region in required_regions - {"local"}),
+        require(all(regional.get(region, {}).get("package_ok") is True for region in required_regions - {"local"}),
                 "selected mirror lacks complete package/resume verification in a required region")
     prefixes = [item["prefix"] for item in selected]
     require(len(set(prefixes)) == len(prefixes) and all(re.fullmatch(r"https://[a-z0-9.-]+/", prefix) for prefix in prefixes), "invalid or repeated mirror prefix")
+    excluded_prefixes = {"https://" + domain + "/" for domain in probe.EXCLUDED_DOMAINS}
+    require(not excluded_prefixes.intersection(prefixes), "excluded update mirror selected")
+    require(header.read_bytes() == probe.make_header(prefixes).encode("utf-8"), "mirror header does not match selected mirrors")
     record = {"report": str(report_path), "report_sha256": sha256_of(report_path), "header_sha256": sha256_of(header), "selected": prefixes, "reference": report["reference"]}
     frozen = state.get("phases", {}).get("mirror_probe")
     if frozen:
@@ -216,14 +222,18 @@ def verify_mirror_inputs(spec, paths, state, client=None, fresh=False):
         for prefix in prefixes:
             url = prefix + "https://github.com/" + GITHUB_REPO + "/releases/latest/download/TClient-update-win64.json"
             require(url.encode("ascii") in client, "client lacks a tested update mirror: " + prefix)
+        for prefix in sorted(excluded_prefixes):
+            require(prefix.encode("ascii") not in client, "client contains an excluded update mirror: " + prefix)
     return record
 
 
 def release_mirror_probe_command(python, script, repo, report, header, spec):
+    probe = load_module("probe_update_mirrors", Path(__file__).with_name("probe_update_mirrors.py"))
     command = [
         str(python), "-I", str(script), "--repo", str(repo),
         "--output", str(report), "--header", str(header),
         "--release-version", spec["version"], "--source-commit", spec["target_commit"],
+        "--max-selected", str(probe.REQUIRED_MIRRORS),
     ]
     for node in spec["mirror_probe_nodes"]:
         command += ["--probe-node", f'{node["region"]}={node["host"]}']

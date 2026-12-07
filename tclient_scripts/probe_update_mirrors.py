@@ -28,7 +28,8 @@ MANIFEST = "TClient-update-win64.json"
 PACKAGE = "TClient-update-win64.zip"
 HELPER = "TClientUpdater.exe"
 RAW = "https://raw.githubusercontent.com/351950505/TClient/master/update/" + MANIFEST
-FALLBACKS = ("https://github1.me3.dpdns.org/", "https://github2.me3.dpdns.org/", "https://ghfast.top/")
+REQUIRED_MIRRORS = 4
+EXCLUDED_DOMAINS = frozenset({"github1.me3.dpdns.org", "github2.me3.dpdns.org", "ghfast.top"})
 LIMITS = {MANIFEST: 65536, MANIFEST + ".sig": 64, PACKAGE: 512 * 1024**2, HELPER: 32 * 1024**2}
 VERSION = r"[0-9]+(?:\.[0-9]+){1,5}"
 
@@ -170,6 +171,8 @@ def parse_catalog(script):
             raise ProbeError("catalog format changed: expected literal label/value entries")
         try:
             domain = normalize_domain(value[2])
+            if domain in EXCLUDED_DOMAINS:
+                raise ProbeError("excluded mirror domain")
             if domain not in domains:
                 domains.append(domain)
         except ProbeError as error:
@@ -519,13 +522,19 @@ def probe_remote_region(node, candidates, user_agent, reference, canonical_pair)
 
 def make_header(selected):
     prefixes = []
-    for prefix in [*selected, *FALLBACKS]:
+    for prefix in selected:
         parsed = urlsplit(prefix)
-        safe = "https://" + normalize_domain(parsed.netloc) + "/"
+        domain = normalize_domain(parsed.netloc)
+        safe = "https://" + domain + "/"
         if prefix != safe:
             raise ProbeError("header prefix is not a normalized domain")
-        if safe not in prefixes:
-            prefixes.append(safe)
+        if domain in EXCLUDED_DOMAINS:
+            raise ProbeError("excluded mirror domain in header")
+        if safe in prefixes:
+            raise ProbeError("duplicate mirror prefix in header")
+        prefixes.append(safe)
+    if len(prefixes) != REQUIRED_MIRRORS:
+        raise ProbeError(f"header requires exactly {REQUIRED_MIRRORS} verified mirrors")
     manifests = [prefix + GITHUB + "latest/download/" + MANIFEST for prefix in [*prefixes, ""]] + [RAW]
     siblings = [*prefixes, "", "@api", None]
     arrays = []
@@ -562,7 +571,7 @@ def run(args):
     print(f"catalog: {len(domains)} domains; official reference: {tag}", flush=True)
     canonical_results = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        official = list(pool.map(lambda prefix: probe_pair(curl, prefix, tag, assets, key, False), ["", *FALLBACKS]))
+        official = [probe_pair(curl, "", tag, assets, key, False)]
         probed = list(pool.map(lambda domain: probe_pair(curl, "https://" + domain + "/", tag, assets, key), domains))
     canonical = next((pair for _, pair in [*official, *probed] if pair is not None), None)
     canonical_results = [row for row, _ in official]
@@ -576,38 +585,49 @@ def run(args):
         if pair is not None and pair != canonical:
             row.update(manifest_ok=False, error="stale/different signed manifest pair")
         results.append(row)
-    candidates = sorted((row for row in results if row["manifest_ok"]), key=lambda row: (row["manifest_seconds"], row["prefix"]))[:args.max_candidates]
-    print(f"authenticated manifests: {sum(row['manifest_ok'] for row in results)}; complete package candidates: {len(candidates)}", flush=True)
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        for future in as_completed([pool.submit(probe_package, curl, row, reference) for row in candidates]):
-            row = future.result()
-            results[domains.index(urlsplit(row["prefix"]).netloc)] = row
-            print(f"{row['prefix']}: {'verified' if row['package_ok'] else row['error']}", flush=True)
-
+    pending = sorted((row for row in results if row["manifest_ok"]), key=lambda row: (row["manifest_seconds"], row["prefix"]))
+    print(f"authenticated manifests: {len(pending)}; complete package candidate batch size: {args.max_candidates}", flush=True)
+    candidates, candidate_batches, selected = [], [], []
     Regions = [node["region"] for node in args.probe_nodes]
-    for node in args.probe_nodes:
-        Regional = probe_remote_region(node, candidates, user_agent, reference, canonical)
-        for row in candidates:
-            RegionalResult = Regional[row["prefix"]]
-            row.setdefault("regional_results", {})[node["region"]] = RegionalResult
-            Speed = RegionalResult.get("combined_bytes_per_second")
-            Status = f"verified {Speed / 1024**2:.1f} MB/s" if RegionalResult.get("package_ok") else RegionalResult.get("error", "failed")
-            print(f"{node['region']} {row['prefix']}: {Status}", flush=True)
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        for start in range(0, len(pending), args.max_candidates):
+            batch = pending[start:start + args.max_candidates]
+            candidates.extend(batch)
+            candidate_batches.append([row["prefix"] for row in batch])
+            print(f"complete package batch {len(candidate_batches)}: {len(batch)} candidates", flush=True)
+            futures = {pool.submit(probe_package, curl, row, reference): row for row in batch}
+            for future in as_completed(futures):
+                row = futures[future]
+                row.update(future.result())
+                print(f"{row['prefix']}: {'verified' if row['package_ok'] else row['error']}", flush=True)
 
-    for row in results:
-        row["selection_bytes_per_second"] = multi_region_score(row, Regions)
-    Qualified = [row for row in results if row.get("selection_bytes_per_second") is not None]
-    selected = select_mirrors(Qualified, args.max_selected)
-    if not selected:
-        raise ProbeError("no mirror passed full package/helper/SHA256/real resume verification in every probe region; refusing old header")
+            for node in args.probe_nodes:
+                Regional = probe_remote_region(node, batch, user_agent, reference, canonical)
+                for row in batch:
+                    RegionalResult = Regional[row["prefix"]]
+                    row.setdefault("regional_results", {})[node["region"]] = RegionalResult
+                    Speed = RegionalResult.get("combined_bytes_per_second")
+                    Status = f"verified {Speed / 1024**2:.1f} MB/s" if RegionalResult.get("package_ok") else RegionalResult.get("error", "failed")
+                    print(f"{node['region']} {row['prefix']}: {Status}", flush=True)
+
+            for row in results:
+                row["selection_bytes_per_second"] = multi_region_score(row, Regions)
+            Qualified = [row for row in results if row.get("selection_bytes_per_second") is not None]
+            selected = select_mirrors(Qualified, REQUIRED_MIRRORS)
+            if len(selected) == REQUIRED_MIRRORS:
+                break
+    if len(selected) != REQUIRED_MIRRORS:
+        raise ProbeError(f"only {len(selected)}/{REQUIRED_MIRRORS} mirrors passed full package/helper/SHA256/real resume verification in every probe region; candidates exhausted; no outputs published")
     RegionsMeasured = ["local", *Regions]
     Ranking = "minimum combined throughput across probe regions; local-only fallback" if Regions else "(full_bytes + resumed_tail_bytes) / (full_seconds + resume_seconds)"
     report = {"schema": 1, "catalog_url": CATALOG_URL, "fetched_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
               "release_version": args.release_version, "source_commit": args.source_commit, "reference": reference,
               "selected": selected, "user_agent": user_agent, "catalog_count": len(domains), "catalog_rejected": rejected,
-              "canonical_results": canonical_results, "candidates": [row["prefix"] for row in candidates], "results": results,
+              "canonical_results": canonical_results, "candidates": [row["prefix"] for row in candidates],
+              "candidate_batches": candidate_batches, "results": results,
               "probe_regions": RegionsMeasured,
               "test_scope": {"manifest_concurrency": 6, "package_concurrency": 3, "max_candidates": args.max_candidates,
+                             "max_candidates_scope": "per batch",
                             "max_selected": args.max_selected, "request_timeout_seconds": 30, "range_offset": 1048576,
                             "checks": ["ed25519", "official_metadata", "canonical_pair", "full_sha256_size", "helper_sha256_size", "range_206_exact", "resumed_sha256_size"],
                             "ranking": Ranking,
@@ -625,14 +645,16 @@ def main(argv=None):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--release-version", required=True)
     parser.add_argument("--source-commit", required=True)
-    parser.add_argument("--max-candidates", type=int, default=12)
-    parser.add_argument("--max-selected", type=int, default=5)
+    parser.add_argument("--max-candidates", type=int, default=12,
+                        help="complete-download candidates per batch (1..12); continue until four qualify or candidates are exhausted")
+    parser.add_argument("--max-selected", type=int, default=REQUIRED_MIRRORS,
+                        help="compatibility option; must be 4")
     parser.add_argument("--probe-node", action="append", default=[], metavar="REGION=SSH_ALIAS",
                         help="run the full package/helper/Range/SHA256 probe from an additional region via SSH")
     args = parser.parse_args(argv)
-    if (not 1 <= args.max_candidates <= 12 or not 1 <= args.max_selected <= 5 or len(args.probe_node) > 4
+    if (not 1 <= args.max_candidates <= 12 or args.max_selected != REQUIRED_MIRRORS or len(args.probe_node) > 4
             or not re.fullmatch(VERSION, args.release_version) or not re.fullmatch(r"[a-fA-F0-9]{40}", args.source_commit)):
-        parser.error("require candidates=1..12, selected=1..5, probe nodes=0..4, numeric dotted version and full 40-hex commit")
+        parser.error("require candidates per batch=1..12, selected=4, probe nodes=0..4, numeric dotted version and full 40-hex commit")
     args.repo, args.output, args.header = args.repo.resolve(), args.output.resolve(), args.header.resolve()
     if args.output == args.header:
         parser.error("output and header must be different paths")

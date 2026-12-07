@@ -669,7 +669,7 @@ void CMenus::RenderSettingsTClientModern(CUIRect MainView)
 				static CScrollRegion s_LiquidGlassModeScroll;
 				s_LiquidGlassModeState.m_SelectionPopupContext.m_pScrollRegion = &s_LiquidGlassModeScroll;
 				g_Config.m_TcUiLiquidGlass = Ui()->DoDropDown(&Dd, g_Config.m_TcUiLiquidGlass, apLiquidGlassModes, std::size(apLiquidGlassModes), s_LiquidGlassModeState);
-				GameClient()->m_Tooltips.DoToolTip(&s_LiquidGlassModeState, &RowR, TCLIENT_LIQUID_GLASS_DEFAULT != 0 ? TCLocalize("Liquid glass changes only the out-of-game menus. This test build has it enabled by default.") : TCLocalize("Liquid glass changes only the out-of-game menus. It is disabled by default."));
+				GameClient()->m_Tooltips.DoToolTip(&s_LiquidGlassModeState, &RowR, TCLocalize("Liquid glass is enabled by default in release and test builds. Saved menu style choices are preserved."));
 			}
 		}
 
@@ -955,7 +955,7 @@ void CMenus::RenderSettingsTClientModern(CUIRect MainView)
 			Row.VSplitLeft(150.0f, &Label, &Button);
 		Ui()->DoLabel(&Label, TCLocalize("Out-of-game menu style"), EditBoxFontSize, TEXTALIGN_ML);
 		g_Config.m_TcUiLiquidGlass = Ui()->DoDropDown(&Button, g_Config.m_TcUiLiquidGlass, apLiquidGlassModes, std::size(apLiquidGlassModes), s_LiquidGlassModeState);
-		GameClient()->m_Tooltips.DoToolTip(&s_LiquidGlassModeState, &Row, TCLIENT_LIQUID_GLASS_DEFAULT != 0 ? TCLocalize("Liquid glass changes only the out-of-game menus. This test build has it enabled by default.") : TCLocalize("Liquid glass changes only the out-of-game menus. It is disabled by default."));
+		GameClient()->m_Tooltips.DoToolTip(&s_LiquidGlassModeState, &Row, TCLocalize("Liquid glass is enabled by default in release and test builds. Saved menu style choices are preserved."));
 	// ***** 左列 · 地图图层 ***** //
 	Column.HSplitTop(MarginBetweenSections, nullptr, &Column);
 	Column.HSplitTop(HeadlineHeight, &Label, &Column);

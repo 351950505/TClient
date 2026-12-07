@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from probe_update_mirrors import MIN_GLOBAL_SELECTED, multi_region_score, select_mirrors
+from probe_update_mirrors import MIN_GLOBAL_SELECTED, REQUIRED_MIRRORS, multi_region_score, select_mirrors
 
 
 def row(prefix, speed, edge):
@@ -20,8 +20,9 @@ def row(prefix, speed, edge):
 
 
 def main():
-    max_selected = 5
-    # 1) 混合池：速度前五全是区域镜像时，全球型必须被换入至少 2 个名额
+    max_selected = REQUIRED_MIRRORS
+    assert max_selected == 4, "official releases require exactly four mirrors"
+    # 1) 混合池：速度前五全是区域镜像时，四个名额中必须保留至少 2 个全球型
     rows = [row("a-regional.example/", 100.0, "nginx"),
             row("b-regional.example/", 90.0, "nginx"),
             row("c-regional.example/", 80.0, "nginx"),
@@ -47,8 +48,7 @@ def main():
             row("f-regional.example/", 50.0, "nginx")]
     selected = select_mirrors(rows, max_selected)
     assert [entry["prefix"] for entry in selected] == ["a-cloudflare.example/", "b-cloudflare.example/",
-                                                       "c-regional.example/", "d-regional.example/",
-                                                       "e-regional.example/"], "fast pool keeps pure speed order"
+                                                       "c-regional.example/", "d-regional.example/"], "fast pool keeps pure speed order"
 
     # 3) 池中没有全球型镜像：退化为纯速度选择，不凑数
     rows = [row(f"r{i}.example/", 100.0 - i, "nginx") for i in range(7)]

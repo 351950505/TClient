@@ -34,7 +34,7 @@ def main():
     base_spec = {"version": "1.7.9.3", "target_commit": "a" * 40, "mirror_probe_nodes": []}
     args = release_mirror_probe_command("python", "probe.py", "repo", "report", "header", base_spec)
     assert args == ["python", "-I", "probe.py", "--repo", "repo", "--output", "report", "--header", "header",
-                    "--release-version", "1.7.9.3", "--source-commit", "a" * 40], "local-only probe should not add remote nodes"
+                    "--release-version", "1.7.9.3", "--source-commit", "a" * 40, "--max-selected", "4"], "local-only probe should not add remote nodes"
 
     regional_spec = {
         **base_spec,

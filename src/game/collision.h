@@ -37,6 +37,24 @@ public:
 	CCollision();
 	~CCollision();
 
+	// A private simulation may borrow collision geometry without sharing its door
+	// grid. The caller owns at least GetWidth() * GetHeight() tiles and must not
+	// resize/free them (or unload collision) until the scope has ended. All door
+	// reads AND writes use the scoped grid. Null arguments preserve normal behavior.
+	class CScopedDoorTiles
+	{
+		CCollision *m_pCollision;
+		CDoorTile *m_pPrevious;
+
+	public:
+		CScopedDoorTiles(CCollision *pCollision, CDoorTile *pDoorTiles);
+		~CScopedDoorTiles();
+		CScopedDoorTiles(const CScopedDoorTiles &) = delete;
+		CScopedDoorTiles &operator=(const CScopedDoorTiles &) = delete;
+		CScopedDoorTiles(CScopedDoorTiles &&) = delete;
+		CScopedDoorTiles &operator=(CScopedDoorTiles &&) = delete;
+	};
+
 	void Init(CLayers *pLayers);
 	void Unload();
 	void FillAntibot(CAntibotMapData *pMapData) const;

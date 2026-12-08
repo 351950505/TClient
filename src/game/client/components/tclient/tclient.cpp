@@ -719,6 +719,8 @@ void CTClient::RandomFlag(void *pUserData)
 
 void CTClient::DoFinishCheck()
 {
+	if(GameClient()->m_FastPractice.Enabled())
+		return;
 	if(Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 		return;
 	if(g_Config.m_TcChangeNameNearFinish <= 0)
@@ -773,7 +775,8 @@ void CTClient::DoFinishCheck()
 	const char *NewName = g_Config.m_TcFinishName;
 	if(str_comp(Player.m_aName, NewName) == 0)
 		return;
-	if(!NearTile(Player.m_RenderPos, g_Config.m_TcFinishNameScanRadius, TILE_FINISH))
+	const auto &Character = GameClient()->m_Snap.m_aCharacters[LocalId];
+	if(!Character.m_Active || !NearTile(vec2(Character.m_Cur.m_X, Character.m_Cur.m_Y), g_Config.m_TcFinishNameScanRadius, TILE_FINISH))
 		return;
 	char aBuf[64];
 	str_format(aBuf, sizeof(aBuf), TCLocalize("Changing name to %s near finish"), NewName);

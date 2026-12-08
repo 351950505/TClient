@@ -37,6 +37,20 @@ vec2 ClampVel(int MoveRestriction, vec2 Vel)
 	return Vel;
 }
 
+CCollision::CScopedDoorTiles::CScopedDoorTiles(CCollision *pCollision, CDoorTile *pDoorTiles) :
+	m_pCollision(pDoorTiles ? pCollision : nullptr),
+	m_pPrevious(m_pCollision ? m_pCollision->m_pDoor : nullptr)
+{
+	if(m_pCollision)
+		m_pCollision->m_pDoor = pDoorTiles;
+}
+
+CCollision::CScopedDoorTiles::~CScopedDoorTiles()
+{
+	if(m_pCollision)
+		m_pCollision->m_pDoor = m_pPrevious;
+}
+
 CCollision::CCollision()
 {
 	m_pDoor = nullptr;

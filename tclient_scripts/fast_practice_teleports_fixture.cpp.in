@@ -1,0 +1,533 @@
+// Production methods are inserted verbatim. Only their world/map/core perimeter is a fixture.
+#include <game/gamecore.h>
+#include <game/mapitems.h>
+
+#include <array>
+#include <cstdio>
+#include <cstring>
+#include <map>
+#include <vector>
+
+static unsigned int g_RandomBits = 1;
+static int g_RandomCalls = 0;
+CPrng::CPrng() {}
+unsigned int CPrng::RandomBits()
+{
+	++g_RandomCalls;
+	return g_RandomBits;
+}
+
+struct SConfig
+{
+	bool m_SvOldTeleportHook = false;
+	bool m_SvOldTeleportWeapons = false;
+	bool m_SvTeleportHoldHook = false;
+	bool m_SvTeleportLoseWeapons = false;
+} g_Config;
+
+// Neutral non-teleport tile collaborators: these branches are not the seam under test.
+static constexpr int CANTMOVE_DOWN = 8;
+static vec2 ClampVel(int, vec2 Velocity) { return Velocity; }
+struct SCore
+{
+	vec2 m_Pos{48, 16}, m_Vel{3, 4}, m_HookPos{64, 32};
+	bool m_Super = false, m_Invincible = false, m_DeepFrozen = false, m_LiveFrozen = false;
+	bool m_EndlessHook = false, m_EndlessJump = false, m_Colliding = false, m_LeftWall = false;
+	bool m_HammerHitDisabled = false, m_ShotgunHitDisabled = false;
+	bool m_GrenadeHitDisabled = false, m_LaserHitDisabled = false;
+	bool m_CollisionDisabled = false, m_HookHitDisabled = false, m_Jetpack = false;
+	bool m_HasTelegunGun = false, m_HasTelegunGrenade = false, m_HasTelegunLaser = false;
+	int m_Jumps = 2, m_Jumped = 0, m_JumpedTotal = 0;
+	int m_HookState = HOOK_GRABBED, m_TriggeredEvents = 0, m_HookedPlayer = 9, m_HookTick = 0;
+	int m_ActiveWeapon = WEAPON_GRENADE;
+	struct SWeapon { bool m_Got = true; int m_Ammo = 7; };
+	std::array<SWeapon, NUM_WEAPONS> m_aWeapons;
+	void SetHookedPlayer(int Id) { m_HookedPlayer = Id; }
+	int HookedPlayer() const { return m_HookedPlayer; }
+};
+
+class CCollision
+{
+public:
+	struct STile
+	{
+		int m_Normal = 0, m_Evil = 0, m_Checkpoint = 0;
+		bool m_CheckNormal = false, m_CheckEvil = false;
+	};
+	std::map<int, STile> m_Tiles;
+	std::map<int, std::vector<vec2>> m_Outs, m_CheckOuts;
+	std::vector<int> m_vHandledIndices;
+	vec2 m_SweepFrom{0, 0}, m_SweepTo{0, 0};
+	int m_SweepCalls = 0;
+	int GetMapIndex(vec2 Pos) { return static_cast<int>(Pos.x) / 32; }
+	std::vector<int> GetMapIndices(vec2 From, vec2 To)
+	{
+		// One-row map double: derive crossed occupied cells from both positions.
+		// The traversal and stop-after-teleport decision remain production code.
+		m_SweepFrom = From;
+		m_SweepTo = To;
+		++m_SweepCalls;
+		std::vector<int> vIndices;
+		const int End = GetMapIndex(To);
+		const int Step = GetMapIndex(From) <= End ? 1 : -1;
+		for(int Index = GetMapIndex(From);; Index += Step)
+		{
+			if(m_Tiles.find(Index) != m_Tiles.end())
+				vIndices.push_back(Index);
+			if(Index == End)
+				break;
+		}
+		return vIndices;
+	}
+	int GetTileIndex(int Index)
+	{
+		m_vHandledIndices.push_back(Index);
+		return 0;
+	}
+	int GetFrontTileIndex(int) { return 0; }
+	int GetMoveRestrictions(bool (*)(unsigned char, void *), void *, vec2, float, int) { return 0; }
+	int GetSwitchType(int) { return 0; }
+	int GetSwitchNumber(int) { return 0; }
+	int GetSwitchDelay(int) { return 0; }
+	int IsTeleCheckpoint(int Index) { return m_Tiles[Index].m_Checkpoint; }
+	int IsTeleport(int Index) { return m_Tiles[Index].m_Normal; }
+	int IsEvilTeleport(int Index) { return m_Tiles[Index].m_Evil; }
+	bool IsCheckTeleport(int Index) { return m_Tiles[Index].m_CheckNormal; }
+	bool IsCheckEvilTeleport(int Index) { return m_Tiles[Index].m_CheckEvil; }
+	const std::vector<vec2> &TeleOuts(int Number) { return m_Outs[Number]; }
+	const std::vector<vec2> &TeleCheckOuts(int Number) { return m_CheckOuts[Number]; }
+};
+struct STeams
+{
+	bool GetSolo(int) { return false; }
+	int TeamSuper() { return 63; }
+};
+class CCharacter;
+class CGameWorld
+{
+public:
+	@WORLD_CONFIG@
+	CGameWorld() : m_WorldConfig{} {}
+	CWorldCore m_Core;
+	CPrng m_Prng;
+	CCollision m_Collision;
+	STeams m_Teams;
+	std::array<SSwitchers, 1> m_Switchers{};
+	CCharacter *m_pFirst = nullptr;
+	enum { ENTTYPE_CHARACTER };
+	CCharacter *FindFirst(int) { return m_pFirst; }
+	int GameTick() { return 10; }
+	int GameTickSpeed() { return 50; }
+	void ReleaseHooked(int ClientId);
+};
+class CCharacter
+{
+public:
+	explicit CCharacter(CGameWorld &World, int Id = 2) : m_pWorld(&World), m_Id(Id)
+	{
+		m_pNext = World.m_pFirst;
+		World.m_pFirst = this;
+	}
+	CGameWorld *m_pWorld;
+	int m_Id;
+	CCharacter *m_pNext;
+	SCore m_Core;
+	vec2 m_Pos{48, 16}, m_PrevPos{16, 16}, m_PrevPrevPos{-16, 16};
+	int m_TeleCheckpoint = 0, m_TileIndex = 0, m_TileFIndex = 0, m_MoveRestrictions = 0;
+	bool m_LastRefillJumps = false, m_FrozenLastTick = false;
+	int m_SkippableIndex = -1;
+	CGameWorld *GameWorld() { return m_pWorld; }
+	CCollision *Collision() { return &m_pWorld->m_Collision; }
+	STeams *TeamsCore() { return &m_pWorld->m_Teams; }
+	auto &Switchers() { return m_pWorld->m_Switchers; }
+	int Team() { return 0; }
+	int GetCid() { return m_Id; }
+	const SCore *Core() { return &m_Core; }
+	bool IsSuper() { return m_Core.m_Super; }
+	CCharacter *TypeNext() { return m_pNext; }
+	static bool IsSwitchActiveCb(unsigned char, void *) { return false; }
+	void Freeze(int = 3) {}
+	void Unfreeze() {}
+	void SetSolo(bool) {}
+	@HANDLE_TILES_DECLARATION@
+	void DDRacePostCoreTick();
+	void HandleSkippableTiles(int Index) { m_SkippableIndex = Index; }
+	void ReleaseHook();
+	void ResetHook();
+	void ResetPickups();
+};
+
+@PRODUCTION_METHODS@
+
+// Allows the pre-change production function to execute in RED without inventing
+// teleport behavior or injecting the missing configuration into that function.
+template<typename T>
+static void EnableTeleports(T &Config)
+{
+	if constexpr(requires { Config.m_PredictTeleports; })
+		Config.m_PredictTeleports = true;
+}
+
+static int s_Tests = 0, s_Assertions = 0, s_Failures = 0;
+static void Check(bool Condition, const char *pMessage)
+{
+	++s_Assertions;
+	if(!Condition)
+	{
+		++s_Failures;
+		std::printf("FAIL %s\n", pMessage);
+	}
+}
+static void CheckPosition(const CCharacter &Char, vec2 Expected, const char *pMessage)
+{
+	Check(Char.m_Core.m_Pos == Expected, pMessage);
+	Check(Char.m_Pos == Expected, "entity position follows teleport");
+	Check(Char.m_PrevPos == Expected, "previous position follows teleport");
+	Check(Char.m_PrevPrevPos == Expected, "older position follows teleport");
+}
+struct SFixture
+{
+	CGameWorld m_World;
+	CCharacter m_Char{m_World};
+	SFixture()
+	{
+		g_Config = {};
+		g_RandomCalls = 0;
+		g_RandomBits = 1;
+		m_World.m_Core.m_pPrng = &m_World.m_Prng;
+		m_World.m_WorldConfig.m_PredictTiles = true;
+		EnableTeleports(m_World.m_WorldConfig);
+	}
+};
+
+static void NormalTeleport()
+{
+	++s_Tests;
+	SFixture F;
+	F.m_World.m_Collision.m_Tiles[1].m_Normal = 3;
+	F.m_World.m_Collision.m_Outs[2] = {{112, 16}, {176, 16}};
+	F.m_Char.HandleTiles(1);
+	CheckPosition(F.m_Char, {176, 16}, "normal teleport uses map exit selected by world RNG");
+	Check(g_RandomCalls == 1, "multiple exits use existing world random generator");
+	Check(F.m_Char.m_Core.m_Vel == vec2(3, 4), "normal teleport preserves velocity");
+	Check(F.m_Char.m_Core.HookedPlayer() == -1, "normal teleport releases own hook");
+	Check(F.m_Char.m_Core.m_HookState == HOOK_RETRACTED, "normal teleport retracts hook");
+	Check(F.m_Char.m_Core.m_HookPos == vec2(176, 16), "hook origin follows destination");
+	Check((F.m_Char.m_Core.m_TriggeredEvents & COREEVENT_HOOK_RETRACT) != 0, "hook retract event retained");
+}
+
+static void EvilTeleport()
+{
+	++s_Tests;
+	SFixture F;
+	CCharacter Hooker(F.m_World, 5), SuperHooker(F.m_World, 6), Unrelated(F.m_World, 7);
+	Hooker.m_Core.SetHookedPlayer(2);
+	SuperHooker.m_Core.SetHookedPlayer(2);
+	SuperHooker.m_Core.m_Super = true;
+	Unrelated.m_Core.SetHookedPlayer(8);
+	F.m_World.m_Collision.m_Tiles[1].m_Evil = 3;
+	F.m_World.m_Collision.m_Outs[2] = {{176, 16}};
+	F.m_Char.HandleTiles(1);
+	CheckPosition(F.m_Char, {176, 16}, "evil teleport reaches numbered map exit");
+	Check(F.m_Char.m_Core.m_Vel == vec2(0, 0), "evil teleport clears velocity");
+	Check(F.m_Char.m_Core.HookedPlayer() == -1, "evil teleport retracts own hook");
+	Check(Hooker.m_Core.HookedPlayer() == -1, "evil teleport releases incoming hook");
+	Check(Hooker.m_Core.m_HookState == HOOK_RETRACTED, "incoming hook retracts using world rule");
+	Check(SuperHooker.m_Core.HookedPlayer() == 2, "super incoming hook follows existing exception");
+	Check(Unrelated.m_Core.HookedPlayer() == 8, "unrelated hook is untouched");
+	Check(g_RandomCalls == 0, "single exit does not draw RNG");
+}
+
+static void CheckpointTeleports()
+{
+	for(bool Evil : {false, true})
+	{
+		for(bool Fallback : {false, true})
+		{
+			++s_Tests;
+			SFixture F;
+			CCharacter Hooker(F.m_World, 5);
+			Hooker.m_Core.SetHookedPlayer(2);
+			F.m_World.m_Collision.m_Tiles[1].m_Checkpoint = 4;
+			F.m_Char.HandleTiles(1);
+			Check(F.m_Char.m_TeleCheckpoint == 4, "checkpoint tile records destination group");
+			F.m_World.m_Collision.m_Tiles[1].m_Checkpoint = 0;
+			F.m_World.m_Collision.m_Tiles[1].m_CheckNormal = !Evil;
+			F.m_World.m_Collision.m_Tiles[1].m_CheckEvil = Evil;
+			F.m_World.m_Collision.m_CheckOuts[0] = {{112, 16}};
+			F.m_World.m_Collision.m_CheckOuts[Fallback ? 1 : 3] = {{144, 16}, {208, 16}};
+			F.m_World.m_Collision.m_CheckOuts[4] = {{240, 16}};
+			g_Config.m_SvTeleportLoseWeapons = true;
+			F.m_Char.HandleTiles(1);
+			CheckPosition(F.m_Char, {208, 16}, "checkpoint uses current or nearest earlier nonempty exits");
+			Check(F.m_Char.m_Core.m_Vel == (Evil ? vec2(0, 0) : vec2(3, 4)), "checkpoint velocity matches normal/evil semantics");
+			Check(F.m_Char.m_Core.HookedPlayer() == -1, "checkpoint retracts own hook");
+			Check(Hooker.m_Core.HookedPlayer() == (Evil ? -1 : 2), "only evil checkpoint releases incoming hook");
+			Check(g_RandomCalls == 1, "checkpoint uses world RNG for multiple exits");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_SHOTGUN].m_Got, "checkpoint does not apply ordinary teleport weapon loss");
+		}
+	}
+}
+
+static void SetTeleport(SFixture &F, int Kind)
+{
+	auto &Tile = F.m_World.m_Collision.m_Tiles[1];
+	Tile.m_Normal = Kind == 0 ? 3 : 0;
+	Tile.m_Evil = Kind == 1 ? 3 : 0;
+	Tile.m_CheckNormal = Kind == 2;
+	Tile.m_CheckEvil = Kind == 3;
+	F.m_Char.m_TeleCheckpoint = 3;
+	F.m_World.m_Collision.m_Outs[2] = {{176, 16}};
+	F.m_World.m_Collision.m_CheckOuts[2] = {{176, 16}};
+}
+
+static void Compatibility()
+{
+	for(bool OldHook : {false, true})
+	{
+		for(bool Evil : {false, true})
+		{
+			++s_Tests;
+			SFixture F;
+			CCharacter Hooker(F.m_World, 5);
+			Hooker.m_Core.SetHookedPlayer(2);
+			SetTeleport(F, Evil ? 1 : 0);
+			g_Config.m_SvOldTeleportHook = OldHook;
+			g_Config.m_SvOldTeleportWeapons = !OldHook;
+			g_Config.m_SvTeleportLoseWeapons = true;
+			F.m_Char.HandleTiles(1);
+			Check(F.m_Char.m_Core.m_Pos == (Evil ? vec2(176, 16) : vec2(48, 16)), "old flags disable normal but not evil relocation");
+			Check(F.m_Char.m_Core.m_Vel == vec2(3, 4), "legacy evil keeps velocity");
+			Check(F.m_Char.m_Core.HookedPlayer() == 9, "legacy evil keeps own hook like server");
+			Check(F.m_Char.m_Core.m_HookState == HOOK_GRABBED, "legacy evil keeps hook state");
+			Check(F.m_Char.m_Core.m_HookPos == vec2(64, 32), "legacy evil keeps hook origin");
+			Check(Hooker.m_Core.HookedPlayer() == 2, "legacy evil keeps incoming hook");
+			Check(F.m_Char.m_Core.m_TriggeredEvents == 0, "legacy evil does not emit hook retraction");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_GRENADE].m_Got, "legacy evil ignores weapon-loss flag");
+		}
+	}
+	for(int Kind = 0; Kind < 4; ++Kind)
+	{
+		++s_Tests;
+		SFixture F;
+		CCharacter Hooker(F.m_World, 5);
+		Hooker.m_Core.SetHookedPlayer(2);
+		SetTeleport(F, Kind);
+		g_Config.m_SvTeleportHoldHook = true;
+		F.m_Char.HandleTiles(1);
+		CheckPosition(F.m_Char, {176, 16}, "hold-hook does not suppress relocation");
+		Check(F.m_Char.m_Core.HookedPlayer() == 9, "hold-hook keeps own hook");
+		Check(F.m_Char.m_Core.m_HookState == HOOK_GRABBED, "hold-hook keeps hook state");
+		Check(F.m_Char.m_Core.m_HookPos == vec2(64, 32), "hold-hook keeps hook origin");
+		Check(Hooker.m_Core.HookedPlayer() == 2, "hold-hook keeps incoming hook");
+		Check(F.m_Char.m_Core.m_TriggeredEvents == 0, "hold-hook emits no retract event");
+		Check(F.m_Char.m_Core.m_Vel == ((Kind == 1 || Kind == 3) ? vec2(0, 0) : vec2(3, 4)), "hold-hook does not change velocity rule");
+	}
+	for(bool Evil : {false, true})
+	{
+		for(bool LoseWeapons : {false, true})
+		{
+			++s_Tests;
+			SFixture F;
+			SetTeleport(F, Evil ? 1 : 0);
+			g_Config.m_SvTeleportLoseWeapons = LoseWeapons;
+			F.m_Char.HandleTiles(1);
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_HAMMER].m_Got, "weapon loss keeps hammer");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_GUN].m_Got, "weapon loss keeps gun");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_SHOTGUN].m_Got == !LoseWeapons, "shotgun follows server pickup reset");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_GRENADE].m_Got == !LoseWeapons, "grenade follows server pickup reset");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_LASER].m_Got == !LoseWeapons, "laser follows server pickup reset");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_NINJA].m_Got, "ninja follows server reset exception");
+			Check(F.m_Char.m_Core.m_ActiveWeapon == (LoseWeapons ? WEAPON_GUN : WEAPON_GRENADE), "removed active weapon falls back to gun");
+			Check(F.m_Char.m_Core.m_aWeapons[WEAPON_GRENADE].m_Ammo == 7, "pickup reset does not rewrite ammo");
+		}
+	}
+}
+
+static void CheckUnchanged(const CCharacter &Char)
+{
+	Check(Char.m_Core.m_Pos == vec2(48, 16), "guard leaves core position unchanged");
+	Check(Char.m_Pos == vec2(48, 16), "guard leaves entity position unchanged");
+	Check(Char.m_PrevPos == vec2(16, 16), "guard leaves previous position unchanged");
+	Check(Char.m_PrevPrevPos == vec2(-16, 16), "guard leaves older position unchanged");
+	Check(Char.m_Core.m_Vel == vec2(3, 4), "guard leaves velocity unchanged");
+	Check(Char.m_Core.HookedPlayer() == 9, "guard leaves hook target unchanged");
+	Check(Char.m_Core.m_HookState == HOOK_GRABBED, "guard leaves hook state unchanged");
+	Check(Char.m_Core.m_HookPos == vec2(64, 32), "guard leaves hook position unchanged");
+	Check(Char.m_Core.m_TriggeredEvents == 0, "guard emits no hook event");
+	Check(Char.m_Core.m_aWeapons[WEAPON_GRENADE].m_Got, "guard leaves pickups unchanged");
+	Check(g_RandomCalls == 0, "guard consumes no random numbers");
+}
+
+static void Guards()
+{
+	// Real extracted config declaration, default constructed (not zeroed by the
+	// fixture CGameWorld constructor). No production field is synthesized here.
+	using TWorldConfig = decltype(CGameWorld::m_WorldConfig);
+	TWorldConfig DefaultConfig;
+	Check(!DefaultConfig.m_PredictTeleports, "production config defaults teleports off");
+	for(int Kind = 0; Kind < 4; ++Kind)
+	{
+		for(int Guard = 0; Guard < 7; ++Guard)
+		{
+			++s_Tests;
+			SFixture F;
+			CCharacter Hooker(F.m_World, 5);
+			Hooker.m_Core.SetHookedPlayer(2);
+			SetTeleport(F, Kind);
+			g_Config.m_SvTeleportLoseWeapons = true;
+			int Index = 1;
+			switch(Guard)
+			{
+			case 0: // The ordinary prediction world remains unchanged, all four types.
+				F.m_World.m_WorldConfig.m_PredictTeleports = DefaultConfig.m_PredictTeleports;
+				break;
+			case 1: F.m_World.m_WorldConfig.m_PredictTiles = false; break;
+			case 2: F.m_Char.m_Core.m_Super = true; break;
+			case 3: F.m_Char.m_Core.m_Invincible = true; break;
+			case 4:
+				F.m_World.m_Collision.m_Outs.clear();
+				F.m_World.m_Collision.m_CheckOuts.clear();
+				break;
+			case 5: Index = -1; break;
+			case 6: // A different world must not inherit practice's enabled flag.
+			{
+				CGameWorld NormalWorld;
+				F.m_World.m_WorldConfig = NormalWorld.m_WorldConfig;
+				F.m_World.m_WorldConfig.m_PredictTiles = true;
+				break;
+			}
+			}
+			F.m_Char.HandleTiles(Index);
+			CheckUnchanged(F.m_Char);
+			Check(Hooker.m_Core.HookedPlayer() == 2, "guard leaves incoming hook unchanged");
+		}
+	}
+	for(bool Evil : {false, true})
+	{
+		++s_Tests;
+		SFixture F;
+		SetTeleport(F, Evil ? 3 : 2);
+		F.m_Char.m_TeleCheckpoint = 0;
+		F.m_Char.HandleTiles(1);
+		CheckUnchanged(F.m_Char);
+	}
+	{
+		++s_Tests;
+		SFixture F;
+		F.m_World.m_WorldConfig.m_PredictTeleports = false;
+		F.m_World.m_Collision.m_Tiles[1].m_Checkpoint = 7;
+		F.m_Char.HandleTiles(1);
+		Check(F.m_Char.m_TeleCheckpoint == 7, "disabled teleports preserve existing checkpoint tracking");
+		CheckUnchanged(F.m_Char);
+	}
+	{
+		++s_Tests;
+		SFixture F;
+		SetTeleport(F, 0);
+		F.m_World.m_Core.m_pPrng = nullptr;
+		F.m_World.m_Collision.m_Outs[2] = {{112, 16}, {176, 16}};
+		F.m_Char.HandleTiles(1);
+		CheckPosition(F.m_Char, {112, 16}, "unseeded prediction uses existing RandomOr0 first-exit fallback");
+		Check(g_RandomCalls == 0, "unseeded world does not invent RNG");
+		F.m_World.m_WorldConfig.m_PredictDDRace = true;
+		F.m_Char.DDRacePostCoreTick();
+		CheckPosition(F.m_Char, {112, 16}, "next tick at exit does not revisit the previous path");
+	}
+}
+
+static void PrepareSweep(SFixture &F, int Kind, bool ExitAtOriginalEndpoint = false)
+{
+	SetTeleport(F, Kind);
+	F.m_World.m_WorldConfig.m_PredictDDRace = true;
+	F.m_Char.m_Core.m_Pos = F.m_Char.m_Pos = vec2(112, 16);
+	F.m_Char.m_PrevPos = vec2(16, 16);
+	F.m_Char.m_Core.m_Vel = vec2(96, 0);
+	F.m_Char.m_TeleCheckpoint = 0;
+	auto &Collision = F.m_World.m_Collision;
+	Collision.m_Tiles[0].m_Checkpoint = 3;
+	const vec2 Destination = ExitAtOriginalEndpoint ? vec2(112, 16) : vec2(208, 16);
+	Collision.m_Outs[2] = {{176, 16}, Destination};
+	Collision.m_CheckOuts[2] = {{176, 16}, Destination};
+	// These lie after the first entrance on the old swept segment. Neither may
+	// be processed after relocation, even when the exit equals the old endpoint.
+	Collision.m_Tiles[2].m_Normal = 4;
+	Collision.m_Outs[3] = {{272, 16}, {304, 16}};
+	Collision.m_Tiles[3].m_Checkpoint = 9;
+}
+
+static void SweptTeleports()
+{
+	for(int Kind = 0; Kind < 4; ++Kind)
+	{
+		for(bool ExitAtOriginalEndpoint : {false, true})
+		{
+			++s_Tests;
+			SFixture F;
+			CCharacter Hooker(F.m_World, 5);
+			Hooker.m_Core.SetHookedPlayer(2);
+			PrepareSweep(F, Kind, ExitAtOriginalEndpoint);
+			Check(F.m_World.m_Collision.GetMapIndex(F.m_Char.m_Pos) == 3, "sweep endpoint is beyond entrance cell 1");
+			// This invokes the verbatim production driver, not HandleTiles(1).
+			F.m_Char.DDRacePostCoreTick();
+			const auto &Collision = F.m_World.m_Collision;
+			const vec2 Destination = ExitAtOriginalEndpoint ? vec2(112, 16) : vec2(208, 16);
+			CheckPosition(F.m_Char, Destination, "high-speed sweep teleports at crossed entrance");
+			Check(Collision.m_SweepCalls == 1, "production driver requests one swept segment");
+			Check(Collision.m_SweepFrom == vec2(16, 16) && Collision.m_SweepTo == vec2(112, 16), "sweep is derived from real previous and current positions");
+			Check(Collision.m_vHandledIndices == std::vector<int>({0, 1}), "successful teleport stops the old path before later entrance/checkpoint");
+			Check(F.m_Char.m_TeleCheckpoint == 3, "only checkpoint before entrance is applied");
+			Check(g_RandomCalls == 1, "exactly one teleport consumes world RNG");
+			const bool Evil = Kind == 1 || Kind == 3;
+			Check(F.m_Char.m_Core.m_Vel == (Evil ? vec2(0, 0) : vec2(96, 0)), "swept teleport keeps ordinary/evil velocity rules");
+			Check(F.m_Char.m_Core.HookedPlayer() == -1, "swept teleport retracts own hook");
+			Check(Hooker.m_Core.HookedPlayer() == (Evil ? -1 : 2), "swept teleport keeps ordinary/evil incoming hook rules");
+			Check(F.m_Char.m_SkippableIndex == 3, "skippable callback remains on original endpoint");
+		}
+		{
+			++s_Tests;
+			SFixture F;
+			PrepareSweep(F, Kind);
+			F.m_World.m_WorldConfig.m_PredictTeleports = false;
+			F.m_Char.DDRacePostCoreTick();
+			Check(F.m_Char.m_Core.m_Pos == vec2(112, 16), "disabled prediction preserves endpoint across entrances");
+			Check(F.m_Char.m_PrevPos == vec2(16, 16), "disabled prediction preserves previous position");
+			Check(F.m_World.m_Collision.m_vHandledIndices == std::vector<int>({0, 1, 2, 3}), "disabled prediction still processes the complete swept path");
+			Check(F.m_Char.m_TeleCheckpoint == 9, "disabled prediction still records later checkpoint");
+			Check(F.m_Char.m_Core.m_Vel == vec2(96, 0), "disabled sweep preserves velocity");
+			Check(F.m_Char.m_Core.HookedPlayer() == 9, "disabled sweep preserves hook");
+			Check(g_RandomCalls == 0, "disabled sweep consumes no random numbers");
+		}
+		{
+			++s_Tests;
+			SFixture F;
+			PrepareSweep(F, Kind);
+			F.m_World.m_Collision.m_Outs[2].clear();
+			F.m_World.m_Collision.m_CheckOuts[2].clear();
+			F.m_Char.DDRacePostCoreTick();
+			CheckPosition(F.m_Char, {304, 16}, "missing first exit allows later crossed entrance");
+			Check(F.m_World.m_Collision.m_vHandledIndices == std::vector<int>({0, 1, 2}), "only successful teleport stops the swept path");
+			Check(F.m_Char.m_TeleCheckpoint == 3, "later checkpoint is skipped after actual teleport");
+			Check(g_RandomCalls == 1, "missing exit does not consume RNG");
+		}
+	}
+}
+
+int main(int argc, const char **argv)
+{
+	const char *pCase = argc > 1 ? argv[1] : "all";
+	if(std::strcmp(pCase, "all") == 0 || std::strcmp(pCase, "normal") == 0)
+		NormalTeleport();
+	if(std::strcmp(pCase, "all") == 0 || std::strcmp(pCase, "evil") == 0)
+		EvilTeleport();
+	if(std::strcmp(pCase, "all") == 0 || std::strcmp(pCase, "checkpoint") == 0)
+		CheckpointTeleports();
+	if(std::strcmp(pCase, "all") == 0 || std::strcmp(pCase, "compat") == 0)
+		Compatibility();
+	if(std::strcmp(pCase, "all") == 0 || std::strcmp(pCase, "gates") == 0)
+		Guards();
+	if(std::strcmp(pCase, "all") == 0 || std::strcmp(pCase, "sweep") == 0)
+		SweptTeleports();
+	std::printf("tests=%d assertions=%d failures=%d\n", s_Tests, s_Assertions, s_Failures);
+	return s_Failures ? 1 : 0;
+}

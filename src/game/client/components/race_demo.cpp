@@ -60,13 +60,20 @@ void CRaceDemo::OnStateChange(int NewState, int OldState)
 
 void CRaceDemo::OnNewSnapshot()
 {
+	static int s_LastRaceTick = -1;
+	if(GameClient()->m_FastPractice.Enabled())
+	{
+		StopRecord();
+		m_RaceState = RACE_NONE;
+		const auto *pGameInfo = GameClient()->m_Snap.m_pGameInfoObj;
+		s_LastRaceTick = pGameInfo && (pGameInfo->m_GameStateFlags & GAMESTATEFLAG_RACETIME) ? -pGameInfo->m_WarmupTimer : -1;
+		return;
+	}
 	if(!GameClient()->m_GameInfo.m_Race || !g_Config.m_ClAutoRaceRecord || Client()->State() != IClient::STATE_ONLINE)
 		return;
 
 	if(!GameClient()->m_Snap.m_pGameInfoObj || GameClient()->m_Snap.m_SpecInfo.m_Active || !GameClient()->m_Snap.m_pLocalCharacter || !GameClient()->m_Snap.m_pLocalPrevCharacter)
 		return;
-
-	static int s_LastRaceTick = -1;
 
 	bool RaceFlag = GameClient()->m_Snap.m_pGameInfoObj->m_GameStateFlags & GAMESTATEFLAG_RACETIME;
 	bool ServerControl = RaceFlag && g_Config.m_ClRaceRecordServerControl;
@@ -129,6 +136,12 @@ void CRaceDemo::OnShutdown()
 
 void CRaceDemo::OnMessage(int MsgType, void *pRawMsg)
 {
+	if(GameClient()->m_FastPractice.Enabled())
+	{
+		StopRecord();
+		m_RaceState = RACE_NONE;
+		return;
+	}
 	// check for messages from server
 	if(MsgType == NETMSGTYPE_SV_KILLMSG)
 	{

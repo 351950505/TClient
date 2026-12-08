@@ -70,8 +70,9 @@ void CTrails::OnRender()
 
 		CTeeRenderInfo TeeInfo = GameClient()->m_aClients[ClientId].m_RenderInfo;
 
-		const bool PredictPlayer = ShouldPredictPlayer(ClientId);
-		int StartTick;
+			const bool PracticePlayer = GameClient()->m_FastPractice.Active() && GameClient()->m_FastPractice.IsPracticeParticipant(ClientId);
+			const bool PredictPlayer = PracticePlayer || ShouldPredictPlayer(ClientId);
+			int StartTick;
 		const int GameTick = Client()->GameTick(g_Config.m_ClDummy);
 		const int PredTick = Client()->PredGameTick(g_Config.m_ClDummy);
 		if(GameTick < 0)
@@ -81,12 +82,12 @@ void CTrails::OnRender()
 		{
 			StartTick = PredTick;
 			IntraTick = Client()->PredIntraGameTick(g_Config.m_ClDummy);
-			if(g_Config.m_TcRemoveAnti)
+			if(!PracticePlayer && g_Config.m_TcRemoveAnti)
 			{
 				StartTick = GameClient()->m_SmoothTick;
 				IntraTick = GameClient()->m_SmoothIntraTick;
 			}
-			if(g_Config.m_TcUnpredOthersInFreeze && !Local && Client()->m_IsLocalFrozen)
+			if(!PracticePlayer && g_Config.m_TcUnpredOthersInFreeze && !Local && Client()->m_IsLocalFrozen)
 			{
 				StartTick = GameTick;
 			}
@@ -137,9 +138,17 @@ void CTrails::OnRender()
 			int PosTick = StartTick - i;
 			if(PredictPlayer)
 			{
-				if(GameClient()->m_aClients[ClientId].m_aPredTick[PosTick % 200] != PosTick)
-					continue;
-				Part.m_Pos = GameClient()->m_aClients[ClientId].m_aPredPos[PosTick % 200];
+				if(PracticePlayer)
+				{
+					if(!GameClient()->m_FastPractice.GetPredictionPosition(ClientId, PosTick, Part.m_Pos))
+						continue;
+				}
+				else
+				{
+					if(GameClient()->m_aClients[ClientId].m_aPredTick[PosTick % 200] != PosTick)
+						continue;
+					Part.m_Pos = GameClient()->m_aClients[ClientId].m_aPredPos[PosTick % 200];
+				}
 				if(i == TrailLength - 1)
 					TrailFull = true;
 			}

@@ -2924,12 +2924,16 @@ if(CLIENT)
     components/tclient/custom_communities.cpp
     components/tclient/custom_communities.h
     components/tclient/data_version.h
+    components/tclient/fast_practice.cpp
+    components/tclient/fast_practice.h
+    components/tclient/fast_practice_helpers.h
     components/tclient/gradient.cpp
     components/tclient/gradient.h
     components/tclient/gradient_math.cpp
     components/tclient/gradient_math.h
     components/tclient/hook_tile_highlight.h
     components/tclient/hud_map_progress.h
+    components/tclient/ingame_actions.h
     components/tclient/island_music.cpp
     components/tclient/island_music.h
     components/tclient/liquid_glass.h
@@ -3807,11 +3811,14 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     tclient_checkbox_help_test.cpp
     tclient_console_filter_test.cpp
     tclient_drown_board_test.cpp
+    tclient_fast_practice_collision_test.cpp
+    tclient_fast_practice_input_test.cpp
     tclient_fastinput_test.cpp
     tclient_frozen_hud_test.cpp
     tclient_gradient_test.cpp
     tclient_hook_tile_test.cpp
     tclient_hud_map_progress_test.cpp
+    tclient_ingame_actions_test.cpp
     tclient_jitter_buffer_test.cpp
     tclient_liquid_glass_test.cpp
     tclient_map_progress_test.cpp

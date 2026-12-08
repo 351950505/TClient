@@ -180,7 +180,8 @@ private:
 	// DDRace
 
 	static bool IsSwitchActiveCb(unsigned char Number, void *pUser);
-	void HandleTiles(int Index);
+	void ResetPickups();
+	bool HandleTiles(int Index); // Returns true only when this tile teleported the character.
 	void HandleSkippableTiles(int Index);
 	void DDRaceTick();
 	void DDRacePostCoreTick();

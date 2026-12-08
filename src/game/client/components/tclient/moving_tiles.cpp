@@ -215,6 +215,8 @@ void CMovingTiles::OnRender()
 	if(m_vQuads.empty())
 		return;
 
+	const CScreenRect OriginalScreenRect = Graphics()->GetScreen();
+
 	// EnvelopeEval reads cached time; refresh it once for both position and color.
 	m_EnvEvaluator.Update();
 	const bool RenderGoresOrAxiomWater = !m_HasGoresOrAxiomQuads || ShouldRenderGoresOrAxiomWater();
@@ -357,4 +359,5 @@ void CMovingTiles::OnRender()
 	}
 
 	Graphics()->ClipDisable();
+	Graphics()->MapScreen(OriginalScreenRect);
 }

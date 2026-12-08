@@ -4,6 +4,9 @@
 
 ##### translated strings #####
 
+Simulation practice active
+== 模擬練習中
+
 Tater+
 == Tater+
 
@@ -1736,3 +1739,72 @@ No ghost files for this map
 
 Drown board scale
 == 落水榜大小比例
+
+Simulation practice
+== 模擬練習
+
+End simulation
+== 結束模擬
+
+Simulation practice: %s
+== 模擬練習：%s
+
+Simulation ended.
+== 已結束模擬。
+
+Already enabled; /tp and /tc are ready.
+== 已啟用，可直接使用 /tp、/tc 等本地指令。
+
+Starting
+== 啟動中
+
+On
+== 開啟
+
+Off
+== 關閉
+
+Unknown
+== 未知
+
+Locked
+== 已鎖定
+
+Unlocked
+== 未鎖定
+
+Enable Team0
+== 開啟 0 隊模式
+
+Disable Team0
+== 關閉 0 隊模式
+
+Unlock team
+== 解鎖隊伍
+
+Simulation time
+== 模擬計時
+
+not a server result
+== 不計入伺服器成績
+
+Local simulation with /tp and /tc ready. Your real character is not paused; simulation times are not server results.
+== 進入後即可使用 /tp、/tc 等本地指令。真實角色不會暫停，模擬計時不計入伺服器成績。
+
+Simulation practice needs an active local character, outside spectator or paused mode.
+== 模擬練習需要有效的本地角色，且不能處於觀戰或暫停狀態。
+
+Join a nonzero DDRace team with an active local character to change team options; unavailable while spectating.
+== 加入非 0 的 DDRace 隊伍並擁有有效本地角色後才能修改隊伍選項；觀戰時不可用。
+
+Team0 state is unknown. Click to request enabling it; wait for server confirmation.
+== 0 隊模式狀態未知。點擊請求開啟，並等待伺服器確認。
+
+Change Team0 mode for your current team. State updates after server confirmation.
+== 修改目前隊伍的 0 隊模式；狀態將在伺服器確認後更新。
+
+Team lock state is unknown. Click to request locking it; wait for server confirmation.
+== 隊伍鎖定狀態未知。點擊請求鎖定，並等待伺服器確認。
+
+Lock or unlock your current team. State updates after server confirmation.
+== 鎖定或解鎖目前隊伍；狀態將在伺服器確認後更新。

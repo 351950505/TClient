@@ -33,6 +33,7 @@
 
 #include <game/client/animstate.h>
 #include <game/client/components/countryflags.h>
+#include <game/client/components/tclient/ingame_actions.h>
 #include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/touch_controls.h>
 #include <game/client/gameclient.h>
@@ -98,6 +99,25 @@ void CMenus::RenderGame(CUIRect MainView)
 			}
 		}
 	};
+
+	const bool PracticeEnabled = GameClient()->m_FastPractice.Enabled();
+	const bool CanTogglePractice = PracticeEnabled || GameClient()->m_FastPractice.CanEnable();
+	const char *pPracticeAction = PracticeEnabled ? TCLocalize("End simulation") : TCLocalize("Simulation practice");
+	const char *pPracticeState = PracticeEnabled ?
+		(GameClient()->m_FastPractice.Active() ? TCLocalize("On") : TCLocalize("Starting")) : TCLocalize("Off");
+	// 工具提示在菜单返回后绘制，动态计时文本需要保持有效。
+	str_copy(m_aPracticeTooltip, CanTogglePractice ?
+		TCLocalize("Local simulation with /tp and /tc ready. Your real character is not paused; simulation times are not server results.") :
+		TCLocalize("Simulation practice needs an active local character, outside spectator or paused mode."));
+	CFastPractice::SLocalRaceState RaceState;
+	if(PracticeEnabled && GameClient()->m_FastPractice.GetLocalRaceState(RaceState) && !RaceState.m_Finished && RaceState.m_StartTick >= 0 && RaceState.m_CurrentTick >= RaceState.m_StartTick)
+	{
+		char aTime[32], aTimeInfo[192];
+		str_time((int64_t)(RaceState.m_CurrentTick - RaceState.m_StartTick) * 100 / Client()->GameTickSpeed(), ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+		str_format(aTimeInfo, sizeof(aTimeInfo), "\n%s: %s (%s)", TCLocalize("Simulation time"), aTime, TCLocalize("not a server result"));
+		str_append(m_aPracticeTooltip, aTimeInfo);
+	}
+	const char *pPracticeTip = m_aPracticeTooltip;
 
 	if(IngameGlass && !(g_Config.m_ClTouchControls && GameClient()->m_TouchControls.IsEditingActive()))
 	{
@@ -638,9 +658,8 @@ void CMenus::RenderGame(CUIRect MainView)
 		MiniRow1.VSplitMid(&aMiniRects[2], &aMiniRects[3], Px(8.0f));
 
 		static CButtonContainer s_aMiniBtns[4];
-		static int64_t s_CopiedServerTime = 0;
 
-		const auto DrawMiniBtn = [&](const CButtonContainer *pId, const CUIRect &Rect, const char *pLabel, const char *pState, bool Enabled, unsigned Flags = BUTTONFLAG_LEFT, const char *pTip = nullptr) -> int {
+		const auto DrawMiniBtn = [&](const CButtonContainer *pId, const CUIRect &Rect, const char *pLabel, const char *pState, bool Enabled, unsigned Flags = BUTTONFLAG_LEFT, const char *pTip = nullptr, float TipWidth = -1.0f) -> int {
 			const bool Hot = Enabled && (Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId));
 			const CUIRect DrawR = Enabled ? TClientLiquidGlass::ScaleRectCenter(Rect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot)) : Rect;
 			TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawR,
@@ -668,18 +687,43 @@ void CMenus::RenderGame(CUIRect MainView)
 			}
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			if(pTip && pTip[0] != '\0')
-				GameClient()->m_Tooltips.DoToolTip(pId, &Rect, pTip);
+				GameClient()->m_Tooltips.DoToolTip(pId, &Rect, pTip, TipWidth);
 			return Enabled ? Ui()->DoButtonLogic(pId, 0, &Rect, Flags) : 0;
 		};
 
-		// 服务端不向客户端同步 /lock 与 /practice 状态，显示“切换”避免伪造状态
-		if(DrawMiniBtn(&s_aMiniBtns[0], aMiniRects[0], TCLocalize("Lock team"), TCLocalize("Toggle"), GameClient()->m_GameInfo.m_Race, BUTTONFLAG_LEFT, "/lock"))
+		// Use only the currently controlled character's real server snapshot, not
+		// the practice/prediction core or a locally toggled UI value.
+		using namespace TClientIngameActions;
+		const int ControlledId = GameClient()->m_aLocalIds[g_Config.m_ClDummy];
+		const bool ValidControlledId = ControlledId >= 0 && ControlledId < MAX_CLIENTS;
+		const CNetObj_PlayerInfo *pControlledInfo = ValidControlledId ? GameClient()->m_Snap.m_apPlayerInfos[ControlledId] : nullptr;
+		const bool HasLocalCharacter = Client()->State() == IClient::STATE_ONLINE && pControlledInfo &&
+			GameClient()->m_Snap.m_aCharacters[ControlledId].m_Active;
+		const bool Spectating = GameClient()->m_Snap.m_SpecInfo.m_Active || !pControlledInfo ||
+			pControlledInfo->m_Team == TEAM_SPECTATORS || (ValidControlledId && (GameClient()->m_aClients[ControlledId].m_Paused || GameClient()->m_aClients[ControlledId].m_Spec));
+		const bool HasExtendedInfo = HasLocalCharacter && GameClient()->m_Snap.m_aCharacters[ControlledId].m_HasExtendedDisplayInfo;
+		const int CharacterFlags = HasExtendedInfo ? GameClient()->m_Snap.m_aCharacters[ControlledId].m_ExtendedData.m_Flags : 0;
+		const int ControlledTeam = ValidControlledId ? GameClient()->m_Teams.Team(ControlledId) : 0;
+		const auto Team0 = GetTeamActionState(ETeamAction::TEAM0_MODE, GameClient()->m_GameInfo.m_DDRaceTeam, Spectating, HasLocalCharacter, HasExtendedInfo, ControlledTeam, CharacterFlags);
+		const auto Lock = GetTeamActionState(ETeamAction::LOCK, GameClient()->m_GameInfo.m_DDRaceTeam, Spectating, HasLocalCharacter, HasExtendedInfo, ControlledTeam, CharacterFlags);
+		const char *pDisabledTeamTip = TCLocalize("Join a nonzero DDRace team with an active local character to change team options; unavailable while spectating.");
+		const char *pTeam0Tip = !Team0.m_Enabled ? pDisabledTeamTip : (Team0.m_State == ETeamActionState::UNKNOWN ?
+			TCLocalize("Team0 state is unknown. Click to request enabling it; wait for server confirmation.") :
+			TCLocalize("Change Team0 mode for your current team. State updates after server confirmation."));
+		const char *pLockTip = !Lock.m_Enabled ? pDisabledTeamTip : (Lock.m_State == ETeamActionState::UNKNOWN ?
+			TCLocalize("Team lock state is unknown. Click to request locking it; wait for server confirmation.") :
+			TCLocalize("Lock or unlock your current team. State updates after server confirmation."));
+		if(DrawMiniBtn(&s_aMiniBtns[0], aMiniRects[0], Team0.m_State == ETeamActionState::ON ? TCLocalize("Disable Team0") : TCLocalize("Enable Team0"),
+			Team0.m_State == ETeamActionState::UNKNOWN ? TCLocalize("Unknown") : (Team0.m_State == ETeamActionState::ON ? TCLocalize("On") : TCLocalize("Off")),
+			Team0.m_Enabled, BUTTONFLAG_LEFT, pTeam0Tip))
 		{
-			Console()->ExecuteLine("say /lock", IConsole::CLIENT_ID_UNSPECIFIED);
+			Console()->ExecuteLine(Team0.m_pCommand, IConsole::CLIENT_ID_UNSPECIFIED);
 		}
-		if(DrawMiniBtn(&s_aMiniBtns[1], aMiniRects[1], TCLocalize("Practice mode"), TCLocalize("Toggle"), GameClient()->m_GameInfo.m_Race, BUTTONFLAG_LEFT, "/practice"))
+		if(DrawMiniBtn(&s_aMiniBtns[1], aMiniRects[1], Lock.m_State == ETeamActionState::ON ? TCLocalize("Unlock team") : TCLocalize("Lock team"),
+			Lock.m_State == ETeamActionState::UNKNOWN ? TCLocalize("Unknown") : (Lock.m_State == ETeamActionState::ON ? TCLocalize("Locked") : TCLocalize("Unlocked")),
+			Lock.m_Enabled, BUTTONFLAG_LEFT, pLockTip))
 		{
-			Console()->ExecuteLine("say /practice", IConsole::CLIENT_ID_UNSPECIFIED);
+			Console()->ExecuteLine(Lock.m_pCommand, IConsole::CLIENT_ID_UNSPECIFIED);
 		}
 
 			static bool s_EditingPreferredTeam = false;
@@ -824,13 +868,9 @@ void CMenus::RenderGame(CUIRect MainView)
 				}
 			}
 
-		char aServerAddr[NETADDR_MAXSTRSIZE];
-		net_addr_str(&Client()->ServerAddress(), aServerAddr, sizeof(aServerAddr), true);
-		const bool JustCopied = s_CopiedServerTime != 0 && (time_get() - s_CopiedServerTime) < time_freq() * 3 / 2;
-		if(DrawMiniBtn(&s_aMiniBtns[3], aMiniRects[3], TCLocalize("Copy address"), JustCopied ? TCLocalize("Copied") : "IP", true, BUTTONFLAG_LEFT, aServerAddr))
+		if(DrawMiniBtn(&s_aMiniBtns[3], aMiniRects[3], pPracticeAction, pPracticeState, CanTogglePractice, BUTTONFLAG_LEFT, pPracticeTip, Px(300.0f)))
 		{
-			Input()->SetClipboardText(aServerAddr);
-			s_CopiedServerTime = time_get();
+			GameClient()->m_FastPractice.Toggle();
 		}
 		return;
 	}
@@ -849,6 +889,18 @@ void CMenus::RenderGame(CUIRect MainView)
 		ButtonBars.HSplitTop(10.0f, nullptr, &ButtonBars);
 		ButtonBars.HSplitTop(25.0f, &ButtonBar2, &ButtonBars);
 	}
+
+	// A separate row avoids squeezing the legacy spectate, pause and demo actions.
+	CUIRect PracticeRow, PracticeButton;
+	MainView.HSplitTop(TClientLiquidGlass::Px(5.0f), nullptr, &MainView);
+	MainView.HSplitTop(TClientLiquidGlass::Px(25.0f), &PracticeRow, &MainView);
+	PracticeRow.VSplitLeft(TClientLiquidGlass::Px(180.0f), &PracticeButton, nullptr);
+	static CButtonContainer s_FastPracticeButton;
+	char aPracticeLabel[128];
+	str_format(aPracticeLabel, sizeof(aPracticeLabel), "%s · %s", pPracticeAction, pPracticeState);
+	if(DoButton_Menu(&s_FastPracticeButton, aPracticeLabel, CanTogglePractice ? 0 : 1, &PracticeButton) && CanTogglePractice)
+		GameClient()->m_FastPractice.Toggle();
+	GameClient()->m_Tooltips.DoToolTip(&s_FastPracticeButton, &PracticeButton, pPracticeTip, TClientLiquidGlass::Px(300.0f));
 
 	ButtonBar.VSplitRight(120.0f, &ButtonBar, &Button);
 	static CButtonContainer s_DisconnectButton;

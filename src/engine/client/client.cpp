@@ -18,6 +18,7 @@
 #include <base/hash_ctxt.h>
 #include <base/io.h>
 #include <base/log.h>
+#include <base/log_color.h>
 #include <base/logger.h>
 #include <base/math.h>
 #include <base/mem.h>
@@ -700,8 +701,14 @@ void CClient::SendInput()
 		int i = g_Config.m_ClDummy ^ Dummy;
 		int Size = GameClient()->OnSnapInput(m_aInputs[i][m_aCurrentInput[i]].m_aData, Dummy, Force);
 
+		if(Size < 0 || Size > (int)sizeof(m_aInputs[i][m_aCurrentInput[i]].m_aData) || Size % (int)sizeof(int) != 0)
+			continue;
+
 		if(Size)
 		{
+			// Capture practice input before neutralizing the network input and its prediction history.
+			GameClient()->PrepareInputForSend(m_aInputs[i][m_aCurrentInput[i]].m_aData, Size, Dummy);
+
 			// pack input
 			CMsgPacker Msg(NETMSG_INPUT, true);
 			Msg.AddInt(m_aAckGameTick[i]);
@@ -3186,19 +3193,16 @@ void CClient::PumpNetwork()
 			{
 				// This will also disconnect the dummy, so the branch below is an `else if`
 				Disconnect();
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "offline error='%s'", m_aNetClient[CONN_MAIN].ErrorString());
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf, CLIENT_NETWORK_PRINT_ERROR_COLOR);
+				log_error_color(color_cast<LOG_COLOR>(CLIENT_NETWORK_PRINT_ERROR_COLOR), "client", "offline error='%s'", m_aNetClient[CONN_MAIN].ErrorString());
 			}
 			else if((DummyConnecting() || DummyConnected()) && m_aNetClient[CONN_DUMMY].State() == NETSTATE_OFFLINE)
 			{
 				const bool WasConnecting = DummyConnecting();
 				DummyDisconnect(nullptr);
-				char aBuf[256];
-				str_format(aBuf, sizeof(aBuf), "offline dummy error='%s'", m_aNetClient[CONN_DUMMY].ErrorString());
-				m_pConsole->Print(IConsole::OUTPUT_LEVEL_STANDARD, "client", aBuf, CLIENT_NETWORK_PRINT_ERROR_COLOR);
+				log_error_color(color_cast<LOG_COLOR>(CLIENT_NETWORK_PRINT_ERROR_COLOR), "client", "offline dummy error='%s'", m_aNetClient[CONN_DUMMY].ErrorString());
 				if(WasConnecting)
 				{
+					char aBuf[256];
 					str_format(aBuf, sizeof(aBuf), "%s: %s", Localize("Could not connect dummy"), m_aNetClient[CONN_DUMMY].ErrorString());
 					GameClient()->Echo(aBuf);
 				}

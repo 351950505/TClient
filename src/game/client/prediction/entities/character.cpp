@@ -776,7 +776,7 @@ bool CCharacter::IsSwitchActiveCb(unsigned char Number, void *pUser)
 	return !aSwitchers.empty() && pThis->Team() != pThis->TeamsCore()->TeamSuper() && aSwitchers[Number].m_aStatus[pThis->Team()];
 }
 
-void CCharacter::HandleTiles(int Index)
+bool CCharacter::HandleTiles(int Index)
 {
 	int MapIndex = Index;
 	m_TileIndex = Collision()->GetTileIndex(MapIndex);
@@ -784,12 +784,12 @@ void CCharacter::HandleTiles(int Index)
 	m_MoveRestrictions = Collision()->GetMoveRestrictions(IsSwitchActiveCb, this, m_Pos, 18.0f, MapIndex);
 
 	if(!GameWorld()->m_WorldConfig.m_PredictTiles)
-		return;
+		return false;
 
 	if(Index < 0)
 	{
 		m_LastRefillJumps = false;
-		return;
+		return false;
 	}
 
 	int TeleCheckpoint = Collision()->IsTeleCheckpoint(MapIndex);
@@ -1067,6 +1067,67 @@ void CCharacter::HandleTiles(int Index)
 		if(NewJumps != m_Core.m_Jumps)
 			m_Core.m_Jumps = NewJumps;
 	}
+
+	// Local practice only. Based on BestClient-Light c56daba94b2b0ff7b5590a16ca463d9ff5182b98.
+	if(!GameWorld()->m_WorldConfig.m_PredictTeleports || m_Core.m_Super || m_Core.m_Invincible)
+		return false;
+
+	const auto TeleportTo = [&](const vec2 &TelePos, bool ResetVelocity, bool ReleaseHooked, bool KeepHook = false) {
+		m_Core.m_Pos = TelePos;
+		if(ResetVelocity)
+			m_Core.m_Vel = vec2(0.0f, 0.0f);
+		if(!KeepHook && !g_Config.m_SvTeleportHoldHook)
+		{
+			ResetHook();
+			if(ReleaseHooked)
+				GameWorld()->ReleaseHooked(GetCid());
+		}
+		m_Pos = m_Core.m_Pos;
+		m_PrevPos = m_Core.m_Pos;
+		m_PrevPrevPos = m_Core.m_Pos;
+	};
+
+	const int Teleport = Collision()->IsTeleport(MapIndex);
+	if(!g_Config.m_SvOldTeleportHook && !g_Config.m_SvOldTeleportWeapons && Teleport > 0 && !Collision()->TeleOuts(Teleport - 1).empty())
+	{
+		const auto &vTeleOuts = Collision()->TeleOuts(Teleport - 1);
+		const int TeleOut = GameWorld()->m_Core.RandomOr0((int)vTeleOuts.size());
+		TeleportTo(vTeleOuts[TeleOut], false, false);
+		if(g_Config.m_SvTeleportLoseWeapons)
+			ResetPickups();
+		return true;
+	}
+
+	const int EvilTeleport = Collision()->IsEvilTeleport(MapIndex);
+	if(EvilTeleport > 0 && !Collision()->TeleOuts(EvilTeleport - 1).empty())
+	{
+		const auto &vTeleOuts = Collision()->TeleOuts(EvilTeleport - 1);
+		const int TeleOut = GameWorld()->m_Core.RandomOr0((int)vTeleOuts.size());
+		const bool ModernTeleport = !g_Config.m_SvOldTeleportHook && !g_Config.m_SvOldTeleportWeapons;
+		// The server preserves both hooks and velocity for legacy evil teleports.
+		TeleportTo(vTeleOuts[TeleOut], ModernTeleport, ModernTeleport, !ModernTeleport);
+		if(ModernTeleport && g_Config.m_SvTeleportLoseWeapons)
+			ResetPickups();
+		return true;
+	}
+
+	const bool CheckEvilTeleport = Collision()->IsCheckEvilTeleport(MapIndex);
+	if(CheckEvilTeleport || Collision()->IsCheckTeleport(MapIndex))
+	{
+		// Like the server, try the recorded checkpoint, then earlier checkpoints.
+		for(int k = m_TeleCheckpoint - 1; k >= 0; k--)
+		{
+			const auto &vTeleCheckOuts = Collision()->TeleCheckOuts(k);
+			if(vTeleCheckOuts.empty())
+				continue;
+			const int TeleOut = GameWorld()->m_Core.RandomOr0((int)vTeleCheckOuts.size());
+			TeleportTo(vTeleCheckOuts[TeleOut], CheckEvilTeleport, CheckEvilTeleport);
+			return true;
+		}
+		// No spawn controller exists in prediction. Keep the pinned upstream's
+		// no-op when no checkpoint exit exists; do not invent a spawn position.
+	}
+	return false;
 }
 
 void CCharacter::HandleTuneLayer()
@@ -1190,7 +1251,11 @@ void CCharacter::DDRacePostCoreTick()
 	if(!vIndices.empty())
 	{
 		for(int Index : vIndices)
-			HandleTiles(Index);
+		{
+			// Process every crossed entrance, but not the old path after a teleport.
+			if(HandleTiles(Index))
+				break;
+		}
 	}
 	else
 	{
@@ -1264,6 +1329,16 @@ void CCharacter::GiveAllWeapons()
 	for(int i = WEAPON_GUN; i < NUM_WEAPONS - 1; i++)
 	{
 		GiveWeapon(i);
+	}
+}
+
+void CCharacter::ResetPickups()
+{
+	for(int i = WEAPON_SHOTGUN; i < NUM_WEAPONS - 1; i++)
+	{
+		m_Core.m_aWeapons[i].m_Got = false;
+		if(m_Core.m_ActiveWeapon == i)
+			m_Core.m_ActiveWeapon = WEAPON_GUN;
 	}
 }
 

@@ -275,6 +275,14 @@ void CGhost::TryRenderStart(int Tick, bool ServerControl)
 
 void CGhost::OnNewSnapshot()
 {
+	if(GameClient()->m_FastPractice.Enabled())
+	{
+		StopRecord();
+		StopRender();
+		// Do not treat the last practice-era snapshot as a new local race start.
+		m_LastDeathTick = Client()->GameTick(g_Config.m_ClDummy);
+		return;
+	}
 	if(!GameClient()->m_GameInfo.m_Race || !g_Config.m_ClRaceGhost || Client()->State() != IClient::STATE_ONLINE)
 		return;
 	if(!GameClient()->m_Snap.m_pGameInfoObj || GameClient()->m_Snap.m_SpecInfo.m_Active || !GameClient()->m_Snap.m_pLocalCharacter || !GameClient()->m_Snap.m_pLocalPrevCharacter)
@@ -294,6 +302,13 @@ void CGhost::OnNewSnapshot()
 
 void CGhost::OnNewPredictedSnapshot()
 {
+	if(GameClient()->m_FastPractice.Enabled())
+	{
+		StopRecord();
+		StopRender();
+		m_LastDeathTick = Client()->GameTick(g_Config.m_ClDummy);
+		return;
+	}
 	if(!GameClient()->m_GameInfo.m_Race || !g_Config.m_ClRaceGhost || Client()->State() != IClient::STATE_ONLINE)
 		return;
 	if(!GameClient()->m_Snap.m_pGameInfoObj || GameClient()->m_Snap.m_SpecInfo.m_Active || !GameClient()->m_Snap.m_pLocalCharacter || !GameClient()->m_Snap.m_pLocalPrevCharacter)
@@ -630,6 +645,12 @@ void CGhost::OnConsoleInit()
 
 void CGhost::OnMessage(int MsgType, void *pRawMsg)
 {
+	if(GameClient()->m_FastPractice.Enabled())
+	{
+		StopRecord();
+		StopRender();
+		return;
+	}
 	// check for messages from server
 	if(MsgType == NETMSGTYPE_SV_KILLMSG)
 	{

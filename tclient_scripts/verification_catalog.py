@@ -50,6 +50,13 @@ SUITES = [
         "evidence": "实际 RenderTelemap 绘制矩形与现场叠层夹具（无 GPU、编号叠加或客户端实机）", "timeout": 90,
     },
     {
+        "id": "log-retention-runtime", "type": "python", "path": "tclient_scripts/test_log_retention_runtime.py",
+        "requires_build_dir": True,
+        "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
+        "groups": ["native", "runtime"], "quick": False,
+        "evidence": "真实日志/AIO与提取的异常断线调用链（文件持久化、颜色/原因、正常退出清理；无客户端/真实配置）", "timeout": 180,
+    },
+    {
         "id": "release-offline", "type": "python", "path": "tclient_scripts/test_release_orchestrator.py",
         "args": ["DryRunTests", "ReleaseBodyEncodingTests", "MasterSyncParsingTests", "PublishTests",
                  "FullReleaseWorkflowTests", "ReleaseArchiveValidationTests"],
@@ -135,6 +142,20 @@ SUITES = [
         "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
         "groups": ["runtime", "input", "build"], "quick": False,
         "evidence": "真实 CGameClient 函数体连续帧夹具（当前源码树 MSVC；非完整客户端/在线实测）", "timeout": 120,
+    },
+    {
+        "id": "fast-practice-runtime", "type": "python", "path": "tclient_scripts/test_fast_practice_runtime.py",
+        "requires_build_dir": True,
+        "contract": "marker", "marker": r"^tests=([1-9][0-9]*) assertions=[1-9][0-9]* failures=0$", "marker_count_group": 1,
+        "groups": ["runtime", "input", "ui", "native", "build"], "quick": False,
+        "evidence": "真实 CFastPractice 生命周期/输入/命令/快照刷新方法；机关实体接入由预测配置边界替身验证，不覆盖真实 client entity physics/online scene", "timeout": 120,
+    },
+    {
+        "id": "fast-practice-teleports", "type": "python", "path": "tclient_scripts/test_fast_practice_teleports.py",
+        "requires_build_dir": True,
+        "contract": "marker", "marker": r"^tests=([1-9][0-9]*) assertions=[1-9][0-9]* failures=0$", "marker_count_group": 1,
+        "groups": ["runtime", "input", "native", "build"], "quick": False,
+        "evidence": "真实角色 HandleTiles 传送分支及 ResetPickups（地图、世界和 core 外围为替身；非完整物理或在线实测）", "timeout": 120,
     },
     {
         "id": "map-progress-pipeline", "type": "built-fixture", "target": "tclient-map-progress-pipeline",

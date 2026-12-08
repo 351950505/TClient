@@ -68,6 +68,8 @@ struct NetChar
 	int m_HookState = 0;
 };
 
+using CNetObj_Character = NetChar;
+
 struct Core
 {
 	void Write(NetChar *pCharacter) const
@@ -218,6 +220,18 @@ public:
 	FakeClient *Client() const { return const_cast<FakeClient *>(&m_Client); }
 	World m_PredictedWorld;
 	World m_ExtraPredictedWorld;
+	// Keep practice inactive in this existing fast-input regression fixture.
+	// Active practice behavior belongs to its separate runtime fixture.
+	struct CFastPractice
+	{
+		bool Active() const { return false; }
+		int ControlledPracticeId() const { return -1; }
+		int PartnerPracticeId() const { return -1; }
+		bool IsPracticeParticipant(int) const { return false; }
+		World m_World;
+		World &PracticeWorld() { return m_World; }
+		bool GetFastInputRenderCharacter(int, CNetObj_Character &, CNetObj_Character &) const { return false; }
+	} m_FastPractice;
 	FastInput::CTaterDiagState m_aTaterDiagState[2];
 	FastInput::CTaterPlusPerfStats m_aTaterPlusPerfStats[2];
 	FastInput::CTaterPlusFrameLogLimiter m_TaterPlusFrameLogLimiter;

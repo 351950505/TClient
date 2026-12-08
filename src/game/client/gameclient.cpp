@@ -163,6 +163,7 @@ void CGameClient::OnConsoleInit()
 						      &m_WaterHammerIndicator, // TClient
 						      &m_Players,
 					      &m_MovingTilesBackground, // TClient
+					      &m_FastPractice, // TClient
 					      &m_MapLayersForeground,
 					      &m_MovingTilesForeground, // TClient
 					      &m_Outlines, // TClient
@@ -654,8 +655,14 @@ int CGameClient::OnSnapInput(int *pData, bool Dummy, bool Force)
 	}
 }
 
+void CGameClient::PrepareInputForSend(int *pData, int Size, bool Dummy)
+{
+	m_FastPractice.PrepareInputForSend(pData, Size, Dummy);
+}
+
 void CGameClient::OnConnected()
 {
+	m_FastPractice.InvalidateBufferedInputState();
 	const char *pConnectCaption = DemoPlayer()->IsPlaying() ? Localize("Preparing demo playback") : Localize("Connected");
 	const char *pLoadMapContent = Localize("Initializing map logic");
 	// render loading before skip is calculated
@@ -858,6 +865,8 @@ void CGameClient::UpdatePositions()
 	if(!m_MultiViewActivated && m_MultiView.m_IsInit)
 		ResetMultiView();
 
+	if(m_FastPractice.Enabled() && m_Snap.m_SpecInfo.m_Active)
+		m_FastPractice.SyncFromPrediction();
 	UpdateRenderedCharacters();
 }
 
@@ -1047,6 +1056,7 @@ void CGameClient::OnRender()
 
 void CGameClient::OnDummyDisconnect()
 {
+	m_FastPractice.InvalidateBufferedInputState();
 	m_WaterHammerIndicator.OnDummyDisconnect();
 	m_aReceivedPreInput[1] = false;
 	m_Controls.ResetInput(1);
@@ -1132,6 +1142,8 @@ float CGameClient::GetAnimationPlaybackSpeed() const
 
 int CGameClient::AntiPingPlayers() const
 {
+	if(m_FastPractice.ForcePredictPlayers())
+		return 1;
 	if(g_Config.m_ClAntiPing &&
 		g_Config.m_ClAntiPingPlayers &&
 		!m_Snap.m_SpecInfo.m_Active &&
@@ -1144,6 +1156,8 @@ int CGameClient::AntiPingPlayers() const
 
 bool CGameClient::AntiPingGrenade() const
 {
+	if(m_FastPractice.ForcePredictGrenade())
+		return true;
 	return g_Config.m_ClAntiPing &&
 	       g_Config.m_ClAntiPingGrenade &&
 	       !m_Snap.m_SpecInfo.m_Active &&
@@ -1152,6 +1166,8 @@ bool CGameClient::AntiPingGrenade() const
 
 bool CGameClient::AntiPingWeapons() const
 {
+	if(m_FastPractice.ForcePredictWeapons())
+		return true;
 	return g_Config.m_ClAntiPing &&
 	       g_Config.m_ClAntiPingWeapons &&
 	       !m_Snap.m_SpecInfo.m_Active &&
@@ -1160,6 +1176,8 @@ bool CGameClient::AntiPingWeapons() const
 
 bool CGameClient::AntiPingGunfire() const
 {
+	if(m_FastPractice.ForcePredictGunfire())
+		return true;
 	return AntiPingGrenade() &&
 	       AntiPingWeapons() &&
 	       g_Config.m_ClAntiPingGunfire;
@@ -1167,7 +1185,7 @@ bool CGameClient::AntiPingGunfire() const
 
 bool CGameClient::Predict() const
 {
-	return g_Config.m_ClPredict &&
+	return (g_Config.m_ClPredict || m_FastPractice.Enabled()) &&
 	       !IsWorldPaused() &&
 	       Client()->State() != IClient::STATE_DEMOPLAYBACK &&
 	       !m_Snap.m_SpecInfo.m_Active &&
@@ -1176,6 +1194,11 @@ bool CGameClient::Predict() const
 
 bool CGameClient::PredictDummy() const
 {
+	if(m_FastPractice.Active())
+	{
+		const int DummyId = m_FastPractice.CurrentPracticeDummyId();
+		return DummyId >= 0 && DummyId < MAX_CLIENTS && m_Snap.m_LocalClientId >= 0 && !m_aClients[DummyId].m_Paused;
+	}
 	return g_Config.m_ClPredictDummy &&
 	       Client()->DummyConnected() &&
 	       m_Snap.m_LocalClientId >= 0 &&
@@ -2913,6 +2936,7 @@ void CGameClient::OnPredict()
 	// we can't predict without our own id or own character
 	if(m_Snap.m_LocalClientId == -1 || !m_Snap.m_aCharacters[m_Snap.m_LocalClientId].m_Active)
 	{
+		m_FastPractice.SyncFromPrediction();
 		RecordPrediction();
 		return;
 	}
@@ -2930,6 +2954,7 @@ void CGameClient::OnPredict()
 			m_PredictedPrevChar.Read(m_Snap.m_pLocalPrevCharacter);
 			m_PredictedPrevChar.m_ActiveWeapon = m_Snap.m_pLocalPrevCharacter->m_Weapon;
 		}
+		m_FastPractice.SyncFromPrediction();
 		RecordPrediction();
 		return;
 	}
@@ -2942,6 +2967,15 @@ void CGameClient::OnPredict()
 			aBeforeRender[i] = mix(m_aClients[i].m_PrevPredicted.m_Pos, m_aClients[i].m_Predicted.m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
 		else
 			aBeforeRender[i] = GetSmoothPos(i);
+	}
+
+	const bool PracticeEnabled = m_FastPractice.Enabled();
+	CNetObj_PlayerInput PracticeNeutralInput{};
+	CNetObj_PlayerInput PracticeNeutralDummyInput{};
+	if(PracticeEnabled)
+	{
+		m_FastPractice.BuildNeutralInput(PracticeNeutralInput, m_IsDummySwapping != 0);
+		m_FastPractice.BuildNeutralInput(PracticeNeutralDummyInput, (m_IsDummySwapping ^ 1) != 0);
 	}
 
 	// init
@@ -2970,6 +3004,7 @@ void CGameClient::OnPredict()
 	CCharacter *pLocalChar = m_PredictedWorld.GetCharacterById(m_Snap.m_LocalClientId);
 	if(!pLocalChar)
 	{
+		m_FastPractice.SyncFromPrediction();
 		RecordPrediction();
 		return;
 	}
@@ -3043,6 +3078,13 @@ void CGameClient::OnPredict()
 			pInputData = &m_Controls.GetFastInput(LocalTee);
 			if(FastInputMode() != 9 && GetDummyFastInput(DummyFastInput, pDummyInputData, pDummyChar, LocalTee, DummyTee))
 				pDummyInputData = &DummyFastInput;
+		}
+		if(PracticeEnabled)
+		{
+			// Keep the server world alive without replaying practice controls into it.
+			pInputData = &PracticeNeutralInput;
+			pDummyInputData = pDummyChar ? &PracticeNeutralDummyInput : nullptr;
+			DummyFirst = pDummyChar && pDummyChar->GetCid() < pLocalChar->GetCid();
 		}
 
 		// TClient
@@ -3575,6 +3617,7 @@ void CGameClient::OnPredict()
 
 	m_PredictedTick = FinalTickRegular;
 
+	m_FastPractice.SyncFromPrediction();
 	if(m_NewPredictedTick)
 		m_Ghost.OnNewPredictedSnapshot();
 
@@ -4039,8 +4082,11 @@ void CGameClient::SendDummyInfo(bool Start)
 	}
 }
 
-void CGameClient::SendKill() const
+void CGameClient::SendKill()
 {
+	if(m_FastPractice.ConsumeKillCommand())
+		return;
+
 	CNetMsg_Cl_Kill Msg;
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);
 
@@ -4300,6 +4346,15 @@ void CGameClient::UpdatePrediction()
 	if(PredictDummy())
 		pDummyChar = m_GameWorld.GetCharacterById(m_aLocalIds[!g_Config.m_ClDummy]);
 
+	const bool PracticeEnabled = m_FastPractice.Enabled();
+	CNetObj_PlayerInput PracticeNeutralInput{};
+	CNetObj_PlayerInput PracticeNeutralDummyInput{};
+	if(PracticeEnabled)
+	{
+		m_FastPractice.BuildNeutralInput(PracticeNeutralInput, m_IsDummySwapping != 0, true);
+		m_FastPractice.BuildNeutralInput(PracticeNeutralDummyInput, (m_IsDummySwapping ^ 1) != 0, true);
+	}
+
 	// update strong and weak hook
 	if(pLocalChar && !m_Snap.m_SpecInfo.m_Active && Client()->State() != IClient::STATE_DEMOPLAYBACK && (m_aTuning[g_Config.m_ClDummy].m_PlayerCollision || m_aTuning[g_Config.m_ClDummy].m_PlayerHooking))
 	{
@@ -4335,11 +4390,17 @@ void CGameClient::UpdatePrediction()
 	{
 		for(int Tick = m_GameWorld.GameTick() + 1; Tick <= Client()->GameTick(g_Config.m_ClDummy); Tick++)
 		{
-			CNetObj_PlayerInput *pInput = (CNetObj_PlayerInput *)Client()->GetInput(Tick);
-			CNetObj_PlayerInput *pDummyInput = nullptr;
-			if(pDummyChar)
-				pDummyInput = (CNetObj_PlayerInput *)Client()->GetInput(Tick, 1);
-			if(pInput)
+				CNetObj_PlayerInput *pInput = (CNetObj_PlayerInput *)Client()->GetInput(Tick);
+				CNetObj_PlayerInput *pDummyInput = nullptr;
+				if(pDummyChar)
+					pDummyInput = (CNetObj_PlayerInput *)Client()->GetInput(Tick, 1);
+				if(PracticeEnabled)
+				{
+					pInput = &PracticeNeutralInput;
+					pDummyInput = pDummyChar ? &PracticeNeutralDummyInput : nullptr;
+				}
+				if(pInput)
+
 				pLocalChar->OnDirectInput(pInput);
 			if(pDummyInput)
 				pDummyChar->OnDirectInput(pDummyInput);
@@ -4368,12 +4429,22 @@ void CGameClient::UpdatePrediction()
 	{
 		// skip to current gametick
 		m_GameWorld.m_GameTick = Client()->GameTick(g_Config.m_ClDummy);
-		if(pLocalChar)
-			if(CNetObj_PlayerInput *pInput = (CNetObj_PlayerInput *)Client()->GetInput(Client()->GameTick(g_Config.m_ClDummy)))
-				pLocalChar->SetInput(pInput);
-		if(pDummyChar)
-			if(CNetObj_PlayerInput *pInput = (CNetObj_PlayerInput *)Client()->GetInput(Client()->GameTick(g_Config.m_ClDummy), 1))
-				pDummyChar->SetInput(pInput);
+		if(PracticeEnabled)
+		{
+			if(pLocalChar)
+				pLocalChar->SetInput(&PracticeNeutralInput);
+			if(pDummyChar)
+				pDummyChar->SetInput(&PracticeNeutralDummyInput);
+		}
+		else
+		{
+			if(pLocalChar)
+				if(CNetObj_PlayerInput *pInput = (CNetObj_PlayerInput *)Client()->GetInput(Client()->GameTick(g_Config.m_ClDummy)))
+					pLocalChar->SetInput(pInput);
+			if(pDummyChar)
+				if(CNetObj_PlayerInput *pInput = (CNetObj_PlayerInput *)Client()->GetInput(Client()->GameTick(g_Config.m_ClDummy), 1))
+					pDummyChar->SetInput(pInput);
+		}
 	}
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
@@ -4583,6 +4654,9 @@ void CGameClient::UpdateRenderedCharacters()
 	m_aTaterPlusPerfStats[PerfConnection].m_CollectSample = TaterPlusPerfEnabled;
 	const bool SnapshotInputMode = IsSnapshotInputMode();
 	const bool SnapshotInputOthers = SnapshotInputMode && GetFastInputOtherTicks() > 0;
+	const bool PracticeActive = m_FastPractice.Active();
+	const int PracticeControlledId = PracticeActive ? m_FastPractice.ControlledPracticeId() : -1;
+	const int PracticePartnerId = PracticeActive ? m_FastPractice.PartnerPracticeId() : -1;
 	if(SnapshotInputMode)
 	{
 		for(auto &Data : m_aClients)
@@ -4596,7 +4670,8 @@ void CGameClient::UpdateRenderedCharacters()
 
 	for(int i = 0; i < MAX_CLIENTS; i++)
 	{
-		if(!m_Snap.m_aCharacters[i].m_Active)
+		const bool IsPracticeParticipant = PracticeActive && m_FastPractice.IsPracticeParticipant(i);
+		if(!m_Snap.m_aCharacters[i].m_Active && !IsPracticeParticipant)
 		{
 			if(i == m_Snap.m_LocalClientId && TaterPlusPerfEnabled)
 				m_aTaterPlusPerfStats[PerfConnection].BreakFrameSequence();
@@ -4611,11 +4686,39 @@ void CGameClient::UpdateRenderedCharacters()
 			vec2(m_Snap.m_aCharacters[i].m_Cur.m_X, m_Snap.m_aCharacters[i].m_Cur.m_Y),
 			Client()->IntraGameTick(g_Config.m_ClDummy));
 		vec2 Pos = UnpredPos;
-		CCharacter *pChar = m_PredictedWorld.GetCharacterById(i);
+		CCharacter *pChar = IsPracticeParticipant ? m_FastPractice.PracticeWorld().GetCharacterById(i) : m_PredictedWorld.GetCharacterById(i);
 
 		// TClient TODO: Remove
-		if(i == m_Snap.m_LocalClientId)
+		if(i == (PracticeActive ? PracticeControlledId : m_Snap.m_LocalClientId))
 			Client()->m_IsLocalFrozen = pChar && pChar->m_FreezeTime > 0;
+
+		if(IsPracticeParticipant && pChar)
+		{
+			CNetObj_Character PracticePrev{};
+			CNetObj_Character PracticeCur{};
+			if(m_FastPractice.GetFastInputRenderCharacter(i, PracticePrev, PracticeCur))
+			{
+				m_aClients[i].m_RenderPrev = PracticePrev;
+				m_aClients[i].m_RenderCur = PracticeCur;
+			}
+			else
+			{
+				m_aClients[i].m_PrevPredicted.Write(&m_aClients[i].m_RenderPrev);
+				m_aClients[i].m_Predicted.Write(&m_aClients[i].m_RenderCur);
+				m_aClients[i].m_RenderCur.m_AttackTick = pChar->GetAttackTick();
+				m_aClients[i].m_RenderCur.m_Weapon = m_aClients[i].m_Predicted.m_ActiveWeapon;
+			}
+			m_aClients[i].m_IsPredicted = true;
+			m_aClients[i].m_IsPredictedLocal = i == PracticeControlledId || i == PracticePartnerId;
+			Pos = mix(
+				vec2(m_aClients[i].m_RenderPrev.m_X, m_aClients[i].m_RenderPrev.m_Y),
+				vec2(m_aClients[i].m_RenderCur.m_X, m_aClients[i].m_RenderCur.m_Y),
+				Client()->PredIntraGameTick(g_Config.m_ClDummy));
+			m_aClients[i].m_RenderPos = Pos;
+			if(i == PracticeControlledId)
+				m_LocalCharacterPos = Pos;
+			continue;
+		}
 
 		const bool IsDummy = PredictDummy() && i == m_aLocalIds[!g_Config.m_ClDummy];
 		bool AntiPingPlayer = AntiPingPlayers() == 1 || (AntiPingPlayers() >= 2 && (IsDummy || (pChar && pChar->IsInterfering())));

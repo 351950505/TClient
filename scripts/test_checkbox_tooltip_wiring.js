@@ -155,6 +155,22 @@ for(const key of DIRECT_HELP_KEYS) {
 		expect(Array.from(sc).length <= 70, `简体直接悬停提示过长：${Array.from(sc).length} 字`);
 }
 
+// ---- 模拟练习提示接线；画面遮挡仍需实机验收 ----
+const INGAME = READ('src', 'game', 'client', 'components', 'menus_ingame.cpp');
+const HUD = READ('src', 'game', 'client', 'components', 'hud.cpp');
+expect(HUD.includes('if(GameClient()->m_FastPractice.Active())') && HUD.includes('TCLocalize("Simulation practice active")'), '模拟练习激活时应显示右上角常驻状态提示');
+expect(INGAME.includes('TCLocalize("Simulation practice")') && INGAME.includes('TCLocalize("End simulation")'), '模拟练习入口名称应保持一致');
+expect(MENUS_H.includes('char m_aPracticeTooltip[') && INGAME.includes('const char *pPracticeTip = m_aPracticeTooltip;'), '动态悬停说明应由菜单实例持有并在返回后保持有效');
+expect(INGAME.includes('GetLocalRaceState(RaceState)') && INGAME.includes('str_append(m_aPracticeTooltip, aTimeInfo);'), '模拟计时应只补充到悬停说明');
+expect(INGAME.includes('aMiniRects[3], pPracticeAction, pPracticeState, CanTogglePractice, BUTTONFLAG_LEFT, pPracticeTip') &&
+	INGAME.includes('m_Tooltips.DoToolTip(&s_FastPracticeButton, &PracticeButton, pPracticeTip, TClientLiquidGlass::Px(300.0f))'), '新旧菜单应共用模拟练习状态和说明');
+expect(INGAME.includes('pPracticeTip, Px(300.0f)') && INGAME.includes('m_Tooltips.DoToolTip(pId, &Rect, pTip, TipWidth)'), '模拟练习说明应限制宽度并自动换行');
+const practiceHelp = 'Local simulation with /tp and /tc ready. Your real character is not paused; simulation times are not server results.';
+for(const dict of [SC, parseDict(['data', 'tclient', 'languages', 'traditional_chinese.txt'])]) {
+	for(const key of ['Simulation practice', 'End simulation', 'Simulation time', 'not a server result', practiceHelp])
+		expect(Boolean(dict.get('\n' + key)), `模拟练习缺少简繁文案: ${key}`);
+}
+
 // ---- 测试与构建注册 ----
 const CMAKE = READ('CMakeLists.txt');
 expect(CMAKE.includes('tclient_checkbox_help_test.cpp'), 'testrunner 未注册 tclient_checkbox_help_test.cpp');

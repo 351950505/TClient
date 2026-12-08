@@ -198,6 +198,22 @@ class VerificationPolicyTests(unittest.TestCase):
                 result = self.plan([path])
                 self.assertNotIn("rust", {item["id"] for item in result["selected"]})
 
+    def test_log_retention_fixture_and_production_select_runtime_without_full(self):
+        from verification_catalog import SUITES
+        for path in ("tclient_scripts/test_log_retention_runtime.py",
+                     "src/engine/client/client.cpp", "src/base/log.cpp",
+                     "src/engine/client/auto_session_log.h"):
+            with self.subTest(path=path):
+                result = self.plan([path], trusted=False)
+                self.assertIs(result["full"], False)
+                self.assert_selected(result, set(QUICK_IDS) | {"native", "build", "runtime"})
+                registered = self.plan([path], trusted=False, suites=SUITES)
+                selected = {item["id"] for item in registered["selected"]}
+                self.assertIn("log-retention-runtime", selected)
+                self.assertNotIn("rust", selected)
+        docs = self.plan(["docs/usage.md"], suites=SUITES)
+        self.assertNotIn("log-retention-runtime", {item["id"] for item in docs["selected"]})
+
     def test_map_progress_fixture_changes_select_the_current_build(self):
         for path in ("tclient_scripts/test_map_progress_pipeline.py",
                      "tclient_scripts/map_progress_pipeline_fixture.cpp.in"):
@@ -205,6 +221,26 @@ class VerificationPolicyTests(unittest.TestCase):
                 result = self.plan([path], trusted=False)
                 self.assertIs(result["full"], False)
                 self.assert_selected(result, set(QUICK_IDS) | {"native", "build", "runtime", "ui"})
+
+    def test_fast_practice_fixture_selects_current_build_without_full(self):
+        for path in ("tclient_scripts/test_fast_practice_runtime.py",
+                     "tclient_scripts/fast_practice_fixture.cpp.in",
+                     "tclient_scripts/test_fast_practice_teleports.py",
+                     "tclient_scripts/fast_practice_teleports_fixture.cpp.in"):
+            with self.subTest(path=path):
+                result = self.plan([path], trusted=False)
+                self.assertIs(result["full"], False)
+                self.assert_selected(result, set(QUICK_IDS) | {"native", "build", "runtime", "input", "ui"})
+                self.assertNotIn("rust", {item["id"] for item in result["selected"]})
+
+    def test_fast_practice_native_regressions_select_related_groups_without_full(self):
+        for path in ("src/test/tclient_fast_practice_collision_test.cpp",
+                     "src/test/tclient_fast_practice_input_test.cpp"):
+            with self.subTest(path=path):
+                result = self.plan([path], trusted=False)
+                self.assertIs(result["full"], False)
+                self.assert_selected(result, set(QUICK_IDS) | {"native", "build", "runtime", "input"})
+                self.assertNotIn("rust", {item["id"] for item in result["selected"]})
 
     def test_test_wiring_changes_select_foundation_and_matching_feature_tests(self):
         cases = (

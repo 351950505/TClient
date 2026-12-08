@@ -54,8 +54,18 @@ def _path_impact(path):
     if path in ("tclient_scripts/test_map_progress_pipeline.py",
                 "tclient_scripts/map_progress_pipeline_fixture.cpp.in"):
         return {"native", "build", "runtime", "ui"}, "C++ 终点进度生命周期夹具需用当前源码构建目录编译：选择相关 native/build/runtime 测试。"
+    if path in ("tclient_scripts/test_fast_practice_runtime.py",
+                "tclient_scripts/fast_practice_fixture.cpp.in",
+                "tclient_scripts/test_fast_practice_teleports.py",
+                "tclient_scripts/fast_practice_teleports_fixture.cpp.in"):
+        return {"native", "build", "runtime", "input", "ui"}, "本地快速练习生产方法夹具需用同树编译器：选择相关输入、界面与 native/build/runtime 测试。"
+    if path in ("src/test/tclient_fast_practice_collision_test.cpp",
+                "src/test/tclient_fast_practice_input_test.cpp"):
+        return {"native", "build", "runtime", "input"}, "本地快速练习门碰撞与输入生产helper原生回归。"
     if path == "tclient_scripts/test_tele_cutout_runtime.py":
         return {"native", "build", "runtime"}, "传送绘制夹具需用同树编译器：选择相关 native/build/runtime 测试。"
+    if path == "tclient_scripts/test_log_retention_runtime.py":
+        return {"native", "build", "runtime"}, "日志持久化真实调用链夹具需用同树编译器：选择相关 native/build/runtime 测试。"
     if path.startswith(("scripts/", "tclient_scripts/", ".github/")):
         groups = set()
         for tokens, group in _FEATURES:

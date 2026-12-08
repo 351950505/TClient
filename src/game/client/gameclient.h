@@ -73,6 +73,7 @@
 #include "components/tclient/bindwheel.h"
 #include "components/tclient/custom_communities.h"
 #include "components/tclient/client_badge.h"
+#include "components/tclient/fast_practice.h"
 #include "components/tclient/gradient.h"
 #include "components/tclient/mod.h"
 #include "components/tclient/moving_tiles.h"
@@ -244,6 +245,7 @@ public:
 	CPlayerStatus m_PlayerStatus; // TClient
 	CBgDraw m_BgDraw;
 	CTClient m_TClient;
+	CFastPractice m_FastPractice;
 	CClientBadge m_ClientBadge; // TClient: 记分板企鹅徽标（ddnet-custom-clients 皮肤颜色法）
 	CTClientGradient m_Gradient;
 	CTrails m_Trails;
@@ -757,6 +759,7 @@ public:
 	void OnActivateEditor() override;
 	void OnDummySwap() override;
 	int OnSnapInput(int *pData, bool Dummy, bool Force) override;
+	void PrepareInputForSend(int *pData, int Size, bool Dummy) override;
 	void OnShutdown() override;
 	void OnEnterGame() override;
 	void OnRconType(bool UsernameReq) override;
@@ -803,7 +806,7 @@ public:
 	bool GotWantedSkin7(bool Dummy);
 	void SendInfo(bool Start);
 	void SendDummyInfo(bool Start) override;
-	void SendKill() const;
+	void SendKill();
 	void SendReadyChange7(); // NOLINT(readability-make-member-function-const)
 
 	void ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld);

@@ -1,0 +1,1679 @@
+#include <base/mem.h>
+#include <base/str.h>
+#include <base/vmath.h>
+#include <generated/protocol.h>
+#include <engine/client/enums.h>
+#include <engine/shared/protocol.h>
+#include <game/client/components/tclient/fast_practice_helpers.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdint>
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <vector>
+
+// Only this translation unit supplies the engine memory boundary. No base library
+// or client is linked; memcpy has the same non-overlapping-copy contract.
+void mem_copy(void *pDest, const void *pSource, size_t Size)
+{
+	std::memcpy(pDest, pSource, Size);
+}
+
+constexpr int INPUT_HISTORY_SIZE = 200;
+using TClientFastPractice::ReleasedButtonState;
+const char *TCLocalize(const char *pText) { return pText; }
+
+struct CConfig
+{
+	int m_ClDummy = 0;
+} g_Config;
+
+struct CPlayerInfo
+{
+	int m_Team = 0;
+};
+struct CGameInfo
+{
+	int m_GameStateFlags = 0;
+};
+struct CCharacterSnapshot
+{
+	bool m_Active = false;
+	CNetObj_Character m_Cur{};
+	CNetObj_DDNetCharacter m_ExtendedData{};
+	bool m_HasExtendedData = false;
+};
+struct CCharacterCore
+{
+	vec2 m_Pos{};
+	CNetObj_PlayerInput m_Input{};
+	bool m_Solo = false;
+};
+struct CWorldConfig
+{
+	bool m_IsDDRace = false;
+	bool m_IsVanilla = false;
+	bool m_IsFNG = false;
+	bool m_InfiniteAmmo = false;
+	bool m_PredictTiles = false;
+	bool m_PredictTeleports = false;
+	int m_PredictFreeze = 0;
+	bool m_PredictWeapons = false;
+	bool m_PredictDDRace = false;
+	bool m_PredictEvents = false;
+};
+struct CTeamsCore
+{
+	bool m_aSolo[MAX_CLIENTS]{};
+	bool GetSolo(int ClientId) const { return ClientId >= 0 && ClientId < MAX_CLIENTS && m_aSolo[ClientId]; }
+	void SetSolo(int ClientId, bool Solo) { if(ClientId >= 0 && ClientId < MAX_CLIENTS) m_aSolo[ClientId] = Solo; }
+};
+struct CSourceWorld { CWorldConfig m_WorldConfig{}; };
+struct CSnapEntities
+{
+	struct CItem { int m_Id = -1; int m_Type = 0; const void *m_pData = nullptr; } m_Item;
+	const CNetObj_EntityEx *m_pDataEx = nullptr;
+};
+struct SFixtureNetObj
+{
+	int m_LaserType = 0;
+	bool m_Predict = true;
+};
+struct CClientData
+{
+	bool m_Paused = false;
+	bool m_Spec = false;
+	int m_Team = TEAM_GAME;
+	bool m_Solo = false;
+	bool m_Active = false;
+	char m_aName[64]{};
+	CCharacterCore m_Predicted, m_PrevPredicted, m_RegularPredicted, m_PrevRegularPredicted;
+	vec2 m_aPredPos[200]{};
+	int m_aPredTick[200]{};
+};
+struct CSnapshot
+{
+	CPlayerInfo m_LocalInfo{};
+	CNetObj_Character m_LocalCharacter{};
+	CGameInfo m_GameInfo{};
+	CPlayerInfo *m_pLocalInfo = nullptr;
+	CNetObj_Character *m_pLocalCharacter = nullptr;
+	CGameInfo *m_pGameInfoObj = nullptr;
+	struct
+	{
+		bool m_Active = false;
+	} m_SpecInfo;
+	int m_LocalClientId = -1;
+	CCharacterSnapshot m_aCharacters[MAX_CLIENTS]{};
+};
+struct CControls
+{
+	vec2 m_aTargetPos[NUM_DUMMIES]{};
+	CNetObj_PlayerInput m_aInputData[NUM_DUMMIES]{};
+	CNetObj_PlayerInput m_aLastData[NUM_DUMMIES]{};
+	CNetObj_PlayerInput m_aFastInput[NUM_DUMMIES]{};
+	CNetObj_PlayerInput m_aaModeFastInput[21][NUM_DUMMIES]{};
+	int m_aInputDirectionLeft[NUM_DUMMIES]{};
+	int m_aInputDirectionRight[NUM_DUMMIES]{};
+	bool m_FastInputHookAction[NUM_DUMMIES]{};
+	bool m_FastInputFireAction[NUM_DUMMIES]{};
+	bool m_aModeFastInputHookAction[21][NUM_DUMMIES]{};
+	bool m_aModeFastInputFireAction[21][NUM_DUMMIES]{};
+};
+struct CInputCount
+{
+	int m_Presses;
+	int m_Releases;
+};
+class CFastPractice;
+struct CClient;
+struct CPracticeChatBoundary
+{
+	CFastPractice *m_pPractice = nullptr;
+	int m_ConsumeCalls = 0;
+	bool m_LastConsumed = false;
+	bool ConsumePracticeChatCommand(int Team, const char *pLine);
+};
+struct CRecorderBoundary
+{
+	int m_ResetCalls = 0;
+	void OnReset() { ++m_ResetCalls; }
+};
+struct CCameraBoundary
+{
+	vec2 m_Center{};
+	float m_Zoom = 1.0f;
+	int Deadzone() const { return 0; }
+	int FollowFactor() const { return 0; }
+};
+struct CGameClient
+{
+	using CClientData = ::CClientData;
+	CPracticeChatBoundary m_FastPractice;
+	CRecorderBoundary m_Ghost, m_RaceDemo;
+	CCameraBoundary m_Camera;
+	CClient *Client();
+	CCharacterCore m_PredictedChar, m_PredictedPrevChar;
+	CSnapshot m_Snap;
+	CControls m_Controls;
+	CNetObj_PlayerInput m_DummyInput{}, m_HammerInput{};
+	int m_DummyFire = 0;
+	CTeamsCore m_Teams{};
+	CSourceWorld m_GameWorld{};
+	std::vector<CSnapEntities> m_vSnapEntities;
+	CClientData m_aClients[MAX_CLIENTS]{};
+	int m_aLocalIds[NUM_DUMMIES]{-1, -1};
+	const std::vector<CSnapEntities> &SnapEntities() const { return m_vSnapEntities; }
+	bool IsTeamPlay() const { return false; }
+	bool IsFastInputLocal(int ClientId) const { return ClientId == m_Snap.m_LocalClientId; }
+} g_GameClient;
+CGameClient *GameClient() { return &g_GameClient; }
+
+class IClient
+{
+public:
+	enum { STATE_OFFLINE, STATE_ONLINE, STATE_DEMOPLAYBACK, STATE_LOADING };
+	enum { CONN_MAIN, CONN_DUMMY };
+};
+struct CClient
+{
+	int m_State = IClient::STATE_ONLINE;
+	int m_PredictedTick = 100;
+	bool m_DummyConnected = false;
+	bool m_Sixup = false;
+	int m_ServerSendCalls = 0;
+	bool m_LastSendSixup = false;
+	std::string m_LastSentMessage;
+	int State() const { return m_State; }
+	int PredGameTick(int) const { return m_PredictedTick; }
+	bool DummyConnected() const { return m_DummyConnected; }
+	bool IsSixup() const { return m_Sixup; }
+	template<typename T>
+	void SendPackMsgActive(const T *pMsg, int, bool Sixup = false)
+	{
+		++m_ServerSendCalls;
+		m_LastSendSixup = Sixup;
+		m_LastSentMessage = pMsg->m_pMessage;
+	}
+} g_Client;
+CClient *Client() { return &g_Client; }
+CClient *CGameClient::Client() { return &g_Client; }
+
+// Boundary doubles only: these objects do not simulate movement, doors, hooks,
+// weapons or any other physics. Scope counters do not test production RAII.
+struct CCharacter
+{
+	CCharacterCore m_Core;
+	CCharacterCore *Core() { return &m_Core; }
+	const CCharacterCore *Core() const { return &m_Core; }
+	const CCharacterCore &GetCore() const { return m_Core; }
+};
+struct SFixtureWorldEntity
+{
+	int m_Id = -1;
+	int m_Type = 0;
+	int m_LaserType = 0;
+	bool m_Kept = false;
+	bool m_HasExtraData = false;
+};
+struct CFixtureWorld
+{
+	CCharacter m_Local, m_Dummy;
+	CWorldConfig m_WorldConfig{};
+	CTeamsCore m_Teams{};
+	int m_LocalClientId = -1;
+	int m_GameTick = 100;
+	int GameTick() const { return m_GameTick; }
+	bool m_HasLocal = true;
+	bool m_HasDummy = true;
+	int m_Lookups = 0;
+	int m_NetObjBeginCalls = 0;
+	int m_NetCharAddCalls = 0;
+	int m_NetObjEndCalls = 0;
+	std::array<bool, MAX_CLIENTS> m_aSnapshotCharacters{};
+	std::array<bool, MAX_CLIENTS> m_aSnapshotCharacterLocal{};
+	std::vector<SFixtureWorldEntity> m_vEntities;
+	CCharacter *GetCharacterById(int Id)
+	{
+		++m_Lookups;
+		if(Id == 3 && m_HasLocal)
+			return &m_Local;
+		if(Id == 4 && m_HasDummy)
+			return &m_Dummy;
+		return nullptr;
+	}
+	void NetObjBegin(CTeamsCore Teams, int LocalClientId)
+	{
+		++m_NetObjBeginCalls;
+		m_Teams = Teams;
+		m_LocalClientId = LocalClientId;
+		m_aSnapshotCharacters.fill(false);
+		for(auto &Entity : m_vEntities)
+			Entity.m_Kept = false;
+	}
+	void NetCharAdd(int ClientId, CNetObj_Character *, CNetObj_DDNetCharacter *, int, bool IsLocal)
+	{
+		++m_NetCharAddCalls;
+		if(ClientId >= 0 && ClientId < MAX_CLIENTS)
+		{
+			m_aSnapshotCharacters[ClientId] = true;
+			m_aSnapshotCharacterLocal[ClientId] = IsLocal;
+		}
+	}
+	void NetObjAdd(int ObjId, int ObjType, const void *pObjData, const CNetObj_EntityEx *pDataEx)
+	{
+		if(ObjType != NETOBJTYPE_LASER && ObjType != NETOBJTYPE_DDNETLASER)
+			return;
+		const auto *pData = static_cast<const SFixtureNetObj *>(pObjData);
+		if(!pData || !pData->m_Predict)
+			return;
+		const bool Enabled = pData->m_LaserType == LASERTYPE_DOOR ? m_WorldConfig.m_PredictTiles : m_WorldConfig.m_PredictWeapons;
+		if(!Enabled)
+			return;
+		auto It = std::find_if(m_vEntities.begin(), m_vEntities.end(), [ObjId](const auto &Entity) { return Entity.m_Id == ObjId; });
+		if(It == m_vEntities.end())
+			m_vEntities.push_back({ObjId, ObjType, pData->m_LaserType, true, pDataEx != nullptr});
+		else
+		{
+			It->m_LaserType = pData->m_LaserType;
+			It->m_Kept = true;
+			It->m_HasExtraData = pDataEx != nullptr;
+		}
+	}
+	void NetObjEnd()
+	{
+		++m_NetObjEndCalls;
+		std::erase_if(m_vEntities, [](const auto &Entity) { return !Entity.m_Kept; });
+	}
+};
+using CGameWorld = CFixtureWorld;
+struct CCollision
+{
+	int m_Depth = 0;
+	int m_Entries = 0;
+	const std::vector<vec2> &TeleOuts(int) const { static const std::vector<vec2> s_Empty; return s_Empty; }
+	const std::vector<vec2> &TeleCheckOuts(int Index) const { return TeleOuts(Index); }
+	struct CScopedDoorTiles
+	{
+		CCollision *m_pCollision;
+		CScopedDoorTiles(CCollision *pCollision, const int *) : m_pCollision(pCollision)
+		{
+			++m_pCollision->m_Depth;
+			++m_pCollision->m_Entries;
+		}
+		~CScopedDoorTiles() { --m_pCollision->m_Depth; }
+	};
+} g_Collision;
+CCollision *Collision() { return &g_Collision; }
+
+class CFastPractice
+{
+public:
+	bool m_Enabled = false;
+	bool m_ResetCalled = false;
+	bool m_NeedsRebuild = false;
+	int m_TickCalls = 0;
+	int m_GhostUpdateCalls = 0;
+	mutable int m_EchoCalls = 0;
+	int m_ResetStateCalls = 0;
+	int m_FrozenCaptureCalls = 0;
+	int m_ExecuteCalls = 0;
+	int m_FinishCalls = 0;
+	bool m_CommandSucceeds = false;
+	bool m_RequireDummy = false;
+	mutable std::string m_LastEcho;
+	std::vector<std::string> m_LastArgs;
+	int m_RebuildCalls = 0;
+	bool m_RebuildSucceeds = true;
+	struct SAnchorBoundary { bool m_Valid = true; } m_MainAnchor;
+	bool m_HasDummyAnchor = true;
+	int m_ResetCommandCalls = 0;
+	int m_TrackSafeCalls = 0;
+	int m_PublishCalls = 0;
+	int m_TeleportCalls = 0;
+	int m_TeleportClientId = -1;
+	CCharacter *m_pTeleportCharacter = nullptr;
+	vec2 m_TeleportTarget{};
+	struct SPracticeCommandState
+	{
+		bool m_HasLastDeath = false;
+		bool m_HasLastTeleport = false;
+		bool m_HasPendingTeleport = false;
+		vec2 m_PendingTeleportPos{};
+		vec2 m_LastDeathPos{}, m_LastTeleportPos{};
+	};
+	std::array<SPracticeCommandState, MAX_CLIENTS> m_aPracticeCommandState{};
+	CFixtureWorld m_PracticeWorld;
+	int m_EnableLocalClientId = 3;
+	int m_EnableDummyClientId = 4;
+	bool m_Ready = false;
+	std::array<CNetObj_PlayerInput, NUM_DUMMIES> m_aLastSentInput{};
+	std::array<bool, NUM_DUMMIES> m_aHasLastSentInput{};
+	bool Active() const { return m_Enabled && m_Ready; }
+	int ControlledPracticeId() const { return m_EnableLocalClientId; }
+	std::array<std::array<vec2, INPUT_HISTORY_SIZE>, MAX_CLIENTS> m_aPracticePredPos{};
+	std::array<std::array<int, INPUT_HISTORY_SIZE>, MAX_CLIENTS> m_aPracticePredTick{};
+	CCharacterCore m_aPublishedPredicted[MAX_CLIENTS]{};
+	CCharacterCore m_aPublishedPrevPredicted[MAX_CLIENTS]{};
+	CCharacterCore m_aPublishedRegularPredicted[MAX_CLIENTS]{};
+	CCharacterCore m_aPublishedPrevRegularPredicted[MAX_CLIENTS]{};
+	bool m_aPublishedValid[MAX_CLIENTS]{};
+	int m_FillRenderCalls = 0;
+	CNetObj_Character m_aFastRenderCur[MAX_CLIENTS]{};
+	bool m_aFastRenderValid[MAX_CLIENTS]{};
+	void FillRenderCharacter(CCharacter *, CNetObj_Character &) { ++m_FillRenderCalls; }
+	int m_LastClDummy = 0;
+	bool m_SuppressFireOnNextPredictTick = false;
+	int m_InputSuppressTicks = 0;
+	std::array<ivec2, NUM_DUMMIES> m_aServerLockedTargets{};
+	std::array<int, NUM_DUMMIES> m_aServerLockedFire{};
+	std::array<int, NUM_DUMMIES> m_aServerLockedNextWeapon{};
+	std::array<int, NUM_DUMMIES> m_aServerLockedPrevWeapon{};
+	std::array<bool, NUM_DUMMIES> m_aHasServerLockedTargets{};
+	std::array<ivec2, MAX_CLIENTS> m_aFrozenTarget{};
+	std::array<bool, MAX_CLIENTS> m_aFrozenTargetValid{};
+	struct SStoredInput
+	{
+		CNetObj_PlayerInput m_Input{};
+		int m_Tick = -1;
+	};
+	SStoredInput m_aaStoredInputs[NUM_DUMMIES][INPUT_HISTORY_SIZE]{};
+	int m_aNextStoredInput[NUM_DUMMIES]{};
+
+	void TickPracticeWorld() { ++m_TickCalls; m_PracticeWorld.m_GameTick = Client()->PredGameTick(g_Config.m_ClDummy); }
+	void UpdateGhostData() { ++m_GhostUpdateCalls; }
+	void UpdateFreezeSkinDebounce() {}
+	void CaptureFrozenTargets() { ++m_FrozenCaptureCalls; }
+	void EchoPractice(const char *pMessage, ...) const { ++m_EchoCalls; m_LastEcho = pMessage; }
+	void ResetPracticeToAnchor() { m_ResetCalled = true; }
+	void ResetPracticeState()
+	{
+		++m_ResetStateCalls;
+		m_Enabled = false;
+		m_Ready = false;
+	}
+	// Enable runs verbatim; only world construction/anchors and publication are boundaries.
+	bool Rebuild() { ++m_RebuildCalls; m_Ready = m_RebuildSucceeds; return m_RebuildSucceeds; }
+	void ResetCommandState() { ++m_ResetCommandCalls; m_aPracticeCommandState.fill({}); }
+	void TrackSafeRescuePosition(int, CCharacter *) { ++m_TrackSafeCalls; }
+	void PublishParticipantCores(int, int) { ++m_PublishCalls; }
+	const int *PracticeDoorTiles() const { return nullptr; }
+	vec2 ClampToPracticePlayableBounds(const vec2 &Pos) const { return Pos; }
+	void ApplyPracticeTeleport(int ClientId, CCharacter *pChar, const vec2 &Target)
+	{
+		++m_TeleportCalls;
+		m_TeleportClientId = ClientId;
+		m_pTeleportCharacter = pChar;
+		m_TeleportTarget = Target;
+	}
+	// Keep non-teleport effects outside this fixture; the real dispatcher chooses them.
+	bool ExecutePracticeRescueCommand(int, CCharacter *, const std::string &, const std::vector<std::string> &Args)
+	{
+		++m_ExecuteCalls;
+		m_LastArgs = Args;
+		return m_CommandSucceeds;
+	}
+	bool ExecutePracticeStateCommand(CCharacter *, const std::string &) { return false; }
+	bool ExecutePracticeWeaponCommand(CCharacter *, const std::string &, const std::vector<std::string> &, bool &) { return false; }
+	bool ExecutePracticeMovementCommand(int, CCharacter *, const std::string &, const std::vector<std::string> &) { return false; }
+	bool ExecutePracticeInvincibleCommand(int, CCharacter *, const std::vector<std::string> &) { return false; }
+	bool ExecutePracticeCollisionCommand(CCharacter *, const std::string &) { return false; }
+	bool ExecutePracticeHitOthersCommand(CCharacter *, const std::vector<std::string> &) { return false; }
+	void FinishMutation(int, int, CCharacter *, bool) { ++m_FinishCalls; }
+	// Every extracted method is declared exactly once by the generator.
+@METHOD_DECLARATIONS@
+};
+
+bool CPracticeChatBoundary::ConsumePracticeChatCommand(int Team, const char *pLine)
+{
+	++m_ConsumeCalls;
+	m_LastConsumed = m_pPractice->ConsumePracticeChatCommand(Team, pLine);
+	return m_LastConsumed;
+}
+
+// The real CChat::SendChat executes both protocol branches against counted send doubles.
+namespace protocol7
+{
+enum { CHAT_ALL, CHAT_TEAM };
+struct CNetMsg_Cl_Say
+{
+	int m_Mode = 0, m_Target = -1;
+	const char *m_pMessage = nullptr;
+};
+}
+class CChat
+{
+public:
+	int64_t m_LastChatSend = 0;
+	void SendChat(int Team, const char *pLine);
+};
+int64_t time() { return 123; }
+const char *str_utf8_skip_whitespaces(const char *pText)
+{
+	while(*pText && std::isspace((unsigned char)*pText))
+		++pText;
+	return pText;
+}
+int str_comp(const char *pLeft, const char *pRight) { return std::strcmp(pLeft, pRight); }
+bool str_toint(const char *pText, int *pOut)
+{
+	char *pEnd;
+	const long Value = std::strtol(pText, &pEnd, 10);
+	if(*pEnd)
+		return false;
+	*pOut = (int)Value;
+	return true;
+}
+
+@METHOD_BODIES@
+
+static int s_Tests = 0;
+static int s_Assertions = 0;
+static int s_Failures = 0;
+static void BeginTest(const char *pName)
+{
+	std::printf("TEST %02d: %s\n", ++s_Tests, pName);
+}
+static void Check(bool Condition, const char *pName)
+{
+	++s_Assertions;
+	if(!Condition)
+	{
+		++s_Failures;
+		std::printf("FAIL: %s\n", pName);
+	}
+}
+
+static void ResetFixture()
+{
+	g_Config = {};
+	g_GameClient = {};
+	g_Client = {};
+	g_Collision = {};
+	g_GameClient.m_Snap.m_LocalClientId = 3;
+	g_GameClient.m_Snap.m_LocalInfo = {0};
+	g_GameClient.m_Snap.m_pLocalInfo = &g_GameClient.m_Snap.m_LocalInfo;
+	g_GameClient.m_Snap.m_pLocalCharacter = &g_GameClient.m_Snap.m_LocalCharacter;
+	g_GameClient.m_Snap.m_pGameInfoObj = &g_GameClient.m_Snap.m_GameInfo;
+	g_GameClient.m_Snap.m_aCharacters[3].m_Active = true;
+	g_GameClient.m_aLocalIds[0] = 3;
+	g_GameClient.m_aLocalIds[1] = 4;
+	g_GameClient.m_aClients[3].m_Active = true;
+	g_GameClient.m_aClients[4].m_Active = true;
+}
+
+// Normal prediction is an external writer here: mutate every client's history,
+// as OnPredict can do even when the practice PredTick has not advanced.
+static void OverwriteNormalHistory(int Generation)
+{
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ++ClientId)
+		for(int Slot = 0; Slot < 200; ++Slot)
+		{
+			g_GameClient.m_aClients[ClientId].m_aPredPos[Slot] = vec2((float)(Generation + ClientId), (float)(-Generation - Slot));
+			g_GameClient.m_aClients[ClientId].m_aPredTick[Slot] = Generation + Slot;
+		}
+}
+
+static std::vector<CClientData> SnapshotNormalHistory()
+{
+	return {std::begin(g_GameClient.m_aClients), std::end(g_GameClient.m_aClients)};
+}
+
+static bool NormalHistoryMatches(const std::vector<CClientData> &Before)
+{
+	for(int ClientId = 0; ClientId < MAX_CLIENTS; ++ClientId)
+		for(int Slot = 0; Slot < 200; ++Slot)
+			if(Before[ClientId].m_aPredTick[Slot] != g_GameClient.m_aClients[ClientId].m_aPredTick[Slot] ||
+				Before[ClientId].m_aPredPos[Slot] != g_GameClient.m_aClients[ClientId].m_aPredPos[Slot])
+				return false;
+	return true;
+}
+
+static std::array<CNetObj_PlayerInput *, 24> ControlBuffers(int Slot)
+{
+	auto &Controls = g_GameClient.m_Controls;
+	std::array<CNetObj_PlayerInput *, 24> Buffers{};
+	Buffers[0] = &Controls.m_aInputData[Slot];
+	Buffers[1] = &Controls.m_aLastData[Slot];
+	Buffers[2] = &Controls.m_aFastInput[Slot];
+	for(int Mode = 0; Mode < 21; ++Mode)
+		Buffers[Mode + 3] = &Controls.m_aaModeFastInput[Mode][Slot];
+	return Buffers;
+}
+
+static void FillInputBuffers(const CNetObj_PlayerInput &Input)
+{
+	auto &Controls = g_GameClient.m_Controls;
+	for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+	{
+		for(auto *pBuffer : ControlBuffers(Slot))
+			*pBuffer = Input;
+		Controls.m_aInputDirectionLeft[Slot] = Controls.m_aInputDirectionRight[Slot] = 1;
+		Controls.m_FastInputHookAction[Slot] = Controls.m_FastInputFireAction[Slot] = true;
+		for(int Mode = 0; Mode < 21; ++Mode)
+			Controls.m_aModeFastInputHookAction[Mode][Slot] = Controls.m_aModeFastInputFireAction[Mode][Slot] = true;
+	}
+	g_GameClient.m_DummyInput = g_GameClient.m_HammerInput = Input;
+	g_GameClient.m_DummyFire = 1;
+}
+
+static bool InputLatchesCleared()
+{
+	const auto &Controls = g_GameClient.m_Controls;
+	for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+	{
+		if(Controls.m_aInputDirectionLeft[Slot] || Controls.m_aInputDirectionRight[Slot] ||
+			Controls.m_FastInputHookAction[Slot] || Controls.m_FastInputFireAction[Slot])
+			return false;
+		for(int Mode = 0; Mode < 21; ++Mode)
+			if(Controls.m_aModeFastInputHookAction[Mode][Slot] || Controls.m_aModeFastInputFireAction[Mode][Slot])
+				return false;
+	}
+	return g_GameClient.m_DummyFire == 0;
+}
+
+static bool CountersAre(const CNetObj_PlayerInput &Input, int Fire, int Next, int Prev)
+{
+	return Input.m_Fire == Fire && Input.m_NextWeapon == Next && Input.m_PrevWeapon == Prev;
+}
+
+static bool ActionsReleased(const CNetObj_PlayerInput &Input)
+{
+	return Input.m_Direction == 0 && Input.m_Jump == 0 && Input.m_Hook == 0 && Input.m_WantedWeapon == 0;
+}
+
+static bool NoPresses(const CNetObj_PlayerInput &Before, const CNetObj_PlayerInput &After)
+{
+	return CountInput(Before.m_Fire, After.m_Fire).m_Presses == 0 &&
+		CountInput(Before.m_NextWeapon, After.m_NextWeapon).m_Presses == 0 &&
+		CountInput(Before.m_PrevWeapon, After.m_PrevWeapon).m_Presses == 0;
+}
+
+static CNetObj_PlayerInput SendThroughHook(CFastPractice &Practice, CNetObj_PlayerInput Input, bool Dummy)
+{
+	std::array<int, sizeof(Input) / sizeof(int)> Data{};
+	mem_copy(Data.data(), &Input, sizeof(Input));
+	Practice.PrepareInputForSend(Data.data(), sizeof(Data), Dummy);
+	mem_copy(&Input, Data.data(), sizeof(Input));
+	return Input;
+}
+
+int main()
+{
+	{
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_EnableLocalClientId = 3;
+		Practice.m_EnableDummyClientId = 4;
+		g_GameClient.m_GameWorld.m_WorldConfig.m_PredictWeapons = false;
+		g_GameClient.m_GameWorld.m_WorldConfig.m_PredictTiles = false;
+
+		SFixtureNetObj Dragger{LASERTYPE_DRAGGER, true};
+		SFixtureNetObj Plasma{LASERTYPE_PLASMA, true};
+		SFixtureNetObj Door{LASERTYPE_DOOR, true};
+		CNetObj_EntityEx Extra{};
+		g_GameClient.m_vSnapEntities = {
+			{{101, NETOBJTYPE_LASER, &Dragger}, &Extra},
+			{{102, NETOBJTYPE_LASER, &Plasma}, nullptr},
+			{{103, NETOBJTYPE_LASER, &Door}, nullptr},
+		};
+
+		BeginTest("practice refresh admits weapon-gated snapshot mechanisms only locally");
+		CFixtureWorld RegularWorld;
+		RegularWorld.m_WorldConfig = g_GameClient.m_GameWorld.m_WorldConfig;
+		RegularWorld.NetObjBegin(g_GameClient.m_Teams, 3);
+		for(const CSnapEntities &EntData : g_GameClient.m_vSnapEntities)
+			RegularWorld.NetObjAdd(EntData.m_Item.m_Id, EntData.m_Item.m_Type, EntData.m_Item.m_pData, EntData.m_pDataEx);
+		RegularWorld.NetObjEnd();
+		Check(RegularWorld.m_vEntities.empty(), "ordinary prediction keeps AntiPing weapon/tile filters");
+
+		Practice.RefreshSnapshotWorld(Practice.m_PracticeWorld);
+		Check(Practice.m_PracticeWorld.m_vEntities.size() == 3, "practice admits dragger, plasma and door from the same snapshot");
+		Check(Practice.m_PracticeWorld.m_WorldConfig.m_PredictWeapons && Practice.m_PracticeWorld.m_WorldConfig.m_PredictTiles,
+			"practice-specific prediction is enabled before snapshot ingestion");
+		Check(!g_GameClient.m_GameWorld.m_WorldConfig.m_PredictWeapons && !g_GameClient.m_GameWorld.m_WorldConfig.m_PredictTiles,
+			"practice refresh does not change regular prediction settings");
+		Check(Practice.m_PracticeWorld.m_vEntities[0].m_HasExtraData,
+			"paired ENTITYEX data is passed through to the practice world");
+		Check(Practice.m_PracticeWorld.m_aSnapshotCharacters[3] && Practice.m_PracticeWorld.m_aSnapshotCharacterLocal[3],
+			"active local character is kept as a practice participant");
+
+		g_GameClient.m_vSnapEntities = {{{102, NETOBJTYPE_LASER, &Plasma}, nullptr}};
+		Practice.RefreshSnapshotWorld(Practice.m_PracticeWorld);
+		Check(Practice.m_PracticeWorld.m_vEntities.size() == 1 && Practice.m_PracticeWorld.m_vEntities[0].m_Id == 102,
+			"a later snapshot removes mechanisms that disappeared");
+		Check(Practice.m_PracticeWorld.m_NetObjBeginCalls == 2 && Practice.m_PracticeWorld.m_NetObjEndCalls == 2,
+			"each practice refresh completes one begin/end snapshot cycle");
+	}
+	{
+		BeginTest("disabled and invalid-sized input is untouched");
+		ResetFixture();
+		CFastPractice Practice;
+		std::array<int, sizeof(CNetObj_PlayerInput) / sizeof(int)> Data;
+		Data.fill(0x12345678);
+		const auto Original = Data;
+		Practice.PrepareInputForSend(Data.data(), sizeof(Data), false);
+		Check(Data == Original, "all disabled input bytes stay unchanged");
+		Practice.m_Enabled = true;
+		Practice.PrepareInputForSend(nullptr, sizeof(CNetObj_PlayerInput), false);
+		Check(Practice.m_Enabled, "null input does not disable practice");
+		for(int Size : {-1, 0, (int)sizeof(CNetObj_PlayerInput) - 1})
+		{
+			Practice.PrepareInputForSend(Data.data(), Size, false);
+			Check(Data == Original, "partial or negative-sized input is not modified");
+		}
+		Check(Practice.m_ExecuteCalls == 0 && !Practice.m_aHasServerLockedTargets[0] && !Practice.m_aHasServerLockedTargets[1] &&
+			Practice.GetStoredInput(g_Client.m_PredictedTick, false) == nullptr,
+			"guarded input never reaches roles, capture or history");
+	}
+	{
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		CNetObj_PlayerInput Source{};
+		BeginTest("wire neutralization stores original main input");
+		Source.m_Direction = -1;
+		Source.m_TargetX = 71;
+		Source.m_TargetY = -29;
+		Source.m_Jump = 1;
+		Source.m_Hook = 1;
+		Source.m_Fire = 5;
+		Source.m_NextWeapon = 3;
+		Source.m_PrevWeapon = 7;
+		Source.m_WantedWeapon = 4;
+		Source.m_PlayerFlags = PLAYERFLAG_PLAYING;
+		Practice.m_aLastSentInput[0] = Source;
+		Practice.m_aHasLastSentInput[0] = true;
+		g_GameClient.m_Controls.m_aInputData[0] = Source;
+		int Data[sizeof(CNetObj_PlayerInput) / sizeof(int)]{};
+		mem_copy(Data, &Source, sizeof(Source));
+		Practice.PrepareInputForSend(Data, sizeof(Source), false);
+		CNetObj_PlayerInput Wire{};
+		mem_copy(&Wire, Data, sizeof(Wire));
+		Check(Wire.m_Direction == 0 && Wire.m_Jump == 0 && Wire.m_Hook == 0 && Wire.m_WantedWeapon == 0,
+			"wire input releases movement, hook, jump and weapon selection");
+		Check(Wire.m_Fire == 6 && Wire.m_NextWeapon == 4 && Wire.m_PrevWeapon == 8,
+			"wire input advances pressed counters to released states");
+		Check(Wire.m_TargetX == Source.m_TargetX && Wire.m_TargetY == Source.m_TargetY,
+			"wire input preserves aim");
+		const auto *pStored = Practice.GetStoredInput(g_Client.m_PredictedTick, false);
+		Check(pStored && pStored->m_Direction == -1 && pStored->m_Jump == 1 && pStored->m_Hook == 1 &&
+			pStored->m_Fire == 5 && pStored->m_WantedWeapon == 4,
+			"practice history receives the original input before neutralization");
+		Check(Practice.GetStoredInput(g_Client.m_PredictedTick, true) == nullptr,
+			"main and dummy input histories remain separate");
+	}
+	{
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		BeginTest("invalid roles still send neutral input before disable");
+		g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+		CNetObj_PlayerInput Source{};
+		Source.m_Direction = 1;
+		Source.m_Jump = Source.m_Hook = 1;
+		Source.m_Fire = 5;
+		Source.m_NextWeapon = 3;
+		Source.m_PrevWeapon = 7;
+		Source.m_WantedWeapon = 4;
+		Source.m_TargetX = 91;
+		Source.m_TargetY = -37;
+		g_GameClient.m_Controls.m_aInputData[0] = Source;
+		int Data[sizeof(CNetObj_PlayerInput) / sizeof(int)]{};
+		mem_copy(Data, &Source, sizeof(Source));
+		Practice.PrepareInputForSend(Data, sizeof(Source), false);
+		CNetObj_PlayerInput Wire{}, Expected{};
+		mem_copy(&Wire, Data, sizeof(Wire));
+		Expected.m_TargetX = 91;
+		Expected.m_TargetY = -37;
+		Expected.m_Fire = 6;
+		Expected.m_NextWeapon = 4;
+		Expected.m_PrevWeapon = 8;
+		Expected.m_PlayerFlags = PLAYERFLAG_PLAYING;
+		Check(std::memcmp(&Wire, &Expected, sizeof(Wire)) == 0, "invalid role wire is the complete neutral input");
+		Check(!Practice.m_Enabled && Practice.m_ResetStateCalls == 1, "invalid role calls production Disable once");
+		Check(Practice.GetStoredInput(g_Client.m_PredictedTick, false) == nullptr,
+			"invalid role input is not stored for practice");
+		Check(std::memcmp(&Source, &g_GameClient.m_Controls.m_aInputData[0], sizeof(Source)) == 0,
+			"neutralization does not overwrite live controls");
+	}
+	{
+		BeginTest("kill consumption is enabled-only");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		Check(Practice.ConsumeKillCommand() && Practice.m_ResetCalled,
+			"practice kill is consumed and resets only the local anchor");
+		Practice.m_ResetCalled = false;
+		Practice.m_Enabled = false;
+		Check(!Practice.ConsumeKillCommand() && !Practice.m_ResetCalled,
+			"kill is not consumed when practice is disabled");
+	}
+	{
+		ResetFixture();
+		CFastPractice Practice;
+		BeginTest("CanEnable session guards");
+		Check(Practice.CanEnable(), "valid online local character may enable practice");
+		g_Client.m_State = IClient::STATE_OFFLINE;
+		Check(!Practice.CanEnable(), "offline session cannot enable practice");
+		g_Client.m_State = IClient::STATE_ONLINE;
+		g_GameClient.m_Snap.m_SpecInfo.m_Active = true;
+		Check(!Practice.CanEnable(), "spectator session cannot enable practice");
+		g_GameClient.m_Snap.m_SpecInfo.m_Active = false;
+		g_GameClient.m_Snap.m_aCharacters[3].m_Active = false;
+		Check(!Practice.CanEnable(), "inactive local character cannot enable practice");
+	}
+	{
+		BeginTest("CanEnable rejects demo, missing snapshots, paused and invalid physical slots");
+		ResetFixture();
+		CFastPractice Practice;
+		g_Client.m_State = IClient::STATE_DEMOPLAYBACK;
+		Check(!Practice.CanEnable(), "demo playback cannot enable practice");
+		ResetFixture();
+		g_GameClient.m_Snap.m_pLocalInfo = nullptr;
+		Check(!Practice.CanEnable(), "missing local info");
+		ResetFixture();
+		g_GameClient.m_Snap.m_pLocalCharacter = nullptr;
+		Check(!Practice.CanEnable(), "missing local character");
+		ResetFixture();
+		g_GameClient.m_Snap.m_LocalInfo.m_Team = TEAM_SPECTATORS;
+		Check(!Practice.CanEnable(), "spectator team");
+		ResetFixture();
+		g_GameClient.m_Snap.m_GameInfo.m_GameStateFlags = GAMESTATEFLAG_PAUSED;
+		Check(!Practice.CanEnable(), "paused world");
+		for(int Invalid : {-1, (int)MAX_CLIENTS})
+		{
+			ResetFixture();
+			g_GameClient.m_Snap.m_LocalClientId = Invalid;
+			Check(!Practice.CanEnable(), "invalid snapshot id");
+			for(int Connection : {0, 1})
+			{
+				ResetFixture();
+				g_Config.m_ClDummy = Connection;
+				g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+				g_GameClient.m_aLocalIds[Connection] = Invalid;
+				Check(!Practice.CanEnable(), "invalid active physical id cannot fall back to snapshot");
+			}
+		}
+		ResetFixture();
+		g_GameClient.m_aClients[3].m_Paused = true;
+		Check(!Practice.CanEnable(), "paused local client");
+		ResetFixture();
+		g_Config.m_ClDummy = 1;
+		g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+		Check(Practice.CanEnable(), "valid active dummy connection");
+		g_GameClient.m_aClients[4].m_Paused = true;
+		Check(!Practice.CanEnable(), "paused active physical connection");
+	}
+	{
+		BeginTest("live and neutral input select the active or partner slot");
+		ResetFixture();
+		CFastPractice Practice;
+		g_GameClient.m_Controls.m_aInputData[0].m_TargetX = 10;
+		g_GameClient.m_Controls.m_aInputData[1].m_TargetX = 20;
+		for(int Connection : {0, 1})
+		{
+			g_Config.m_ClDummy = Connection;
+			for(bool Dummy : {false, true})
+			{
+				const int Slot = Connection ^ (int)Dummy;
+				CNetObj_PlayerInput Live{}, Neutral{};
+				Practice.BuildLiveInput(Live, Dummy);
+				Practice.BuildNeutralInput(Neutral, Dummy, false);
+				Check(Live.m_TargetX == (Slot + 1) * 10 && Neutral.m_TargetX == Live.m_TargetX,
+					"live/neutral read the intended physical controls slot");
+			}
+		}
+		g_GameClient.m_Controls.m_aInputData[1] = {};
+		CNetObj_PlayerInput Live{};
+		Practice.BuildLiveInput(Live, false);
+		Check(Live.m_TargetX == 1 && Live.m_TargetY == 0, "zero live aim is normalized");
+	}
+	{
+		BeginTest("frozen aim and server lock take precedence without leaking controls");
+		ResetFixture();
+		CFastPractice Practice;
+		g_GameClient.m_Controls.m_aInputData[0].m_TargetX = 12;
+		Practice.m_aFrozenTargetValid[3] = true;
+		Practice.m_aFrozenTarget[3] = ivec2(30, -40);
+		CNetObj_PlayerInput Neutral{};
+		Practice.BuildNeutralInput(Neutral, false, true);
+		Check(Neutral.m_TargetX == 30 && Neutral.m_TargetY == -40, "frozen aim selected");
+		Practice.BuildNeutralInput(Neutral, false, false);
+		Check(Neutral.m_TargetX == 12, "explicitly unfrozen aim uses live controls");
+		Practice.m_aHasServerLockedTargets[0] = true;
+		Practice.m_aServerLockedTargets[0] = ivec2(50, -60);
+		Practice.m_aServerLockedFire[0] = 2;
+		Practice.m_aServerLockedNextWeapon[0] = 4;
+		Practice.m_aServerLockedPrevWeapon[0] = 6;
+		Practice.BuildNeutralInput(Neutral, false, false);
+		Check(Neutral.m_TargetX == 50 && Neutral.m_TargetY == -60 && Neutral.m_Fire == 2 &&
+			Neutral.m_NextWeapon == 4 && Neutral.m_PrevWeapon == 6, "server lock wins over live/frozen input");
+	}
+	{
+		BeginTest("send input keeps both histories across main/dummy role mapping");
+		for(int Connection : {0, 1})
+		{
+			for(bool Dummy : {false, true})
+			{
+				ResetFixture();
+				g_Config.m_ClDummy = Connection;
+				g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+				CFastPractice Practice;
+				Practice.m_Enabled = true;
+				CNetObj_PlayerInput Source{};
+				Source.m_Direction = -1;
+				Source.m_TargetX = 80 + Connection;
+				Source.m_Fire = 5;
+				Source.m_Jump = Source.m_Hook = 1;
+				g_GameClient.m_Controls.m_aInputData[Connection ^ (int)Dummy] = Source;
+				Practice.m_aLastSentInput[Connection ^ (int)Dummy] = Source;
+				Practice.m_aHasLastSentInput[Connection ^ (int)Dummy] = true;
+				std::array<int, sizeof(Source) / sizeof(int) + 1> Data{};
+				mem_copy(Data.data(), &Source, sizeof(Source));
+				Data.back() = 0x76543210;
+				Practice.PrepareInputForSend(Data.data(), sizeof(Data), Dummy);
+				CNetObj_PlayerInput Wire{};
+				mem_copy(&Wire, Data.data(), sizeof(Wire));
+				const auto *pStored = Practice.GetStoredInput(g_Client.m_PredictedTick, Dummy);
+				Check(pStored && std::memcmp(pStored, &Source, sizeof(Source)) == 0, "original input uses correct history slot");
+				Check(Wire.m_Direction == 0 && Wire.m_Jump == 0 && Wire.m_Hook == 0 && Wire.m_Fire == 6,
+					"both roles send released actions");
+				Check(Data.back() == 0x76543210, "bytes after input object are untouched");
+				Check(Practice.m_aHasServerLockedTargets[0] && Practice.m_aHasServerLockedTargets[1], "server capture initializes both physical locks");
+				if(Connection == 1)
+					Check(Practice.m_FrozenCaptureCalls == 1 && g_GameClient.m_Controls.m_aInputData[Connection ^ (int)Dummy].m_Hook == 0 &&
+						Practice.m_SuppressFireOnNextPredictTick && Practice.m_InputSuppressTicks >= 2,
+						"connection switch releases buffered input and suppresses fire");
+			}
+		}
+	}
+	{
+		BeginTest("history switches physical slots and takes latest duplicate tick");
+		ResetFixture();
+		CFastPractice Practice;
+		g_Config.m_ClDummy = 1;
+		CNetObj_PlayerInput Active{}, Partner{};
+		Active.m_TargetX = 101;
+		Partner.m_TargetX = 202;
+		Practice.StoreInput(Active, false);
+		Practice.StoreInput(Partner, true);
+		auto TargetAt = [&](int Tick, bool Dummy) {
+			const auto *pInput = Practice.GetStoredInput(Tick, Dummy);
+			return pInput ? pInput->m_TargetX : -1;
+		};
+		Check(TargetAt(100, false) == 101 && TargetAt(100, true) == 202, "store/read while controlling dummy");
+		Active.m_TargetX = 303;
+		Practice.StoreInput(Active, false);
+		Check(TargetAt(100, false) == 303, "latest write wins at the same predicted tick");
+		g_Config.m_ClDummy = 0;
+		Check(TargetAt(100, false) == 202 && TargetAt(100, true) == 303, "switching control remaps the two physical histories");
+		Check(TargetAt(99, false) == -1, "future input is never returned for an earlier tick");
+	}
+	{
+		BeginTest("history ring evicts old ticks and resolves latest input at or before query");
+		ResetFixture();
+		CFastPractice Practice;
+		for(int i = 0; i < INPUT_HISTORY_SIZE + 5; ++i)
+		{
+			g_Client.m_PredictedTick = 1000 + i;
+			CNetObj_PlayerInput Input{};
+			Input.m_TargetX = g_Client.m_PredictedTick;
+			Practice.StoreInput(Input, false);
+		}
+		auto TargetAt = [&](int Tick) {
+			const auto *pInput = Practice.GetStoredInput(Tick, false);
+			return pInput ? pInput->m_TargetX : -1;
+		};
+		Check(TargetAt(1004) == -1 && TargetAt(1005) == 1005, "ring overwrites only the evicted oldest ticks");
+		Check(TargetAt(1203) == 1203 && TargetAt(1300) == 1204, "lookup returns latest eligible tick, not array order");
+		CNetObj_PlayerInput Update{};
+		Update.m_TargetX = 4321;
+		Practice.StoreInput(Update, false);
+		Check(TargetAt(1204) == 4321, "same-tick update still wins after ring wrap");
+		Check(Practice.GetStoredInput(1300, true) == nullptr, "other physical history remains empty");
+	}
+	{
+		BeginTest("real Enable grants immediate local tp and tpxy without practice on both protocols");
+		for(const bool Sixup : {false, true})
+		{
+			ResetFixture();
+			CFastPractice Practice;
+			CChat Chat;
+			g_GameClient.m_FastPractice.m_pPractice = &Practice;
+			g_Client.m_Sixup = Sixup;
+			Check(!Practice.m_Enabled && !Practice.Active(), "simulation starts disabled");
+			Practice.Enable();
+			Check(Practice.Active() && Practice.m_RebuildCalls == 1 && Practice.m_ResetCommandCalls == 1,
+				"real Enable activates the constructed world and resets command state");
+			Check(g_Client.m_ServerSendCalls == 0 && g_GameClient.m_FastPractice.m_ConsumeCalls == 0,
+				"Enable neither submits local practice chat nor sends practice to the server");
+			Check(g_GameClient.m_Ghost.m_ResetCalls == 1 && g_GameClient.m_RaceDemo.m_ResetCalls == 1 && Practice.m_PublishCalls == 1,
+				"successful Enable reaches recording and publication boundaries once");
+			g_GameClient.m_Controls.m_aTargetPos[0] = vec2(320.0f, 640.0f);
+			Practice.m_PracticeWorld.m_Local.m_Core.m_Pos = vec2(64.0f, 96.0f);
+			Chat.SendChat(0, "/tp");
+			Check(g_GameClient.m_FastPractice.m_LastConsumed && g_Client.m_ServerSendCalls == 0 && Chat.m_LastChatSend == 0,
+				"real chat send consumes first tp locally before either protocol send branch");
+			Check(Practice.m_TeleportCalls == 1 && Practice.m_TeleportClientId == 3 &&
+				Practice.m_pTeleportCharacter == &Practice.m_PracticeWorld.m_Local && Practice.m_TeleportTarget == vec2(320.0f, 640.0f),
+				"real tp dispatch targets the local practice character at the controls target");
+			Chat.SendChat(1, "/tpxy 10 20");
+			Check(g_GameClient.m_FastPractice.m_LastConsumed && g_Client.m_ServerSendCalls == 0 &&
+				Practice.m_TeleportCalls == 2 && Practice.m_TeleportTarget == vec2(320.0f, 640.0f),
+				"team-chat tpxy converts tile coordinates and remains local without practice");
+			Chat.SendChat(0, "/tpxy ~2 ~-1");
+			Check(g_GameClient.m_FastPractice.m_LastConsumed && g_Client.m_ServerSendCalls == 0 &&
+				Practice.m_TeleportCalls == 3 && Practice.m_TeleportTarget == vec2(128.0f, 64.0f) && Practice.m_FinishCalls == 3,
+				"relative tpxy uses local character position at the target-only boundary");
+			Chat.SendChat(0, "/lock");
+			Check(!g_GameClient.m_FastPractice.m_LastConsumed && g_Client.m_ServerSendCalls == 1 &&
+				g_Client.m_LastSentMessage == "/lock" && g_Client.m_LastSendSixup == Sixup,
+				"unknown command exercises the counted server send for the selected protocol");
+			Chat.SendChat(1, "/unpractice");
+			Check(g_GameClient.m_FastPractice.m_LastConsumed && !Practice.Active() && !Practice.m_Enabled &&
+				Practice.m_ResetStateCalls == 1 && g_Client.m_ServerSendCalls == 1,
+				"real unpractice disables the whole simulation without a server send");
+			Chat.SendChat(0, "/practice");
+			Check(!g_GameClient.m_FastPractice.m_LastConsumed && !Practice.m_Enabled &&
+				g_Client.m_ServerSendCalls == 2 && g_Client.m_LastSentMessage == "/practice",
+				"explicit practice outside simulation preserves normal server command semantics");
+		}
+	}
+	{
+		BeginTest("real tp resolves a quoted player name to its snapshot target");
+		ResetFixture();
+		CFastPractice Practice;
+		CChat Chat;
+		g_GameClient.m_FastPractice.m_pPractice = &Practice;
+		Practice.Enable();
+		g_GameClient.m_aClients[7].m_Active = true;
+		mem_copy(g_GameClient.m_aClients[7].m_aName, "two words", sizeof("two words"));
+		g_GameClient.m_Snap.m_aCharacters[7].m_Active = true;
+		g_GameClient.m_Snap.m_aCharacters[7].m_Cur.m_X = 448;
+		g_GameClient.m_Snap.m_aCharacters[7].m_Cur.m_Y = 224;
+		Chat.SendChat(0, "/tp \"two words\"");
+		Check(g_GameClient.m_FastPractice.m_LastConsumed && g_Client.m_ServerSendCalls == 0 &&
+			Practice.m_LastArgs == std::vector<std::string>({"/tp", "two words"}),
+			"real parser preserves the quoted name and consumes the command locally");
+		Check(Practice.m_TeleportCalls == 1 && Practice.m_TeleportClientId == 3 &&
+			Practice.m_pTeleportCharacter == &Practice.m_PracticeWorld.m_Local && Practice.m_TeleportTarget == vec2(448.0f, 224.0f),
+			"real name lookup requests the target snapshot position for the local practice character");
+	}
+	{
+		BeginTest("real practice meta is idempotent after Enable and precedes world access");
+		ResetFixture();
+		CFastPractice Practice;
+		CChat Chat;
+		g_GameClient.m_FastPractice.m_pPractice = &Practice;
+		Practice.Enable();
+		const int Lookups = Practice.m_PracticeWorld.m_Lookups;
+		const int ScopeEntries = g_Collision.m_Entries;
+		const int Echoes = Practice.m_EchoCalls;
+		g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+		for(const char *pLine : {"/practice", "/PrAcTiCe"})
+		{
+			Chat.SendChat(0, pLine);
+			Check(g_GameClient.m_FastPractice.m_LastConsumed && Practice.Active() && g_Client.m_ServerSendCalls == 0,
+				"practice remains a local no-op for enabled simulation");
+			Check(Practice.m_RebuildCalls == 1 && Practice.m_ResetCommandCalls == 1 && Practice.m_ResetStateCalls == 0 &&
+				Practice.m_ExecuteCalls == 0 && Practice.m_PracticeWorld.m_Lookups == Lookups && g_Collision.m_Entries == ScopeEntries,
+				"practice does not resolve roles, rebuild, reset or borrow a world");
+		}
+		Check(Practice.m_EchoCalls == Echoes + 2 && !Practice.m_LastEcho.empty() && Practice.m_TeleportCalls == 0,
+			"practice only produces local feedback, independent of display wording");
+		Practice.Enable();
+		Check(Practice.Active() && Practice.m_RebuildCalls == 1 && Practice.m_ResetCommandCalls == 1 &&
+			g_GameClient.m_Ghost.m_ResetCalls == 1 && g_GameClient.m_RaceDemo.m_ResetCalls == 1,
+			"repeated Enable does not repeat successful-entry effects");
+	}
+	{
+		BeginTest("real Enable failures never activate or send practice");
+		for(int Failure = 0; Failure < 5; ++Failure)
+		{
+			ResetFixture();
+			CFastPractice Practice;
+			g_GameClient.m_FastPractice.m_pPractice = &Practice;
+			if(Failure == 0)
+				g_Client.m_State = IClient::STATE_OFFLINE;
+			else if(Failure == 1)
+				Practice.m_RebuildSucceeds = false;
+			else if(Failure == 2)
+				Practice.m_MainAnchor.m_Valid = false;
+			else
+			{
+				g_Client.m_DummyConnected = true;
+				g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+				if(Failure == 3)
+					Practice.m_HasDummyAnchor = false;
+				else
+					g_GameClient.m_aClients[4].m_Solo = true;
+			}
+			Practice.Enable();
+			Check(!Practice.m_Enabled && !Practice.Active() && !Practice.m_Ready,
+				"offline, rebuild, main/dummy anchor and solo rejection leave simulation disabled");
+			const bool ReachedRebuild = Failure > 0 && Failure < 4;
+			Check(Practice.m_RebuildCalls == (ReachedRebuild ? 1 : 0) && Practice.m_ResetStateCalls == (ReachedRebuild ? 1 : 0),
+				"Enable takes the expected early-return or reset boundary on failure");
+			Check(Practice.m_ResetCommandCalls == 0 && Practice.m_PublishCalls == 0 && Practice.m_TeleportCalls == 0 &&
+				g_GameClient.m_Ghost.m_ResetCalls == 0 && g_GameClient.m_RaceDemo.m_ResetCalls == 0,
+				"failed Enable never reaches successful-entry effects");
+			Check(g_Client.m_ServerSendCalls == 0 && g_GameClient.m_FastPractice.m_ConsumeCalls == 0,
+				"failed Enable never submits practice locally or to the server");
+		}
+	}
+	{
+		BeginTest("real invalid teleport commands stay local without requesting a teleport");
+		for(const bool Sixup : {false, true})
+		{
+			ResetFixture();
+			CFastPractice Practice;
+			CChat Chat;
+			g_GameClient.m_FastPractice.m_pPractice = &Practice;
+			g_Client.m_Sixup = Sixup;
+			Practice.Enable();
+			for(const char *pLine : {"/tpxy bad 2", "/tpxy 1", "/tpxy 1 nan", "/tp \"unfinished", "/tp \"missing name\""})
+			{
+				const int Echoes = Practice.m_EchoCalls;
+				Chat.SendChat(1, pLine);
+				Check(g_GameClient.m_FastPractice.m_LastConsumed && g_Client.m_ServerSendCalls == 0 && Practice.m_TeleportCalls == 0,
+					"invalid arguments or missing player cannot leak to either protocol or request teleport");
+				Check(Practice.Active() && Practice.m_EchoCalls == Echoes + 1,
+					"invalid command gives local feedback without ending simulation");
+			}
+			g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+			Chat.SendChat(0, "/tp");
+			Check(g_GameClient.m_FastPractice.m_LastConsumed && !Practice.m_Enabled &&
+				g_Client.m_ServerSendCalls == 0 && Practice.m_TeleportCalls == 0,
+				"role failure disables simulation but keeps the recognized command off the server");
+		}
+	}
+	{
+		BeginTest("unknown chat commands pass through even with invalid roles or quotes");
+		for(const char *pLine : {"/lock", "/team0mode", "/solo_extra", "/killall", "/unknown \"unfinished", "/", "hello", " /solo"})
+		{
+			ResetFixture();
+			CFastPractice Practice;
+			Practice.m_Enabled = true;
+			g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+			Check(!Practice.ConsumePracticeChatCommand(0, pLine), "unknown or non-command is not consumed");
+			Check(Practice.m_Enabled && Practice.m_ExecuteCalls == 0 && Practice.m_ResetStateCalls == 0 &&
+				Practice.m_EchoCalls == 0 && Practice.m_PracticeWorld.m_Lookups == 0,
+				"unknown command does not parse/dispatch against practice world");
+		}
+	}
+	{
+		BeginTest("disabled practice and null chat do not consume commands");
+		ResetFixture();
+		CFastPractice Practice;
+		Check(!Practice.ConsumePracticeChatCommand(1, "/solo"), "disabled practice passes known commands through");
+		Practice.m_Enabled = true;
+		Check(!Practice.ConsumePracticeChatCommand(0, nullptr), "null chat is ignored");
+		Check(Practice.m_ResetStateCalls == 0 && Practice.m_ExecuteCalls == 0, "chat guards have no dispatch side effects");
+	}
+	{
+		BeginTest("recognized malformed arguments are consumed before resolving characters");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+		Check(Practice.ConsumePracticeChatCommand(1, "/tp \"unfinished"), "known command with unclosed quote stays local");
+		Check(Practice.m_EchoCalls == 1 && Practice.m_ResetStateCalls == 0 && Practice.m_ExecuteCalls == 0 &&
+			Practice.m_Enabled && g_Collision.m_Entries == 0, "actual parser failure precedes world/role access");
+	}
+	{
+		BeginTest("recognized commands with invalid roles or missing characters stay local");
+		ResetFixture();
+		CFastPractice Invalid;
+		Invalid.m_Enabled = true;
+		g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+		Check(Invalid.ConsumePracticeChatCommand(0, "/solo"), "known command cannot leak on role failure");
+		Check(!Invalid.m_Enabled && Invalid.m_ResetStateCalls == 1 && Invalid.m_ExecuteCalls == 0 &&
+			Invalid.m_PracticeWorld.m_Lookups == 0, "role failure disables before borrowing character");
+		g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = 3;
+		CFastPractice Missing;
+		Missing.m_Enabled = true;
+		Missing.m_PracticeWorld.m_HasLocal = false;
+		Check(Missing.ConsumePracticeChatCommand(0, "/tp 4"), "missing character still consumes known command");
+		Check(Missing.m_EchoCalls == 1 && Missing.m_ExecuteCalls == 0 && g_Collision.m_Entries == 0,
+			"missing character stops before command execution boundary");
+	}
+	{
+		BeginTest("real unpractice meta command disables before world access");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+		Check(Practice.ConsumePracticeChatCommand(0, "/UnPrAcTiCe"), "case-folded recognized command is consumed");
+		Check(!Practice.m_Enabled && Practice.m_ResetStateCalls == 1 && Practice.m_EchoCalls == 1 &&
+			Practice.m_ExecuteCalls == 0 && Practice.m_PracticeWorld.m_Lookups == 0 && g_Collision.m_Entries == 0,
+			"real meta command disables without borrowing world or door scope");
+	}
+	{
+		BeginTest("non-teleport boundary rejection remains consumed, success alone calls FinishMutation");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		Check(Practice.ConsumePracticeChatCommand(1, "/r"), "executor rejection remains local");
+		Check(Practice.m_ExecuteCalls == 1 && Practice.m_FinishCalls == 0 &&
+			Practice.m_LastArgs == std::vector<std::string>({"/r"}),
+			"real dispatcher cannot finish a rejected non-teleport boundary");
+		Practice.m_CommandSucceeds = true;
+		Check(Practice.ConsumePracticeChatCommand(0, "/r"), "boundary success remains local");
+		Check(Practice.m_FinishCalls == 1 && Practice.m_LastArgs == std::vector<std::string>({"/r"}),
+			"accepted non-teleport boundary calls finish once");
+		Check(g_Collision.m_Depth == 0 && g_Collision.m_Entries == 2, "fixture scope is left on both dispatch results");
+	}
+	{
+		BeginTest("missing required partner after command reaches Disable boundary");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		Practice.m_RequireDummy = true;
+		g_Client.m_DummyConnected = true;
+		g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+		Practice.m_PracticeWorld.m_HasDummy = false;
+		Check(Practice.ConsumePracticeChatCommand(0, "/solo"), "known command remains local when partner disappears");
+		Check(!Practice.m_Enabled && Practice.m_ResetStateCalls == 1 && g_Collision.m_Depth == 0,
+			"missing partner disables after leaving command scope");
+	}
+	{
+		BeginTest("lifecycle entry points call reset only at their specified boundaries");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.Disable();
+		Check(Practice.m_ResetStateCalls == 0, "disabled Disable is a no-op");
+		Practice.m_Enabled = true;
+		Practice.Disable();
+		Check(Practice.m_ResetStateCalls == 1, "enabled Disable calls reset boundary once");
+		Practice.Disable();
+		Check(Practice.m_ResetStateCalls == 1, "repeated Disable does not repeat reset");
+		Practice.OnReset();
+		Check(Practice.m_ResetStateCalls == 2, "OnReset calls reset even while disabled");
+		Practice.m_Enabled = true;
+		Practice.OnMapLoad();
+		Check(Practice.m_ResetStateCalls == 3, "OnMapLoad calls reset boundary");
+		Practice.m_Enabled = true;
+		Practice.OnStateChange(IClient::STATE_ONLINE, IClient::STATE_LOADING);
+		Check(Practice.m_ResetStateCalls == 3 && Practice.m_Enabled, "entering online does not reset");
+		int Expected = 3;
+		for(int State : {IClient::STATE_OFFLINE, IClient::STATE_LOADING, IClient::STATE_DEMOPLAYBACK})
+		{
+			Practice.OnStateChange(State, IClient::STATE_ONLINE);
+			Check(Practice.m_ResetStateCalls == ++Expected, "non-online state always calls reset boundary");
+		}
+	}
+	{
+		BeginTest("practice seed never writes normal prediction history");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		Practice.m_PracticeWorld.m_GameTick = 300;
+		Practice.m_PracticeWorld.m_Local.Core()->m_Pos = vec2(100, 200);
+		Practice.m_PracticeWorld.m_Dummy.Core()->m_Pos = vec2(300, 400);
+		OverwriteNormalHistory(10000);
+		const auto Before = SnapshotNormalHistory();
+		Practice.SeedPredictionHistory();
+		Check(NormalHistoryMatches(Before), "SeedPredictionHistory must not overwrite normal history");
+	}
+	{
+		BeginTest("practice store and repeated publication never write normal history");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = true;
+		Practice.m_PracticeWorld.m_Local.Core()->m_Pos = vec2(110, 210);
+		Practice.m_PracticeWorld.m_Dummy.Core()->m_Pos = vec2(310, 410);
+		OverwriteNormalHistory(20000);
+		const auto Before = SnapshotNormalHistory();
+		Practice.StorePredictionState(300, 300, 300, 300);
+		Check(NormalHistoryMatches(Before), "StorePredictionState must not overwrite normal history");
+		Check(g_GameClient.m_aClients[3].m_Predicted.m_Pos == vec2(110, 210) &&
+			g_GameClient.m_aClients[4].m_Predicted.m_Pos == vec2(310, 410) &&
+			g_GameClient.m_aClients[3].m_RegularPredicted.m_Pos == vec2(110, 210) &&
+			g_GameClient.m_aClients[4].m_RegularPredicted.m_Pos == vec2(310, 410) &&
+			g_GameClient.m_PredictedChar.m_Pos == vec2(110, 210),
+			"real cache and republish write both participants' cores but not their normal histories");
+		OverwriteNormalHistory(30000);
+		const auto RepublishBefore = SnapshotNormalHistory();
+		Practice.StorePredictionState(300, 300, 300, 300);
+		Check(NormalHistoryMatches(RepublishBefore), "same tick republication must not overwrite refreshed normal history");
+	}
+	{
+		BeginTest("private trail points survive repeated same-PredTick normal overwrites and real republication");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = Practice.m_Ready = true;
+		g_Client.m_PredictedTick = 300;
+		Practice.m_PracticeWorld.m_GameTick = 300;
+		Practice.m_PracticeWorld.m_Local.Core()->m_Pos = vec2(10, 20);
+		Practice.m_PracticeWorld.m_Dummy.Core()->m_Pos = vec2(30, 40);
+		Practice.SeedPredictionHistory();
+		Practice.StorePredictionState(300, 300, 300, 300);
+		for(int Frame = 0; Frame < 3; ++Frame)
+		{
+			OverwriteNormalHistory(40000 + Frame * 1000);
+			g_GameClient.m_aClients[3].m_Predicted.m_Pos = vec2(-100, -200);
+			g_GameClient.m_aClients[4].m_Predicted.m_Pos = vec2(-300, -400);
+			const auto Before = SnapshotNormalHistory();
+			// No new tick and no Store call: this is the stale-history regression.
+			Practice.RepublishCachedCores();
+			Check(g_Client.m_PredictedTick == 300 && NormalHistoryMatches(Before),
+				"same-PredTick publish leaves refreshed normal history untouched");
+			Check(g_GameClient.m_aClients[3].m_Predicted.m_Pos == vec2(10, 20) &&
+				g_GameClient.m_aClients[4].m_Predicted.m_Pos == vec2(30, 40),
+				"real RepublishCachedCores restores practice cores after normal overwrite");
+			for(int Tick : {299, 300})
+			{
+				vec2 Local{}, Dummy{};
+				Check(Practice.GetPredictionPosition(3, Tick, Local) && Local == vec2(10, 20),
+					"local old practice point remains private across same-tick publications");
+				Check(Practice.GetPredictionPosition(4, Tick, Dummy) && Dummy == vec2(30, 40),
+					"partner old practice point remains private across same-tick publications");
+			}
+		}
+		g_Client.m_PredictedTick = 301;
+		Practice.m_PracticeWorld.m_GameTick = 301;
+		Practice.m_PracticeWorld.m_Local.Core()->m_Pos = vec2(11, 21);
+		Practice.m_PracticeWorld.m_Dummy.Core()->m_Pos = vec2(31, 41);
+		OverwriteNormalHistory(50000);
+		const auto BeforeAdvance = SnapshotNormalHistory();
+		Practice.StorePredictionState(301, 301, 301, 301);
+		Check(NormalHistoryMatches(BeforeAdvance), "one-tick practice advance leaves normal history untouched");
+		for(int Id : {3, 4})
+		{
+			const vec2 Old = Id == 3 ? vec2(10, 20) : vec2(30, 40);
+			const vec2 New = Id == 3 ? vec2(11, 21) : vec2(31, 41);
+			vec2 Position{};
+			Check(Practice.GetPredictionPosition(Id, 300, Position) && Position == Old,
+				"advancing one tick preserves the old practice point");
+			Check(Practice.GetPredictionPosition(Id, 301, Position) && Position == New,
+				"advancing one tick stores a distinct new practice point");
+			Check(!Practice.GetPredictionPosition(Id, 101, Position), "ring tag rejects the overwritten oldest tick");
+			Check(!Practice.GetPredictionPosition(Id, 302, Position), "no future position is fabricated");
+		}
+	}
+	{
+		BeginTest("position lookup rejects inactive, exited, non-participant and invalid identifiers");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_Enabled = Practice.m_Ready = true;
+		Practice.m_PracticeWorld.m_GameTick = 2;
+		Practice.m_PracticeWorld.m_Local.Core()->m_Pos = vec2(7, 8);
+		Practice.m_aPracticePredTick[3][150] = 150;
+		Practice.m_aPracticePredPos[3][150] = vec2(150, 150);
+		OverwriteNormalHistory(60000);
+		const auto Before = SnapshotNormalHistory();
+		Practice.SeedPredictionHistory();
+		Check(NormalHistoryMatches(Before), "short seed clears private tags without writing normal history");
+		vec2 Position(90, 91);
+		Check(Practice.GetPredictionPosition(3, 0, Position) && Position == vec2(7, 8),
+			"seed includes tick zero and avoids negative indices");
+		Position = vec2(90, 91);
+		Check(!Practice.GetPredictionPosition(3, 150, Position) && Position == vec2(90, 91),
+			"short reseed invalidates old private tags and preserves output on miss");
+		Practice.m_aPracticePredTick[5][2] = 2;
+		Practice.m_aPracticePredPos[5][2] = vec2(55, 55);
+		for(int Id : {-1, (int)MAX_CLIENTS, (int)MAX_CLIENTS + 1, 5})
+		{
+			Position = vec2(90, 91);
+			Check(!Practice.GetPredictionPosition(Id, 2, Position) && Position == vec2(90, 91),
+				"invalid/non-participant client never exposes a private point");
+		}
+		Check(!Practice.GetPredictionPosition(3, -1, Position), "negative tick is safe");
+		Practice.m_Ready = false;
+		Check(!Practice.GetPredictionPosition(3, 2, Position), "enabled but not ready is not Active");
+		Practice.m_Ready = true;
+		Practice.Disable(); // ResetPracticeState remains an explicit boundary double.
+		Check(!Practice.GetPredictionPosition(3, 2, Position), "exit blocks lookup even if private storage still contains points");
+		Check(NormalHistoryMatches(Before), "lookup and fixture exit never alter normal prediction history");
+	}
+	{
+		BeginTest("release(true) restores all buffers to physical-slot wire baseline without new presses");
+		Check(CountInput(0, 2).m_Presses == 1 && CountInput(62, 0).m_Presses == 1,
+			"real CountInput detects accumulated and wrapped presses used by the regression");
+		for(int Active : {0, 1})
+		{
+			ResetFixture();
+			g_Config.m_ClDummy = Active;
+			CFastPractice Practice;
+			Practice.m_Enabled = true;
+			CNetObj_PlayerInput Local{};
+			Local.m_Direction = Local.m_Jump = Local.m_Hook = Local.m_WantedWeapon = 1;
+			Local.m_Fire = 2;
+			Local.m_NextWeapon = 10;
+			Local.m_PrevWeapon = 0;
+			Local.m_TargetX = 900;
+			Local.m_TargetY = -900;
+			FillInputBuffers(Local);
+			Practice.StoreInput(Local, false);
+			Practice.StoreInput(Local, true);
+			CNetObj_PlayerInput Baseline[NUM_DUMMIES]{};
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				Baseline[Slot].m_Fire = Slot == 0 ? 0 : 6;
+				Baseline[Slot].m_NextWeapon = Slot == 0 ? 8 : 14;
+				Baseline[Slot].m_PrevWeapon = Slot == 0 ? 62 : 30;
+				Baseline[Slot].m_TargetX = 40 + Slot;
+				Baseline[Slot].m_TargetY = -50 - Slot;
+				Practice.m_aHasServerLockedTargets[Slot] = true;
+				Practice.m_aServerLockedFire[Slot] = Baseline[Slot].m_Fire;
+				Practice.m_aServerLockedNextWeapon[Slot] = Baseline[Slot].m_NextWeapon;
+				Practice.m_aServerLockedPrevWeapon[Slot] = Baseline[Slot].m_PrevWeapon;
+				Practice.m_aServerLockedTargets[Slot] = ivec2(Baseline[Slot].m_TargetX, Baseline[Slot].m_TargetY);
+			}
+			Practice.ReleaseBufferedInputState(true);
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				const auto &Wire = Baseline[Slot];
+				bool AllBuffers = true;
+				for(const auto *pBuffer : ControlBuffers(Slot))
+					AllBuffers = AllBuffers && ActionsReleased(*pBuffer) && NoPresses(Wire, *pBuffer) &&
+						CountersAre(*pBuffer, Wire.m_Fire, Wire.m_NextWeapon, Wire.m_PrevWeapon) &&
+						pBuffer->m_TargetX == Wire.m_TargetX && pBuffer->m_TargetY == Wire.m_TargetY;
+				Check(AllBuffers, "input/last/fast/all 21 modes restore exact wire aim and counters for each slot");
+			}
+			const auto &Partner = Baseline[!Active];
+			for(const auto *pBuffer : {&g_GameClient.m_DummyInput, &g_GameClient.m_HammerInput})
+				Check(ActionsReleased(*pBuffer) && NoPresses(Partner, *pBuffer) &&
+					CountersAre(*pBuffer, Partner.m_Fire, Partner.m_NextWeapon, Partner.m_PrevWeapon) &&
+					pBuffer->m_TargetX == Partner.m_TargetX && pBuffer->m_TargetY == Partner.m_TargetY,
+					"dummy and auto-hammer use the non-controlled physical baseline");
+			Check(InputLatchesCleared(), "all direction/hook/fire/mode latches and dummy fire are cleared");
+			bool HistoryEmpty = true;
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				HistoryEmpty = HistoryEmpty && Practice.m_aNextStoredInput[Slot] == 0;
+				for(const auto &Stored : Practice.m_aaStoredInputs[Slot])
+					HistoryEmpty = HistoryEmpty && Stored.m_Tick == -1;
+			}
+			Check(HistoryEmpty, "real ResetStoredInputs clears every ring slot and cursor");
+			Practice.m_Enabled = false; // This is not a claim about ResetPracticeState world cleanup.
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				const auto Wire = SendThroughHook(Practice, g_GameClient.m_Controls.m_aInputData[Slot], (Slot ^ Active) != 0);
+				Check(NoPresses(Baseline[Slot], Wire) && CountersAre(Wire, Baseline[Slot].m_Fire,
+					Baseline[Slot].m_NextWeapon, Baseline[Slot].m_PrevWeapon), "disabled send hook emits no accumulated counter presses");
+			}
+			for(const auto *pBuffer : {&g_GameClient.m_DummyInput, &g_GameClient.m_HammerInput})
+				Check(NoPresses(Partner, SendThroughHook(Practice, *pBuffer, true)), "dummy/hammer post-exit wire has no extra presses");
+		}
+	}
+	{
+		BeginTest("default false release keeps released local counters and true without lock falls back safely");
+		ResetFixture();
+		CFastPractice Practice;
+		CNetObj_PlayerInput Local{};
+		Local.m_Direction = Local.m_Jump = Local.m_Hook = Local.m_WantedWeapon = 1;
+		Local.m_TargetX = 13;
+		Local.m_Fire = 5;
+		Local.m_NextWeapon = 7;
+		Local.m_PrevWeapon = INPUT_STATE_MASK;
+		Practice.m_aHasServerLockedTargets.fill(true);
+		Practice.m_aServerLockedFire.fill(20);
+		for(bool RestoreWithoutLock : {false, true})
+		{
+			FillInputBuffers(Local);
+			if(RestoreWithoutLock)
+			{
+				Practice.m_aHasServerLockedTargets.fill(false);
+				Practice.ReleaseBufferedInputState(true);
+			}
+			else
+				Practice.ReleaseBufferedInputState();
+			bool AllBuffers = true;
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+				for(const auto *pBuffer : ControlBuffers(Slot))
+					AllBuffers = AllBuffers && ActionsReleased(*pBuffer) && CountersAre(*pBuffer, 6, 8, 0) && pBuffer->m_TargetX == 13;
+			Check(AllBuffers && InputLatchesCleared(), "local counter release and aim survive false/no-lock paths across every mode");
+			Check(CountersAre(g_GameClient.m_DummyInput, 6, 8, 0) && CountersAre(g_GameClient.m_HammerInput, 6, 8, 0),
+				"dummy/hammer also use released local counters when not restoring a lock");
+		}
+	}
+	{
+		BeginTest("capture uses exact latest sent packets rather than controls, then stays locked");
+		for(int Active : {0, 1})
+		{
+			ResetFixture();
+			g_Config.m_ClDummy = Active;
+			CFastPractice Practice;
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				CNetObj_PlayerInput Sent{};
+				Sent.m_Fire = 40;
+				SendThroughHook(Practice, Sent, (Slot ^ Active) != 0);
+				Sent.m_Fire = Slot == 0 ? 0 : 5;
+				Sent.m_NextWeapon = Slot == 0 ? 8 : 13;
+				Sent.m_PrevWeapon = Slot == 0 ? 62 : 29;
+				Sent.m_TargetX = -999;
+				const auto Wire = SendThroughHook(Practice, Sent, (Slot ^ Active) != 0);
+				Check(std::memcmp(&Wire, &Sent, sizeof(Wire)) == 0 &&
+					std::memcmp(&Practice.m_aLastSentInput[Slot], &Sent, sizeof(Sent)) == 0,
+					"same-tick later send updates exact physical cache without modifying disabled wire");
+				auto &Controls = g_GameClient.m_Controls.m_aInputData[Slot];
+				Controls.m_TargetX = 70 + Slot;
+				Controls.m_TargetY = -80 - Slot;
+				Controls.m_Fire = 2;
+				Controls.m_NextWeapon = 10;
+				Controls.m_PrevWeapon = 0;
+			}
+			Practice.CaptureServerLockedTargets();
+			Check(Practice.m_aServerLockedFire[0] == 0 && Practice.m_aServerLockedNextWeapon[0] == 8 &&
+				Practice.m_aServerLockedPrevWeapon[0] == 62 && Practice.m_aServerLockedFire[1] == 6 &&
+				Practice.m_aServerLockedNextWeapon[1] == 14 && Practice.m_aServerLockedPrevWeapon[1] == 30,
+				"capture chooses latest sent counters in both physical slots, releasing odd counters");
+			Check(Practice.m_aServerLockedTargets[0] == ivec2(70, -80) && Practice.m_aServerLockedTargets[1] == ivec2(71, -81),
+				"capture still locks aim from controls, not sent packet aim");
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				g_GameClient.m_Controls.m_aInputData[Slot].m_TargetX = 999;
+				CNetObj_PlayerInput Later{};
+				Later.m_Fire = 50;
+				SendThroughHook(Practice, Later, (Slot ^ Active) != 0);
+			}
+			Practice.CaptureServerLockedTargets();
+			Check(Practice.m_aServerLockedFire[0] == 0 && Practice.m_aServerLockedFire[1] == 6 &&
+				Practice.m_aServerLockedTargets[0] == ivec2(70, -80) && Practice.m_aServerLockedTargets[1] == ivec2(71, -81),
+				"repeated capture never replaces an existing lock");
+		}
+	}
+	{
+		BeginTest("capture fallback ignores local counters and records actual neutral output");
+		for(int MissingSlot : {0, 1})
+		{
+			ResetFixture();
+			CFastPractice Practice;
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				g_GameClient.m_Controls.m_aInputData[Slot].m_Fire = 9;
+				if(Slot != MissingSlot)
+				{
+					CNetObj_PlayerInput Sent{};
+					Sent.m_Fire = 12;
+					SendThroughHook(Practice, Sent, Slot != 0);
+				}
+			}
+			Practice.CaptureServerLockedTargets();
+			Check(Practice.m_aServerLockedFire[MissingSlot] == 0 && Practice.m_aServerLockedNextWeapon[MissingSlot] == 0 &&
+				Practice.m_aServerLockedPrevWeapon[MissingSlot] == 0 && Practice.m_aServerLockedFire[!MissingSlot] == 12 &&
+				Practice.m_aServerLockedTargets[MissingSlot] == ivec2(1, 0), "missing physical sent cache falls back to zero counters and nonzero aim");
+			Practice.m_Enabled = true;
+			CNetObj_PlayerInput Moving{};
+			Moving.m_Direction = Moving.m_Hook = 1;
+			Moving.m_Fire = 50;
+			const auto Wire = SendThroughHook(Practice, Moving, MissingSlot != 0);
+			Check(ActionsReleased(Wire) && Practice.m_aHasLastSentInput[MissingSlot] &&
+				std::memcmp(&Wire, &Practice.m_aLastSentInput[MissingSlot], sizeof(Wire)) == 0,
+				"enabled send cache records neutral wire, not the locally stored moving input");
+			g_GameClient.m_aLocalIds[g_Config.m_ClDummy] = -1;
+			const auto InvalidWire = SendThroughHook(Practice, Moving, MissingSlot != 0);
+			Check(!Practice.m_Enabled && std::memcmp(&InvalidWire, &Practice.m_aLastSentInput[MissingSlot], sizeof(InvalidWire)) == 0,
+				"invalid-role Disable still records the final neutral packet");
+		}
+	}
+	{
+		BeginTest("last-sent cache survives Disable but reset/map/offline invalidate both physical slots");
+		ResetFixture();
+		CFastPractice Practice;
+		Practice.m_aHasLastSentInput.fill(true);
+		Practice.m_Enabled = true;
+		Practice.Disable();
+		Check(Practice.m_aHasLastSentInput[0] && Practice.m_aHasLastSentInput[1], "ordinary Disable keeps last sent cache at the lifecycle boundary");
+		Practice.OnReset();
+		Check(!Practice.m_aHasLastSentInput[0] && !Practice.m_aHasLastSentInput[1], "OnReset explicitly invalidates both sent slots");
+		Practice.m_aHasLastSentInput.fill(true);
+		Practice.OnMapLoad();
+		Check(!Practice.m_aHasLastSentInput[0] && !Practice.m_aHasLastSentInput[1], "OnMapLoad explicitly invalidates both sent slots");
+		Practice.m_aHasLastSentInput.fill(true);
+		Practice.OnStateChange(IClient::STATE_ONLINE, IClient::STATE_LOADING);
+		Check(Practice.m_aHasLastSentInput[0] && Practice.m_aHasLastSentInput[1], "online transition preserves sent slots");
+		for(int State : {IClient::STATE_OFFLINE, IClient::STATE_LOADING, IClient::STATE_DEMOPLAYBACK})
+		{
+			Practice.m_aHasLastSentInput.fill(true);
+			Practice.OnStateChange(State, IClient::STATE_ONLINE);
+			Check(!Practice.m_aHasLastSentInput[0] && !Practice.m_aHasLastSentInput[1], "non-online transition invalidates both sent slots");
+		}
+	}
+	{
+		BeginTest("spectator pause and return preserve the enabled world through real snapshot and sync");
+		for(int Active : {0, 1})
+		{
+			for(int Mode = 0; Mode < 3; ++Mode)
+			{
+				ResetFixture();
+				g_Config.m_ClDummy = Active;
+				g_Client.m_DummyConnected = true;
+				g_GameClient.m_Snap.m_LocalClientId = 3 + Active;
+				g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+				CFastPractice Practice;
+				CChat Chat;
+				g_GameClient.m_FastPractice.m_pPractice = &Practice;
+				Practice.Enable();
+				Practice.m_PracticeWorld.m_Local.m_Core.m_Pos = vec2(777.0f, 888.0f);
+				Chat.SendChat(0, Mode == 0 ? "/pause" : "/spec");
+				Check(g_Client.m_ServerSendCalls == 1 && !g_GameClient.m_FastPractice.m_LastConsumed,
+					"pause/spec remain real server commands rather than fake local spectator toggles");
+				const int Id = 3 + Active;
+				g_GameClient.m_Snap.m_SpecInfo.m_Active = true;
+				g_GameClient.m_Snap.m_pLocalCharacter = nullptr;
+				g_GameClient.m_Snap.m_aCharacters[Id].m_Active = false;
+				g_GameClient.m_aClients[Id].m_Paused = Mode == 0;
+				g_GameClient.m_aClients[Id].m_Spec = Mode == 1;
+				g_GameClient.m_aClients[Id].m_Team = Mode == 2 ? TEAM_SPECTATORS : TEAM_GAME;
+				g_GameClient.m_Snap.m_LocalInfo.m_Team = g_GameClient.m_aClients[Id].m_Team;
+				Check(!Practice.CanEnable(), "first-entry guard remains strict while already spectating");
+				Practice.OnNewSnapshot();
+				Practice.SyncFromPrediction();
+				Check(Practice.Active() && Practice.m_ResetStateCalls == 0 && Practice.m_RebuildCalls == 1,
+					"real snapshot and sync retain simulation after authoritative spectator transition");
+				for(int Tick = 0; Tick < 200; ++Tick)
+				{
+					++g_Client.m_PredictedTick;
+					Practice.OnNewSnapshot();
+					Practice.SyncFromPrediction();
+				}
+				Check(Practice.Active() && Practice.m_TickCalls == 201 && Practice.m_RebuildCalls == 1 &&
+					Practice.m_PracticeWorld.m_Local.m_Core.m_Pos == vec2(777.0f, 888.0f),
+					"spectating for over three seconds keeps advancing the same world without anchor rebuild");
+				g_GameClient.m_aClients[Id].m_Paused = g_GameClient.m_aClients[Id].m_Spec = false;
+				g_GameClient.m_aClients[Id].m_Team = g_GameClient.m_Snap.m_LocalInfo.m_Team = TEAM_GAME;
+				g_GameClient.m_Snap.m_SpecInfo.m_Active = false;
+				g_GameClient.m_Snap.m_pLocalCharacter = &g_GameClient.m_Snap.m_LocalCharacter;
+				g_GameClient.m_Snap.m_aCharacters[Id].m_Active = true;
+				Practice.OnNewSnapshot();
+				Practice.SyncFromPrediction();
+				Check(Practice.Active() && Practice.CanEnable() && Practice.m_RebuildCalls == 1 &&
+					Practice.m_PracticeWorld.m_Local.m_Core.m_Pos == vec2(777.0f, 888.0f),
+					"return to player continues the existing simulation instead of rebuilding from a real snapshot");
+			}
+		}
+	}
+	{
+		BeginTest("only confirmed spectator physical slot sends camera fields while all actions stay neutral");
+		constexpr int CameraFlags = PLAYERFLAG_SPEC_CAM | PLAYERFLAG_INPUT_ABSOLUTE | PLAYERFLAG_INPUT_MANUAL;
+		for(int SpectatorSlot : {0, 1})
+		{
+			ResetFixture();
+			g_Client.m_DummyConnected = true;
+			g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+			CFastPractice Practice;
+			Practice.Enable();
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				Practice.m_aHasServerLockedTargets[Slot] = true;
+				Practice.m_aServerLockedTargets[Slot] = ivec2(10 + Slot, 20 + Slot);
+				Practice.m_aServerLockedFire[Slot] = 4;
+				Practice.m_aServerLockedNextWeapon[Slot] = 6;
+				Practice.m_aServerLockedPrevWeapon[Slot] = 8;
+			}
+			g_GameClient.m_aClients[3 + SpectatorSlot].m_Paused = SpectatorSlot == 0;
+			g_GameClient.m_aClients[3 + SpectatorSlot].m_Spec = SpectatorSlot == 1;
+			for(int Active : {0, 1})
+			{
+				g_Config.m_ClDummy = Active;
+				g_GameClient.m_Snap.m_LocalClientId = 3 + Active;
+				g_GameClient.m_Snap.m_SpecInfo.m_Active = SpectatorSlot == Active;
+				for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+				{
+					CNetObj_PlayerInput Source{};
+					Source.m_Direction = Source.m_Jump = Source.m_Hook = Source.m_WantedWeapon = 1;
+					Source.m_Fire = 21; Source.m_NextWeapon = 23; Source.m_PrevWeapon = 25;
+					Source.m_TargetX = 1000 + Slot; Source.m_TargetY = 2000 + Slot;
+					Source.m_PlayerFlags = CameraFlags | PLAYERFLAG_CHATTING;
+					const auto Wire = SendThroughHook(Practice, Source, (Slot ^ Active) != 0);
+					Check(Practice.Active() && ActionsReleased(Wire) && CountersAre(Wire, 4, 6, 8),
+						"both physical connections retain enabled simulation and neutral actions/counter baselines");
+					Check(Wire.m_TargetX == (Slot == SpectatorSlot ? Source.m_TargetX : 10 + Slot) &&
+						Wire.m_TargetY == (Slot == SpectatorSlot ? Source.m_TargetY : 20 + Slot),
+						"only confirmed spectator slot passes camera target even when playing source claims SPEC_CAM");
+					Check(Wire.m_PlayerFlags == (PLAYERFLAG_PLAYING | (Slot == SpectatorSlot ? CameraFlags : 0)),
+						"only necessary spectator camera flags pass, not arbitrary source player flags");
+				}
+			}
+			g_GameClient.m_aClients[3 + SpectatorSlot].m_Paused = false;
+			g_GameClient.m_aClients[3 + SpectatorSlot].m_Spec = false;
+			g_GameClient.m_Snap.m_SpecInfo.m_Active = false;
+			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+			{
+				CNetObj_PlayerInput Source{};
+				Source.m_TargetX = 9999; Source.m_TargetY = 8888;
+				Source.m_PlayerFlags = CameraFlags;
+				const auto Wire = SendThroughHook(Practice, Source, (Slot ^ g_Config.m_ClDummy) != 0);
+				Check(Practice.Active() && Wire.m_TargetX == 10 + Slot && Wire.m_TargetY == 20 + Slot &&
+					Wire.m_PlayerFlags == PLAYERFLAG_PLAYING && CountersAre(Wire, 4, 6, 8),
+					"returning to playing immediately restores both original locked targets and wire counters");
+			}
+		}
+	}
+	{
+		BeginTest("spectator retention never survives session reset or participant identity invalidation");
+		for(int Failure = 0; Failure < 8; ++Failure)
+		{
+			ResetFixture();
+			g_Client.m_DummyConnected = true;
+			g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+			CFastPractice Practice;
+			Practice.Enable();
+			g_GameClient.m_Snap.m_SpecInfo.m_Active = true;
+			if(Failure == 0) g_Client.m_State = IClient::STATE_OFFLINE;
+			if(Failure == 1) g_GameClient.m_aLocalIds[0] = 7;
+			if(Failure == 2) g_Client.m_DummyConnected = false;
+			if(Failure == 3) g_GameClient.m_aLocalIds[1] = 7;
+			if(Failure == 4) g_GameClient.m_aClients[3].m_Active = false;
+			if(Failure == 5) Practice.OnMapLoad();
+			if(Failure == 6) Practice.OnReset();
+			if(Failure == 7) Practice.OnStateChange(IClient::STATE_LOADING, IClient::STATE_ONLINE);
+			Practice.OnNewSnapshot();
+			Practice.SyncFromPrediction();
+			Check(!Practice.m_Enabled && !Practice.Active() && !Practice.m_Ready && Practice.m_ResetStateCalls == 1,
+				"disconnect/map/reset/physical identity failure still invalidates the simulation once");
+			Check(Practice.m_RebuildCalls == 1 && Practice.m_TickCalls == 0,
+				"invalid retained world is not ticked or rebuilt into the new session");
+		}
+	}
+	std::printf("tests=%d assertions=%d failures=%d\n", s_Tests, s_Assertions, s_Failures);
+	return s_Failures ? 1 : 0;
+}

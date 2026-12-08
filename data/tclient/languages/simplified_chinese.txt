@@ -12,6 +12,9 @@
 
 ##### translated strings #####
 
+Simulation practice active
+== 模拟练习中
+
 Cloudflare signal backup (UDP preferred)
 == Cloudflare 信令备用（优先阿里云 UDP）
 
@@ -3300,3 +3303,69 @@ Chat & Alerts
 
 No ghost files for this map
 == 当前地图暂无影子记录
+
+Simulation practice
+== 模拟练习
+
+End simulation
+== 结束模拟
+
+Simulation practice: %s
+== 模拟练习：%s
+
+Simulation ended.
+== 已结束模拟。
+
+Already enabled; /tp and /tc are ready.
+== 已启用，可直接使用 /tp、/tc 等本地命令。
+
+Starting
+== 启动中
+
+On
+== 开启
+
+Unknown
+== 未知
+
+Locked
+== 已锁定
+
+Unlocked
+== 未锁定
+
+Enable Team0
+== 开启 0 队模式
+
+Disable Team0
+== 关闭 0 队模式
+
+Unlock team
+== 解锁队伍
+
+Simulation time
+== 模拟计时
+
+not a server result
+== 不计入服务器成绩
+
+Local simulation with /tp and /tc ready. Your real character is not paused; simulation times are not server results.
+== 进入后即可使用 /tp、/tc 等本地命令。真实角色不会暂停，模拟计时不计入服务器成绩。
+
+Simulation practice needs an active local character, outside spectator or paused mode.
+== 模拟练习需要有效的本地角色，且不能处于观战或暂停状态。
+
+Join a nonzero DDRace team with an active local character to change team options; unavailable while spectating.
+== 加入非 0 的 DDRace 队伍并拥有有效本地角色后才能修改队伍选项；观战时不可用。
+
+Team0 state is unknown. Click to request enabling it; wait for server confirmation.
+== 0 队模式状态未知。点击请求开启，并等待服务器确认。
+
+Change Team0 mode for your current team. State updates after server confirmation.
+== 修改当前队伍的 0 队模式；状态将在服务器确认后更新。
+
+Team lock state is unknown. Click to request locking it; wait for server confirmation.
+== 队伍锁定状态未知。点击请求锁定，并等待服务器确认。
+
+Lock or unlock your current team. State updates after server confirmation.
+== 锁定或解锁当前队伍；状态将在服务器确认后更新。

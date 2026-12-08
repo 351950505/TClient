@@ -603,12 +603,20 @@ void CHud::RenderTextInfo()
 			TextRender()->RenderTextContainer(m_FPSTextContainerIndex, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor());
 		}
 	}
+	float TextY = Showfps ? 20.0f : 5.0f;
 	if(g_Config.m_ClShowpred && Client()->State() != IClient::STATE_DEMOPLAYBACK)
 	{
 		char aBuf[64];
 		str_format(aBuf, sizeof(aBuf), "%d", Client()->GetPredictionTime());
-		TextRender()->Text(m_Width - 10 - TextRender()->TextWidth(12, aBuf, -1, -1.0f), Showfps ? 20 : 5, 12, aBuf, -1.0f);
+		TextRender()->Text(m_Width - 10 - TextRender()->TextWidth(12, aBuf, -1, -1.0f), TextY, 12, aBuf, -1.0f);
+		TextY += 15.0f;
 	}
+	if(GameClient()->m_FastPractice.Active())
+	{
+		const char *pText = TCLocalize("Simulation practice active");
+		TextRender()->Text(m_Width - 10 - TextRender()->TextWidth(12, pText, -1, -1.0f), TextY, 12, pText, -1.0f);
+	}
+
 
 		int PlayerId = GameClient()->m_Snap.m_LocalClientId;
 		if(GameClient()->m_Snap.m_SpecInfo.m_Active)

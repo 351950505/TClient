@@ -2917,6 +2917,7 @@ if(CLIENT)
     components/tclient/bindchat.h
     components/tclient/bindwheel.cpp
     components/tclient/bindwheel.h
+    components/tclient/browser_filter_presets.h
     components/tclient/colored_parts.h
     components/tclient/client_badge.cpp
     components/tclient/client_badge.h

@@ -107,6 +107,12 @@ CMenus::CMenus()
 	m_PasswordInput.SetBuffer(g_Config.m_Password, sizeof(g_Config.m_Password));
 	m_PasswordInput.SetHidden(true);
 	m_BrowserCustomCategoryInput.SetBuffer(m_aBrowserCustomCategoryInput, sizeof(m_aBrowserCustomCategoryInput));
+	m_BrowserFilterNameInput.SetBuffer(m_BrowserFilterDraft.m_aName, sizeof(m_BrowserFilterDraft.m_aName));
+	m_BrowserFilterIncludeInput.SetBuffer(m_BrowserFilterDraft.m_aInclude, sizeof(m_BrowserFilterDraft.m_aInclude));
+	m_BrowserFilterExcludeInput.SetBuffer(m_BrowserFilterDraft.m_aExclude, sizeof(m_BrowserFilterDraft.m_aExclude));
+	m_BrowserFilterGametypeInput.SetBuffer(m_BrowserFilterDraft.m_aGametype, sizeof(m_BrowserFilterDraft.m_aGametype));
+	m_BrowserFilterMaxPingInput.SetBuffer(m_aBrowserFilterMaxPingInput, sizeof(m_aBrowserFilterMaxPingInput));
+	m_BrowserFilterMinPlayersInput.SetBuffer(m_aBrowserFilterMinPlayersInput, sizeof(m_aBrowserFilterMinPlayersInput));
 	m_SettingsSearchInput.SetBuffer(m_aSettingsSearchInput, sizeof(m_aSettingsSearchInput));
 	std::fill(std::begin(m_aSettingsSearchBestSubTabs), std::end(m_aSettingsSearchBestSubTabs), -1);
 }

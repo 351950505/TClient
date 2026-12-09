@@ -22,6 +22,7 @@
 #include <game/client/components/menus_settings_controls.h>
 #include <game/client/components/menus_start.h>
 #include <game/client/components/skins7.h>
+#include <game/client/components/tclient/browser_filter_presets.h>
 #include <game/client/components/tclient/warlist.h>
 #include <game/client/components/tclient/settings_search.h>
 #include <game/client/lineinput.h>
@@ -191,6 +192,19 @@ protected:
 	CLineInput m_BrowserCustomCategoryInput;
 	bool m_AddingBrowserCustomCategory = false;
 	int m_GlassBrowserSidePane = 1; // 0=Filters, 1=Info(默认对齐原稿), 2=Friends
+	std::vector<TClientBrowserFilters::SFilterPreset> m_vBrowserFilterPresets;
+	bool m_BrowserFilterPresetsLoaded = false;
+	bool m_BrowserFilterPopoverOpen = false;
+	int m_BrowserFilterPresetPage = 0;
+	TClientBrowserFilters::SFilterPreset m_BrowserFilterDraft;
+	char m_aBrowserFilterMaxPingInput[16] = {};
+	char m_aBrowserFilterMinPlayersInput[16] = {};
+	CLineInput m_BrowserFilterNameInput;
+	CLineInput m_BrowserFilterIncludeInput;
+	CLineInput m_BrowserFilterExcludeInput;
+	CLineInput m_BrowserFilterGametypeInput;
+	CLineInput m_BrowserFilterMaxPingInput;
+	CLineInput m_BrowserFilterMinPlayersInput;
 	mutable bool m_InIosGroupCard = false;
 	char m_aSettingsSearchInput[128] = {};
 	char m_aSettingsSearchCachedQuery[128] = {};
@@ -593,10 +607,16 @@ protected:
 	void RenderServerbrowserFriends(CUIRect View);
 	void FriendlistOnUpdate();
 	void PopupConfirmRemoveFriend();
-		void RenderServerbrowserTabBar(CUIRect TabBar);
-		void RenderServerbrowserToolBox(CUIRect ToolBox);
-		void RenderServerbrowser(CUIRect MainView);
-		void RenderServerbrowserLiquidGlass(CUIRect MainView);
+			void RenderServerbrowserTabBar(CUIRect TabBar);
+			void RenderServerbrowserToolBox(CUIRect ToolBox);
+			void RenderServerbrowser(CUIRect MainView);
+			void RenderServerbrowserLiquidGlass(CUIRect MainView);
+			void EnsureBrowserFilterPresetsLoaded();
+			void SaveBrowserFilterPresets();
+			const TClientBrowserFilters::SFilterPreset *ActiveBrowserFilterPreset() const;
+			void SyncBrowserFilterDraftInputs();
+			void LoadBrowserFilterDraftFromPreset(const TClientBrowserFilters::SFilterPreset *pPreset);
+			void RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIRect &AnchorRect);
 	template<typename F>
 	bool PrintHighlighted(const char *pName, F &&PrintFn);
 	CTeeRenderInfo GetTeeRenderInfo(vec2 Size, const char *pSkinName, bool CustomSkinColors, int CustomSkinColorBody, int CustomSkinColorFeet) const;

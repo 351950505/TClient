@@ -3369,3 +3369,114 @@ Team lock state is unknown. Click to request locking it; wait for server confirm
 
 Lock or unlock your current team. State updates after server confirmation.
 == 锁定或解锁当前队伍；状态将在服务器确认后更新。
+
+Disable filter
+== 停用筛选
+
+Matched
+== 命中
+
+Custom filter rules
+== 自定义筛选条件
+
+Saved presets
+== 已保存
+
++ New
+== + 新建
+
+Preset
+== 方案
+
+No saved filter presets yet
+== 暂无已保存的筛选方案
+
+Preset name
+== 方案名称
+
+e.g. Low-ping Gores
+== 如：国服低延迟 Gores
+
+Sort by
+== 排序
+
+Keep
+== 保持
+
+Include
+== 包含词
+
+Exclude
+== 排除词
+
+Max ping
+== 延迟上限
+
+Any
+== 不限
+
+Min players
+== 最少人数
+
+Exact
+== 精确
+
+Region
+== 地区
+
+China
+== 中国
+
+Asia
+== 亚洲
+
+Europe
+== 欧洲
+
+N. America
+== 北美
+
+S. America
+== 南美
+
+Oceania
+== 大洋洲
+
+Africa
+== 非洲
+
+Rules
+== 快捷规则
+
+No password
+== 无密码
+
+No login
+== 免登录
+
+Friends only
+== 仅好友
+
+Unfinished
+== 未完成
+
+Reset rules
+== 重置条件
+
+Save as new
+== 另存为新方案
+
+Save & apply
+== 保存并应用
+
+Show details
+== 展开详情
+
+Hide details
+== 收起详情
+
+Custom filter
+== 自定义筛选
+
+Confirm?
+== 确认删除?

@@ -1,6 +1,7 @@
 #include <engine/client.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/tclient/browser_filter_presets.h>
 #include <game/client/components/tclient/liquid_glass.h>
 #include <game/client/components/tclient/settings_search.h>
 
@@ -191,4 +192,138 @@ TEST(TClientLiquidGlass, SettingsSearchRoutesToVisibleSubTab)
 	EXPECT_EQ(Tab, 2);
 	EXPECT_GT(TClientSettingsSearch::CountPageMatches(3, "Custom", IdentityTranslate, &Tab, true), 0);
 	EXPECT_EQ(Tab, 3);
+}
+
+TEST(TClientLiquidGlass, BrowserFilterPresetJsonRoundTripAndClamping)
+{
+	TClientBrowserFilters::SFilterPreset Preset;
+	str_copy(Preset.m_aId, "preset_gores_cn");
+	str_copy(Preset.m_aName, "低延迟国服 Gores");
+	str_copy(Preset.m_aInclude, "CHN; Gores");
+	str_copy(Preset.m_aExclude, "Test; Full");
+	str_copy(Preset.m_aGametype, "Gores");
+	Preset.m_GametypeStrict = true;
+	Preset.m_MaxPing = 80;
+	Preset.m_MinPlayers = 4;
+	Preset.m_Region = TClientBrowserFilters::REGION_CHINA;
+	Preset.m_HideEmpty = true;
+	Preset.m_NotFull = true;
+	Preset.m_NoPassword = true;
+	Preset.m_NoLogin = true;
+	Preset.m_FriendsOnly = false;
+	Preset.m_UnfinishedOnly = true;
+	Preset.m_SortMode = TClientBrowserFilters::SORT_PLAYERS_DESC;
+
+	const std::string Serialized = TClientBrowserFilters::SerializePresetsJson({Preset});
+	std::vector<TClientBrowserFilters::SFilterPreset> vParsed;
+	ASSERT_TRUE(TClientBrowserFilters::ParsePresetsJson(Serialized.c_str(), Serialized.size(), vParsed));
+	ASSERT_EQ(vParsed.size(), 1u);
+	EXPECT_STREQ(vParsed[0].m_aId, "preset_gores_cn");
+	EXPECT_STREQ(vParsed[0].m_aName, "低延迟国服 Gores");
+	EXPECT_STREQ(vParsed[0].m_aInclude, "CHN; Gores");
+	EXPECT_STREQ(vParsed[0].m_aExclude, "Test; Full");
+	EXPECT_STREQ(vParsed[0].m_aGametype, "Gores");
+	EXPECT_TRUE(vParsed[0].m_GametypeStrict);
+	EXPECT_EQ(vParsed[0].m_MaxPing, 80);
+	EXPECT_EQ(vParsed[0].m_MinPlayers, 4);
+	EXPECT_EQ(vParsed[0].m_Region, TClientBrowserFilters::REGION_CHINA);
+	EXPECT_TRUE(vParsed[0].m_HideEmpty);
+	EXPECT_TRUE(vParsed[0].m_NotFull);
+	EXPECT_TRUE(vParsed[0].m_NoPassword);
+	EXPECT_TRUE(vParsed[0].m_NoLogin);
+	EXPECT_FALSE(vParsed[0].m_FriendsOnly);
+	EXPECT_TRUE(vParsed[0].m_UnfinishedOnly);
+	EXPECT_EQ(vParsed[0].m_SortMode, TClientBrowserFilters::SORT_PLAYERS_DESC);
+
+	// Out-of-range fields clamp safely and duplicate/blank IDs get unique IDs.
+	const char *pDirtyJson = R"({"version":1,"presets":[{"id":"dup","name":"A","max_ping":99999,"min_players":-5,"region":99,"sort_mode":-2},{"id":"dup","name":"B"},{"id":"","name":"   "}]})";
+	ASSERT_TRUE(TClientBrowserFilters::ParsePresetsJson(pDirtyJson, str_length(pDirtyJson), vParsed));
+	ASSERT_EQ(vParsed.size(), 2u);
+	EXPECT_EQ(vParsed[0].m_MaxPing, 9999);
+	EXPECT_EQ(vParsed[0].m_MinPlayers, 0);
+	EXPECT_EQ(vParsed[0].m_Region, TClientBrowserFilters::NUM_REGIONS - 1);
+	EXPECT_EQ(vParsed[0].m_SortMode, 0);
+	EXPECT_STRNE(vParsed[0].m_aId, vParsed[1].m_aId);
+}
+
+TEST(TClientLiquidGlass, BrowserFilterPresetMatchesRulesAndSortOrder)
+{
+	CServerInfo Server = {};
+	str_copy(Server.m_aName, "DDNet CHN - Novice Gores #1");
+	str_copy(Server.m_aMap, "Kobra 2");
+	str_copy(Server.m_aGameType, "Gores");
+	str_copy(Server.m_aCommunityCountry, "CHN");
+	Server.m_Location = CServerInfo::LOC_CHINA;
+	Server.m_Latency = 42;
+	Server.m_NumFilteredPlayers = 12;
+	Server.m_MaxPlayers = 64;
+	Server.m_Flags = 0;
+	Server.m_RequiresLogin = false;
+	Server.m_FriendState = IFriends::FRIEND_PLAYER;
+	Server.m_HasRank = CServerInfo::RANK_UNRANKED;
+	CServerInfo::CClient Player = {};
+	str_copy(Player.m_aName, "nameless tee");
+	Server.m_vClients.push_back(Player);
+
+	TClientBrowserFilters::SFilterPreset Preset;
+	str_copy(Preset.m_aInclude, "kobra; nonexist");
+	str_copy(Preset.m_aExclude, "block; full");
+	str_copy(Preset.m_aGametype, "gores");
+	Preset.m_GametypeStrict = true;
+	Preset.m_MaxPing = 80;
+	Preset.m_MinPlayers = 8;
+	Preset.m_Region = TClientBrowserFilters::REGION_CHINA;
+	Preset.m_HideEmpty = true;
+	Preset.m_NotFull = true;
+	Preset.m_NoPassword = true;
+	Preset.m_NoLogin = true;
+	Preset.m_FriendsOnly = true;
+	Preset.m_UnfinishedOnly = true;
+
+	EXPECT_TRUE(TClientBrowserFilters::MatchesServer(Server, 64, Preset));
+
+	// Exclude match rejects
+	str_copy(Preset.m_aExclude, "Novice");
+	EXPECT_FALSE(TClientBrowserFilters::MatchesServer(Server, 64, Preset));
+	Preset.m_aExclude[0] = '\0';
+
+	// Ping cap rejects high latency
+	Preset.m_MaxPing = 30;
+	EXPECT_FALSE(TClientBrowserFilters::MatchesServer(Server, 64, Preset));
+	Preset.m_MaxPing = 80;
+
+	// Include matches player name too
+	str_copy(Preset.m_aInclude, "nameless");
+	EXPECT_TRUE(TClientBrowserFilters::MatchesServer(Server, 64, Preset));
+
+	// Full server rejected by NotFull
+	Server.m_NumFilteredPlayers = 64;
+	EXPECT_FALSE(TClientBrowserFilters::MatchesServer(Server, 64, Preset));
+	Server.m_NumFilteredPlayers = 12;
+
+	// Ranked map rejected by UnfinishedOnly
+	Server.m_HasRank = CServerInfo::RANK_RANKED;
+	EXPECT_FALSE(TClientBrowserFilters::MatchesServer(Server, 64, Preset));
+
+	// Sort mapping matches DDNet's built-in comparator directions
+	int Sort = IServerBrowser::SORT_NAME;
+	int Order = 1;
+	Preset.m_SortMode = TClientBrowserFilters::SORT_PLAYERS_DESC;
+	TClientBrowserFilters::ApplyPresetSort(Preset, Sort, Order);
+	EXPECT_EQ(Sort, IServerBrowser::SORT_NUMPLAYERS);
+	EXPECT_EQ(Order, 0);
+
+	Preset.m_SortMode = TClientBrowserFilters::SORT_PING_ASC;
+	TClientBrowserFilters::ApplyPresetSort(Preset, Sort, Order);
+	EXPECT_EQ(Sort, IServerBrowser::SORT_PING);
+	EXPECT_EQ(Order, 0);
+
+		// Layout spec §5.16 / §7.2 constants & safe defaults
+		EXPECT_LE(TClientBrowserFilters::SERVER_LIST_ROW_HEIGHT_CSS, 26.0f);
+		EXPECT_GE(TClientBrowserFilters::SERVER_LIST_ROW_HEIGHT_CSS, 22.0f);
+		EXPECT_LE(TClientBrowserFilters::SERVER_LIST_ROW_GAP_CSS, 2.5f);
+		EXPECT_GE(TClientBrowserFilters::SERVER_LIST_NAME_FONT_CSS, 11.0f);
+		EXPECT_LE(TClientBrowserFilters::INSPECTOR_PANEL_WIDTH_CSS, 264.0f);
+		EXPECT_EQ(DefaultConfig::TcBrInspectorCollapsed, 0);
+		EXPECT_STREQ(DefaultConfig::TcBrActiveFilterPreset, "");
 }

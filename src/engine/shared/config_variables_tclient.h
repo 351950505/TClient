@@ -533,6 +533,8 @@ MACRO_CONFIG_INT(TcUiBackgroundOpacity, tc_ui_background_opacity, 80, 0, 100, CF
 MACRO_CONFIG_INT(TcUiLiquidGlass, tc_ui_liquid_glass, TCLIENT_LIQUID_GLASS_DEFAULT, 0, 2, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Out-of-game liquid glass menus: 0 off, 1 original coral accent, 2 follow tc_ui_accent")
 MACRO_CONFIG_STR(TcBrCustomTabs, tc_br_custom_tabs, 256, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Custom server browser keyword tabs")
 MACRO_CONFIG_STR(TcBrColumnWidths, tc_br_column_widths, 128, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Saved server browser column widths")
+MACRO_CONFIG_INT(TcBrInspectorCollapsed, tc_br_inspector_collapsed, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Collapse server browser right inspector panel in liquid glass UI")
+MACRO_CONFIG_STR(TcBrActiveFilterPreset, tc_br_active_filter_preset, 64, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Active custom server browser filter preset ID")
 MACRO_CONFIG_INT(TcPreferredTeam, tc_preferred_team, 0, 0, 63, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Saved preferred DDNet team number for quick team switching (0 = auto empty team)")
 // ME page: Gores 组队落水榜（QmClient 移植）——统计同队玩家冻结次数，默认关闭。
 MACRO_CONFIG_INT(TcDrownBoard, tc_drown_board, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "ME: show the team drown board on Gores maps")

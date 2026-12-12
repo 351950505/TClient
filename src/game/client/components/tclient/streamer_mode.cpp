@@ -22,16 +22,16 @@ static bool IsStreamerLocal(const CGameClient &GameClient, int ClientId)
 	return ClientId == GameClient.m_aLocalIds[0] || ClientId == GameClient.m_aLocalIds[1] || ClientId == GameClient.m_Snap.m_LocalClientId;
 }
 
-static QmPlayerDisplayPrivacy::SDecisions ResolveStreamerPrivacy(const CGameClient &GameClient, int ClientId)
+static TcPlayerDisplayPrivacy::SDecisions ResolveStreamerPrivacy(const CGameClient &GameClient, int ClientId)
 {
 	if(!GameClient.StreamerModeActive() || ClientId < 0 || ClientId >= MAX_CLIENTS)
 		return {};
-	QmPlayerDisplayPrivacy::SSettings Settings{g_Config.m_MeStreamerHideNames != 0, g_Config.m_MeStreamerHideSkins != 0, false};
-	QmPlayerDisplayPrivacy::SPlayer Player;
+	TcPlayerDisplayPrivacy::SSettings Settings{g_Config.m_MeStreamerHideNames != 0, g_Config.m_MeStreamerHideSkins != 0, false};
+	TcPlayerDisplayPrivacy::SPlayer Player;
 	Player.m_ClientId = ClientId;
 	Player.m_Local = IsStreamerLocal(GameClient, ClientId);
 	Player.m_Friend = GameClient.m_aClients[ClientId].m_Friend;
-	return QmPlayerDisplayPrivacy::Resolve(Settings, Player);
+	return TcPlayerDisplayPrivacy::Resolve(Settings, Player);
 }
 
 bool CGameClient::ShouldHideStreamerIdentity(int ClientId) const
@@ -54,7 +54,7 @@ bool CGameClient::StreamerDefaultFlags() const
 
 bool CGameClient::StreamerFilterText(char *pText) const
 {
-	return QmStreamerWordFilter::Filter(pText, StreamerModeActive() && g_Config.m_MeStreamerFilterWords != 0);
+	return TcStreamerWordFilter::Filter(pText, StreamerModeActive() && g_Config.m_MeStreamerFilterWords != 0);
 }
 
 // 服务器浏览器用：没有 client id，只能按名字判定好友；不是好友就遮掉。
@@ -169,6 +169,35 @@ const char *CGameClient::StreamerClan(int ClientId) const
 
 void CGameClient::UpdateStreamerMode()
 {
+	auto AppendWords = [](char *pData, std::vector<std::string> &vWords) {
+		if(!pData)
+			return;
+		const char *pLine = pData;
+		while(*pLine)
+		{
+			const char *pEnd = pLine;
+			while(*pEnd && *pEnd != '\n' && *pEnd != '\r')
+				++pEnd;
+			std::string Word(pLine, pEnd - pLine);
+			const char *pTrim = str_utf8_skip_whitespaces(Word.c_str());
+			std::string Trimmed(pTrim);
+			while(!Trimmed.empty() && (Trimmed.back() == ' ' || Trimmed.back() == '\t'))
+				Trimmed.pop_back();
+			if(!Trimmed.empty() && Trimmed[0] != '#')
+				vWords.push_back(Trimmed);
+			pLine = *pEnd ? pEnd + 1 : pEnd;
+		}
+		free(pData);
+	};
+
+	if(!m_StreamerBuiltInWordsLoaded)
+	{
+		std::vector<std::string> vBuiltInWords;
+		AppendWords(Storage()->ReadFileStr("tclient/streamer_words.txt", IStorage::TYPE_ALL), vBuiltInWords);
+		TcStreamerWordFilter::SetBuiltInWords(vBuiltInWords);
+		m_StreamerBuiltInWordsLoaded = true;
+	}
+
 	if(str_comp(m_aStreamerWordsFileLoaded, g_Config.m_MeStreamerWordsFile) != 0)
 	{
 		str_copy(m_aStreamerWordsFileLoaded, g_Config.m_MeStreamerWordsFile);
@@ -176,27 +205,9 @@ void CGameClient::UpdateStreamerMode()
 		if(g_Config.m_MeStreamerWordsFile[0] != '\0')
 		{
 			char *pData = Storage()->ReadFileStr(g_Config.m_MeStreamerWordsFile, IStorage::TYPE_ALL_OR_ABSOLUTE);
-			if(pData)
-			{
-				const char *pLine = pData;
-				while(*pLine)
-				{
-					const char *pEnd = pLine;
-					while(*pEnd && *pEnd != '\n' && *pEnd != '\r')
-						++pEnd;
-					std::string Word(pLine, pEnd - pLine);
-					const char *pTrim = str_utf8_skip_whitespaces(Word.c_str());
-					std::string Trimmed(pTrim);
-					while(!Trimmed.empty() && (Trimmed.back() == ' ' || Trimmed.back() == '\t'))
-						Trimmed.pop_back();
-					if(!Trimmed.empty() && Trimmed[0] != '#')
-						vWords.push_back(Trimmed);
-					pLine = *pEnd ? pEnd + 1 : pEnd;
-				}
-				free(pData);
-			}
+			AppendWords(pData, vWords);
 		}
-		QmStreamerWordFilter::SetAdditionalWords(vWords);
+		TcStreamerWordFilter::SetAdditionalWords(vWords);
 	}
 
 	bool Changed = false;

@@ -84,7 +84,6 @@
 - **MeowClient (MeowClient-Next)** — 快速输入的 Meow / Next / Snow 等模式对齐它的预测路径与钩锁逻辑。
 - **[BestClient-Light](https://github.com/BestProjectTeam/BestClient-Light)** — 快速输入重叠模式的行为权威来源。Tater/F/Best/Saiko/Delta/Cloud/Light/Azure/BCL Ancient 的算法与预测时间线固定对照该项目提交 `c56daba94b2b0ff7b5590a16ca463d9ff5182b98`,并保留 TClient 必需的双号与独有模式兼容层。
 - **[BestClient](https://github.com/BestProjectTeam/BestClient)** — 名称/战队/皮肤/全局文字渐变功能整体移植自它的 `bc_nameplate_gradient` 系列实现(保持 MIT 声明),并补齐了它对 0.7/Sixup 皮肤不生效的缺口。
-- **[QmClient](https://github.com/wxj881027/QmClient)** — 参考与移植了多处:素材编辑器(Assets Editor)整体移植、主播模式、观战选择器好友分列、聊天 Ping 图标化、控制台分类筛选的初始思路,以及更新清单的 Ed25519 签名方案。
 - **[ddnet-custom-clients](https://github.com/M0REKZ/ddnet-custom-clients)** — 客户端标识采用的皮肤颜色识别标准(把客户端 ID 编进皮肤颜色 alpha 字节),Kaizo / Chillerbot-UX / Duck & Infclass / Rushie / Ascend 等客户端在用。
 
 感谢以上项目与 DDNet 社区的所有贡献者。

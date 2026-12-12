@@ -490,7 +490,7 @@ MACRO_CONFIG_INT(TcIslandLyricOffset, tc_island_lyric_offset, 0, -30000, 30000, 
 MACRO_CONFIG_INT(TcIslandKaraokeLead, tc_island_karaoke_lead, 60, -500, 500, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island karaoke green fill lead in ms (how far the green wipe runs ahead of the lyric; negative = wipe lags behind)")
 MACRO_CONFIG_INT(TcIslandLyricTraditional, tc_island_lyric_traditional, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island display fetched lyrics in traditional Chinese (default converts them to simplified)")
 
-// ME page: streamer mode (ported from QmClient)
+// ME page: streamer mode
 MACRO_CONFIG_INT(MeStreamerMode, me_streamer_mode, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "ME streamer mode master switch")
 MACRO_CONFIG_INT(MeStreamerFilterWords, me_streamer_filter_words, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Streamer mode: filter sensitive words")
 MACRO_CONFIG_INT(MeStreamerHideNames, me_streamer_hide_names, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Streamer mode: replace non-friend names with client ID and hide clans")
@@ -536,7 +536,7 @@ MACRO_CONFIG_STR(TcBrColumnWidths, tc_br_column_widths, 128, "", CFGFLAG_CLIENT 
 MACRO_CONFIG_INT(TcBrInspectorCollapsed, tc_br_inspector_collapsed, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Collapse server browser right inspector panel in liquid glass UI")
 MACRO_CONFIG_STR(TcBrActiveFilterPreset, tc_br_active_filter_preset, 64, "", CFGFLAG_CLIENT | CFGFLAG_SAVE, "Active custom server browser filter preset ID")
 MACRO_CONFIG_INT(TcPreferredTeam, tc_preferred_team, 0, 0, 63, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Saved preferred DDNet team number for quick team switching (0 = auto empty team)")
-// ME page: Gores 组队落水榜（QmClient 移植）——统计同队玩家冻结次数，默认关闭。
+// ME page: Gores 组队落水榜——统计同队玩家冻结次数，默认关闭。
 MACRO_CONFIG_INT(TcDrownBoard, tc_drown_board, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "ME: show the team drown board on Gores maps")
 MACRO_CONFIG_INT(TcDrownBoardIncludeTeam0, tc_drown_board_include_team0, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: include Team 0")
 MACRO_CONFIG_INT(TcDrownBoardMaxPlayers, tc_drown_board_max_players, 5, 1, 16, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: maximum players shown")
@@ -548,7 +548,7 @@ MACRO_CONFIG_INT(TcDrownBoardShowTee, tc_drown_board_show_tee, 1, 0, 1, CFGFLAG_
 //（用户指定）；2047 = 全开。除落水外均为客户端估算（判据见落水榜多列语义 2026-11-19）。
 MACRO_CONFIG_INT(TcDrownBoardColumns, tc_drown_board_columns, 133, 0, 2047, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: column bitmask, locked to 133 (Freezes+Saves+Player hooks) by the settings UI")
 MACRO_CONFIG_INT(TcDrownBoardResetOnWipe, tc_drown_board_reset_on_wipe, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Drown board: after the whole team freezes, reset all stats only once every member has died")
-// QmClient map-to-finish estimate, adapted to the TClient HUD; the master switch is off by default.
+// Map-to-finish estimate adapted to the TClient HUD; the master switch is off by default.
 MACRO_CONFIG_INT(TcMapProgress, tc_map_progress, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "On Gores, show your finish progress. When spectating, show the selected player instead")
 MACRO_CONFIG_INT(TcMapProgressStyle, tc_map_progress_style, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Show progress in the Dynamic Island instead of at the bottom right; fall back to the bottom right if the island is off or unsupported")
 MACRO_CONFIG_INT(TcMapProgressFollowAccent, tc_map_progress_follow_accent, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Use the interface accent color for finish progress in the HUD and Dynamic Island")
@@ -571,7 +571,7 @@ MACRO_CONFIG_COL(TcIslandColorBottom, tc_island_color_bottom, 10251527, CFGFLAG_
 MACRO_CONFIG_INT(TcIslandGradient, tc_island_gradient, 1, 0, 3, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island capsule gradient direction (0=flat, 1=vertical, 2=diagonal, 3=horizontal)")
 // 强调色：卡拉OK已唱部分、底部进度轨、右侧等化器共用这一个颜色。
 MACRO_CONFIG_COL(TcIslandColorAccent, tc_island_color_accent, 6602362, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island accent color for karaoke fill, progress rail and equalizer (#1FD661)")
-// 观战选择器好友分列：好友稳定分区排最前并带分组标题（学习 QmClient）。
+// 观战选择器好友分列：好友稳定分区排最前并带分组标题。
 MACRO_CONFIG_INT(TcSpectatorFriendsFirst, tc_spectator_friends_first, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Spectator selector: show friends as a separate group at the front")
 // 全局字体字号：对所有游戏内文本（菜单/聊天/记分板/名牌等）按百分比缩放。
 MACRO_CONFIG_INT(TcFontSize, tc_font_size, 100, 50, 200, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Global text size for all game text in percent (menus, chat, scoreboard, nameplates)")

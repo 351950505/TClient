@@ -1081,7 +1081,7 @@ void CSpectator::OnRender()
 
 	int OldDDTeam = -1;
 
-	// TClient: 好友 / 其余玩家 两组标题（QmClient 同款：好友组标题用好友色）
+	// TClient: 好友 / 其余玩家 两组标题，好友组标题使用好友色。
 	const auto DrawGroupTitle = [&](const char *pTitle, const ColorRGBA &TitleColor) {
 		const float TitleLeft = Width / 2.0f + x - 10.0f + BoxOffset;
 		const float TitleTop = Height / 2.0f + y + BoxMove;

@@ -731,6 +731,7 @@ public:
 	bool StreamerFilterText(char *pText) const;
 	void UpdateStreamerMode();
 	bool m_aStreamerLastHideSkin[MAX_CLIENTS] = {};
+	bool m_StreamerBuiltInWordsLoaded = false;
 	char m_aStreamerWordsFileLoaded[1024] = "\x01";
 	mutable char m_aaStreamerTextBuf[8][64];
 	mutable int m_StreamerTextBufIndex = 0;

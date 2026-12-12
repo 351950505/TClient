@@ -1,4 +1,4 @@
-/* TClient: 更新清单 Ed25519 公钥（签名方案学习 QmClient）。
+/* TClient: 更新清单 Ed25519 公钥。
    私钥保存在发布者本地（tclient-update-ed25519-private.pem），绝不入库；
    发布脚本 make_release_assets.py 用它对更新清单签名，客户端用这里的
    公钥验签 —— 清单被篡改或换源直接拒绝。换密钥 = 换此文件 + 重新编译。 */

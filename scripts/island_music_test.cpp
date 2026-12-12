@@ -422,6 +422,9 @@ public:
 	IEngine m_Engine;
 	std::unique_ptr<CMusic> m_pMusic = std::make_unique<CMusic>();
 	CMusic::STrack m_Track = Track();
+	bool m_ClientOnline = true;
+	bool m_IslandEnabled = true;
+	int m_DrawCalls = 0;
 
 	CFixture()
 	{
@@ -455,7 +458,14 @@ static std::shared_ptr<IHttpRequest> Last(const char *pUrlPart)
 static void Render(CFixture &Fixture, int Frames = 1)
 {
 	for(int i = 0; i < Frames; ++i)
+	{
+		if(!Fixture.m_IslandEnabled)
+			continue;
 		Fixture.Music().UpdateLyrics(Fixture.m_Track);
+		if(!Fixture.m_ClientOnline)
+			continue;
+		++Fixture.m_DrawCalls;
+	}
 }
 
 static void Tick(CFixture &Fixture, int Frames = 3)
@@ -599,6 +609,28 @@ static void CheckKugouFallback(CFixture &Fixture, size_t Downloads)
 	CheckReady(Fixture, "lrclib lyric");
 	Check(Count(KUGOU_SEARCH) == 1 && Count(KUGOU_LYRIC) == Downloads && Count(QQ_SEARCH) == 1 && Count(LRCLIB) == 1 && Count(NET_SEARCH) == 0,
 		"failed source was resent every frame or ignored the native provider order");
+}
+
+static void TestOfflineRenderAdvancesLyrics()
+{
+	CFixture Fixture;
+	Fixture.m_ClientOnline = false;
+	Render(Fixture);
+	Check(Count(NET_SEARCH) == 1, "offline render did not start lyric search");
+	Check(Fixture.m_DrawCalls == 0, "offline render drew the island");
+
+	Last(NET_SEARCH)->Complete(NET_FOUND);
+	Tick(Fixture, 10);
+	Check(Count(NET_LYRIC) == 1, "offline render did not advance the search response");
+	Last(NET_LYRIC)->Complete(NET_LINES);
+	CheckReady(Fixture, "Net lyric");
+	Check(Fixture.m_DrawCalls == 0, "offline render drew the island after lyrics were published");
+
+	const size_t Searches = Count(NET_SEARCH);
+	CFixture Disabled;
+	Disabled.m_IslandEnabled = false;
+	Render(Disabled);
+	Check(Count(NET_SEARCH) == Searches, "disabled island started lyric search");
 }
 
 static void TestNativeProvider(int Source)
@@ -1080,6 +1112,9 @@ int main()
 			Check(Text.m_Calls == 6, "stable width was measured again");
 			g_Config = CTestFontConfig{};
 		});
+	});
+	Tests.Group("island render updates lyrics while offline", [&] {
+		Tests.Case("offline menu advances lyrics without drawing", TestOfflineRenderAdvancesLyrics);
 	});
 	Tests.Group("native platform first; backups wait for failure", [&] {
 		Tests.Case("NetEase waits for its own search and lyrics", [&] { TestNativeProvider(1); });

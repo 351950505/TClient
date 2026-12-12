@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Local, opt-in verification. Never starts DDNet, publishes, or edits user settings."""
 import argparse
+import fnmatch
 import hashlib
 import importlib.util
 import json
@@ -226,7 +227,8 @@ def evaluate_output(contract, text, returncode, marker=None, *, cargo_targets=No
 
 
 def check_count_regression(result, baseline):
-    if baseline and result["status"] == "PASS" and result.get("test_count") is not None:
+    if (baseline and result["status"] == "PASS" and result.get("test_count") is not None
+            and not result.get("filtered")):
         previous = next((item for item in baseline["results"] if item["id"] == result["id"]), {})
         count = previous.get("test_count")
         if count is not None and result["test_count"] < count:
@@ -253,6 +255,25 @@ def evaluate_gtest(path, expected_disabled=0, discovered=None):
         return {"status": status, "reason": reason, "test_count": len(executed), "disabled_count": len(disabled)}
     except (OSError, ET.ParseError, ValueError):
         return {"status": "BLOCKED", "reason": "原生测试 XML 缺失或无法解析", "test_count": None}
+
+
+def select_gtest_names(discovered, filter_expression=None):
+    names = set(discovered)
+    if filter_expression in (None, "*"):
+        return names
+    if (not isinstance(filter_expression, str) or not filter_expression
+            or not re.fullmatch(r"[\w/?*.:]+(?::[\w/?*.:]+)*", filter_expression)):
+        raise ValueError("原生测试过滤器格式无效")
+    patterns = filter_expression.split(":")
+    selected = set()
+    for pattern in patterns:
+        matches = {name for name in names if fnmatch.fnmatchcase(name, pattern)}
+        if not matches:
+            raise ValueError("原生测试过滤器未匹配发现清单：" + pattern)
+        selected.update(matches)
+    if not selected:
+        raise ValueError("原生测试过滤器没有选中用例")
+    return selected
 
 
 class WindowsJob:
@@ -564,7 +585,7 @@ def vs_release_exe(build_dir, target):
     return path
 
 
-def run_native(repo, build_dir, output, env, binary):
+def run_native(repo, build_dir, output, env, binary, test_filter=None):
     if not binary.is_file():
         return {"status": "BLOCKED", "reason": "本轮构建未产生 testrunner", "test_count": None}
     env = {**env, "PATH": str(binary.parent) + os.pathsep + str(build_dir) + os.pathsep + env.get("PATH", "")}
@@ -583,21 +604,34 @@ def run_native(repo, build_dir, output, env, binary):
     disabled = {name for name in names if "DISABLED_" in name}
     if not names or disabled != KNOWN_DISABLED:
         return {"status": "BLOCKED", "reason": "未发现测试或禁用用例清单变化", "test_count": None}
+    try:
+        selected_names = select_gtest_names(names, test_filter)
+    except ValueError as error:
+        return {"status": "BLOCKED", "reason": str(error), "test_count": None}
+    selected_disabled = selected_names & disabled
+    if not selected_names - selected_disabled:
+        return {"status": "BLOCKED", "reason": "过滤器只匹配禁用测试，没有可执行用例", "test_count": None}
     # These are native unit-test fixtures, not a client profile. No DDNet process
     # or storage.cfg is created. All test writes stay in the system temporary dir.
     with tempfile.TemporaryDirectory(prefix="tclient-native-") as directory:
         working = Path(directory)
         shutil.copytree(repo / "data", working / "data")
-        result = run_command([binary, "--gtest_output=xml:" + str(output / "native.xml")],
-                             working, output / "native.log", 1800, env)
+        command = [binary]
+        if test_filter not in (None, "*"):
+            command.append("--gtest_filter=" + test_filter)
+        command.append("--gtest_output=xml:" + str(output / "native.xml"))
+        result = run_command(command, working, output / "native.log", 1800, env)
         if result["status"] == "PASS":
-            result.update(evaluate_gtest(output / "native.xml", len(KNOWN_DISABLED), names))
+            result.update(evaluate_gtest(output / "native.xml", len(selected_disabled), selected_names))
         result["binary_sha256"] = file_digest(binary)
         result["known_disabled"] = sorted(KNOWN_DISABLED)
+        result["native_filter"] = test_filter
+        result["matched_tests"] = len(selected_names)
+        result["filtered"] = selected_names != names
         return result
 
 
-def execute_suite(suite, repo, output, build_dir, built, env, jobs=2):
+def execute_suite(suite, repo, output, build_dir, built, env, jobs=2, selection=None):
     identifier = suite["id"]
     if suite["type"] == "build":
         if not build_dir:
@@ -618,17 +652,24 @@ def execute_suite(suite, repo, output, build_dir, built, env, jobs=2):
             cmake = cache.get("CMAKE_COMMAND") or shutil.which("cmake")
             if not cmake or not Path(cmake).is_file():
                 return {"status": "BLOCKED", "reason": "缺少 cmake，请先准备构建环境"}
-            result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), ["game-client", "testrunner"], jobs=jobs),
+            build_targets = (selection or {}).get("build_targets", ["game-client", "testrunner"])
+            allowed_targets = {"game-client", "testrunner", "tclient-input-pipeline", "tclient-map-progress-pipeline"}
+            if (not isinstance(build_targets, list) or not build_targets
+                    or not all(isinstance(target, str) for target in build_targets)
+                    or len(set(build_targets)) != len(build_targets) or not set(build_targets) <= allowed_targets):
+                return {"status": "BLOCKED", "reason": "验证计划中的构建目标无效或不在允许清单内"}
+            result = run_command(build_command(cmake, build_dir, cache.get("CMAKE_GENERATOR", ""), build_targets, jobs=jobs),
                                  repo, output / (identifier + ".log"), 3600, env,
                                  allow_msvc_vctip=cache.get("CMAKE_GENERATOR", "").startswith("Visual Studio"))
             if result["status"] == "PASS":
                 artifacts = []
-                for name in ("game-client", "testrunner", "tclient-input-pipeline", "tclient-map-progress-pipeline"):
+                for name in build_targets:
                     binary = vs_release_exe(build_dir, name)
                     if not binary.is_file():
                         return {**result, "status": "BLOCKED", "reason": "构建成功但缺少约定产物：" + name}
                     artifacts.append({"target": name, "path": str(binary), "sha256": file_digest(binary), "size": binary.stat().st_size})
                 result["artifacts"] = artifacts
+                result["build_targets"] = build_targets
             return result
         except (OSError, ValueError, ET.ParseError) as error:
             return {"status": "BLOCKED", "reason": "构建缓存不可用：" + str(error)}
@@ -679,7 +720,8 @@ def execute_suite(suite, repo, output, build_dir, built, env, jobs=2):
         binary = next((Path(item["path"]) for item in built if item.get("target") == "testrunner"), None)
         if binary is None:
             return {"status": "BLOCKED", "reason": "缺少本轮 testrunner 目标证据"}
-        result = run_native(repo, build_dir, output, env, binary)
+        result = run_native(repo, build_dir, output, env, binary,
+                            test_filter=(selection or {}).get("native_filter"))
         if any(file_digest(item["path"]) != item["sha256"] for item in built):
             result.update(status="BLOCKED", reason="原生测试期间构建产物变化，证据失效")
         return result
@@ -788,7 +830,7 @@ def main(argv=None):
             suite = next(s for s in SUITES if s["id"] == selected["id"])
             print("运行：" + suite["id"], flush=True)
             try:
-                result = execute_suite(suite, repo, output, build_dir, built, env, jobs=args.jobs)
+                result = execute_suite(suite, repo, output, build_dir, built, env, jobs=args.jobs, selection=selection)
             except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as error:
                 result = {"status": "BLOCKED", "reason": str(error)}
             result.update(id=suite["id"], evidence=suite["evidence"], selected_because=selected["reason"])

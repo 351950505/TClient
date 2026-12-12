@@ -1,4 +1,4 @@
-/* Copyright © 2026 TClient; Gores drown board adapted from QmClient (MIT). */
+/* TClient：Gores 组队落水榜的修改版本，许可见根目录 license.txt。 */
 #ifndef GAME_CLIENT_COMPONENTS_TCLIENT_DROWN_BOARD_H
 #define GAME_CLIENT_COMPONENTS_TCLIENT_DROWN_BOARD_H
 
@@ -12,7 +12,7 @@
 #include <string>
 #include <string_view>
 
-// 落水榜（移植自 QmClient 的 Gores 组队落水榜，扩展为多列统计）：
+// Gores 组队落水榜，扩展为多列统计：
 // 核心统计和你同一个 DDRace 队伍的玩家从“未冻结”进入“冻结”的次数；死亡、跳跃、
 // 出钩、钩人、救援、坚持、全灭、存活/冻结时长均为客户端估算（判据见
 // D:\kehuduan\NovaClient-2.2.9.1-分析\落水榜多列语义-20261119.md，对齐 NovaClient

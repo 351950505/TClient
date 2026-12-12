@@ -109,11 +109,29 @@ class ResultTests(unittest.TestCase):
                 path.write_text(xml, encoding="utf-8")
                 self.assertEqual(verify.evaluate_gtest(path, expected_disabled=0)["status"], expected)
 
+    def test_native_filter_only_selects_discovered_tests(self):
+        names = {
+            "TcConsoleLogFilter.ClassifiesBySystemName",
+            "TcConsoleLogFilter.SelectCategoryIsMonoSelect",
+            "TcPlayerDisplayPrivacy.EnemyIsHiddenBeforeFriendExemption",
+            "OtherSuite.UnrelatedCase",
+        }
+        self.assertEqual(
+            verify.select_gtest_names(names, "TcConsoleLogFilter.*:TcPlayerDisplayPrivacy.*"),
+            names - {"OtherSuite.UnrelatedCase"},
+        )
+        self.assertEqual(verify.select_gtest_names(names, "*"), names)
+        with self.assertRaisesRegex(ValueError, "未匹配"):
+            verify.select_gtest_names(names, "MissingSuite.*")
+        with self.assertRaisesRegex(ValueError, "格式无效"):
+            verify.select_gtest_names(names, "TcConsoleLogFilter.*-OtherSuite.*")
+
     def test_reduced_case_count_cannot_silently_pass(self):
         current = {"id": "example", "status": "PASS", "test_count": 2, "reason": "OK"}
         baseline = {"results": [{"id": "example", "status": "PASS", "test_count": 3}]}
         self.assertEqual(verify.check_count_regression(current, baseline)["status"], "BLOCKED")
         self.assertEqual(verify.check_count_regression({**current, "test_count": 4}, baseline)["status"], "PASS")
+        self.assertEqual(verify.check_count_regression({**current, "filtered": True}, baseline)["status"], "PASS")
         self.assertEqual(verify.check_count_regression(current, None)["status"], "PASS")
 
     def test_missing_gtest_report_is_not_success(self):

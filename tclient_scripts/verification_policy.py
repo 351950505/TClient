@@ -8,6 +8,32 @@ _FEATURES = (
     (("music", "lyric", "sound", "audio"), "music"),
     (("updat", "download", "http"), "updater"),
 )
+_FOCUSED_NATIVE_SUITES = (
+    "TcConsoleLogFilter",
+    "TcPlayerDisplayPrivacy",
+    "TClientSpectatorFriends",
+    "TcStreamerWordFilter",
+)
+_FOCUSED_NATIVE_PATHS = {
+    "data/tclient/streamer_words.txt": {"TcStreamerWordFilter"},
+    "src/game/client/components/tclient/console_log_filter.h": {"TcConsoleLogFilter"},
+    "src/game/client/components/tclient/player_display_privacy.h": {"TcPlayerDisplayPrivacy"},
+    "src/game/client/components/tclient/spectator_friends.h": {"TClientSpectatorFriends"},
+    "src/game/client/components/tclient/streamer_mode.cpp": {"TcStreamerWordFilter"},
+    "src/game/client/components/tclient/streamer_word_filter.cpp": {"TcStreamerWordFilter"},
+	"src/game/client/components/tclient/streamer_word_filter.h": {"TcStreamerWordFilter"},
+	"src/game/client/components/tclient/streamer_word_filter_unicode.h": {"TcStreamerWordFilter"},
+	"src/test/tclient_console_filter_test.cpp": {"TcConsoleLogFilter"},
+    "src/test/tclient_player_display_privacy_test.cpp": {"TcPlayerDisplayPrivacy"},
+    "src/test/tclient_spectator_friends_test.cpp": {"TClientSpectatorFriends"},
+    "src/test/tclient_streamer_filter_test.cpp": {"TcStreamerWordFilter"},
+    "src/game/client/gameclient.h": {
+        "TcConsoleLogFilter", "TcPlayerDisplayPrivacy",
+        "TClientSpectatorFriends", "TcStreamerWordFilter",
+    },
+}
+_FOCUSED_NATIVE_GROUP = "focused-native"
+_FOCUSED_BUILD_GROUP = "focused-build"
 _MANUAL = (
     ("translation", "翻译：检查语言切换、缺失文本、乱码与文字截断。"),
     ("ui", "UI：使用真实配置检查布局、缩放、可见性与交互。"),
@@ -15,6 +41,7 @@ _MANUAL = (
     ("runtime", "网络：实测连接、断线重连、地图下载与进入游戏，检查运行稳定性。"),
     ("music", "音乐：实测播放/暂停、切曲、音量、歌词与断网恢复。"),
     ("updater", "更新：实测下载、断点续传、校验、安装与失败恢复。"),
+    ("focused-native", "直播/隐私：定向原生用例不覆盖真实客户端显示、窗口或在线旁观验收。"),
 )
 
 
@@ -66,6 +93,8 @@ def _path_impact(path):
         return {"native", "build", "runtime"}, "传送绘制夹具需用同树编译器：选择相关 native/build/runtime 测试。"
     if path == "tclient_scripts/test_log_retention_runtime.py":
         return {"native", "build", "runtime"}, "日志持久化真实调用链夹具需用同树编译器：选择相关 native/build/runtime 测试。"
+    if path in _FOCUSED_NATIVE_PATHS:
+        return {_FOCUSED_NATIVE_GROUP, _FOCUSED_BUILD_GROUP}, "相关 TClient 原生回归：当前源码编译 game-client/testrunner，并按受影响的原生 suite 精确过滤。"
     if path.startswith(("scripts/", "tclient_scripts/", ".github/")):
         groups = set()
         for tokens, group in _FEATURES:
@@ -111,13 +140,35 @@ def plan_tests(mode, changed_paths, suites, *, trusted_baseline=False,
     deletions. No file needs to exist. Only an explicit ``full`` mode selects
     the whole catalog; a missing/untrusted baseline adds a warning but never
     widens a plan/affected run. Suites retain catalog order, and only their id,
-    groups and quick fields participate in the decision.
+    groups and quick fields participate in selection. Build targets and the
+    native filter are explicit execution-routing metadata, not test results.
     """
     if mode not in ("plan", "quick", "affected", "full"):
         raise ValueError("mode must be plan, quick, affected or full")
+    changed_paths = list(changed_paths)
+    focused_paths = {path.lower() for path in changed_paths
+                     if isinstance(path, str) and path.lower() in _FOCUSED_NATIVE_PATHS}
+    focused_suites = set()
     groups, path_reasons = set(), []
+    broad_native = False
+    focused_build_requires_client = False
     for path in changed_paths:
-        impact, why = _path_impact(path)
+        normalized = path.lower() if isinstance(path, str) else None
+        if normalized == "cmakelists.txt" and focused_paths:
+            impact = {_FOCUSED_NATIVE_GROUP, _FOCUSED_BUILD_GROUP}
+            why = "相关 CMake 注册变更：仅构建 game-client/testrunner 并运行本次四个原生回归。"
+            focused_suites.update(_FOCUSED_NATIVE_SUITES)
+            focused_build_requires_client = True
+        elif normalized in _FOCUSED_NATIVE_PATHS:
+            impact, why = _path_impact(path)
+            focused_suites.update(_FOCUSED_NATIVE_PATHS[normalized])
+            if not normalized.startswith("src/test/") and normalized != "data/tclient/streamer_words.txt":
+                focused_build_requires_client = True
+        else:
+            impact, why = _path_impact(path)
+            if impact & {"native", "build"} or "未映射" in why or "异常路径" in why:
+                broad_native = True
+                focused_build_requires_client = True
         groups.update(impact)
         if why:
             path_reasons.append(why)
@@ -145,7 +196,9 @@ def plan_tests(mode, changed_paths, suites, *, trusted_baseline=False,
             destination, why = selected, reason
         elif "foundation" in suite_groups:
             destination, why = selected, "foundation：每次必选。"
-        elif suite_groups & {"native", "build"} and not groups & {"native", "build"}:
+        elif (suite_groups & {"native", "build"} and
+              not groups & {"native", "build"} and
+              not (suite_groups & groups & {_FOCUSED_NATIVE_GROUP, _FOCUSED_BUILD_GROUP})):
             destination, why = not_selected, "native/build 仅在相关代码、构建变更或全量验证时选测。"
         elif mode != "quick" and matching:
             destination, why = selected, "改动涉及：" + "、".join(sorted(matching)) + "。"
@@ -161,10 +214,30 @@ def plan_tests(mode, changed_paths, suites, *, trusted_baseline=False,
         manual.append("测试范围：无可信 full 基线；本次为最小定向测试，不代表完整回归。")
     if any("人工确认" in warning or "未映射" in warning for warning in path_reasons):
         manual.append("测试范围：存在未映射或需特别关注的路径，人工确认以上定向测试覆盖了本次改动。")
+    build_targets = []
+    if any(item["id"] == "build" for item in selected):
+        build_targets = ["testrunner"]
+        if full or broad_native or focused_build_requires_client:
+            build_targets.insert(0, "game-client")
+        selected_ids = {item["id"] for item in selected}
+        if "input-pipeline" in selected_ids:
+            build_targets.append("tclient-input-pipeline")
+        if "map-progress-pipeline" in selected_ids:
+            build_targets.append("tclient-map-progress-pipeline")
+    native_filter = None
+    if any(item["id"] == "native" for item in selected):
+        if full or broad_native or not focused_suites:
+            native_filter = "*"
+        else:
+            native_filter = ":".join(
+                name + ".*" for name in _FOCUSED_NATIVE_SUITES
+                if name in focused_suites)
     return {
         "full": full,
         "selected": selected,
         "not_selected": not_selected,
         "manual": manual,
         "escalation": escalation,
+        "build_targets": build_targets,
+        "native_filter": native_filter,
     }

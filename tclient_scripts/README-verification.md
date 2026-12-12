@@ -53,6 +53,7 @@ python -X utf8 -I -B tclient_scripts/verify_tclient.py full --build-dir build-vs
 - 可信基线有效：比较报告内的文件快照与当前源码（含未提交、未跟踪、删除/重命名路径），按分组选最小相关测试。
 - 缺少或不兼容基线：忽略该报告快照，只从当前 `HEAD` 的 Git 已跟踪差异、删除/重命名及未跟踪路径做有限选测。报告标记 `baseline_valid=false` 并列出人工范围确认；不把不可信快照或整个仓库冒充为本次改动。
 - `plan`/`affected` 从不隐式升级到 `full`。公共核心/构建变更选择相关 build/native/runtime 组；测试接线变化选基础与相关接线组；未知/异常路径选择基础组并警告人工核对范围。若映射遗漏，人工按报告扩大范围或单独明确运行更多测试。
+- TClient 直播/隐私相关原生改动会在计划中返回 `build_targets` 与 `native_filter`：仅词库或 `src/test/` 测试源变化编译 `testrunner`；相关生产 C++ 源、`gameclient.h`，或同时伴随这些定向改动的根 `CMakeLists.txt` 变化编译 `game-client` 与 `testrunner`。原生过滤器只运行 `TcConsoleLogFilter`、`TcPlayerDisplayPrivacy`、`TcSpectatorFriends`、`TcStreamerWordFilter` 中命中的 suite；无关原生变更仍全量过滤。定向测试不覆盖实际游戏内显示、窗口或在线旁观验收。
 - `plan` 只预览，`affected` 执行所选组；二者都不产出完整基线，也不重用旧 PASS。缺基线、影响范围不确定不是自动全跑理由。
 - 显式 `full` 选择整份当前 catalog，只有通过后才更新可信 full 基线。正式候选在 `release` 门禁中必须运行 `full`；用户明确提出 bug 并要求全量排查时也运行 full。任何失败、阻断或未执行均不得报为全量通过。
 - 测试前后输入或构建配置变化、报告记录数低于基线：本轮结果无效或阻断，不静默放行。

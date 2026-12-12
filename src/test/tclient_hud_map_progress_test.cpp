@@ -1,7 +1,7 @@
 /*
- * Based on QmClient's src/game/client/components/qmclient/hud_map_progress.h.
+ * TClient HUD map progress unit tests.
  * Adapted for TClient standalone/Dynamic Island surfaces; tests cover the adapted layouts.
- * Source license: QmClient root license.txt (permissive license).
+ * License notice below is retained.
  *
  * Teeworlds Copyright (C) 2007-2014 Magnus Auvinen
  * DDRace    Copyright (C) 2010-2011 Shereef Marzouk

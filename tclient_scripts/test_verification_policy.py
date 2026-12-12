@@ -6,6 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from verification_catalog import SUITES
 from verification_policy import plan_tests
 
 
@@ -28,7 +29,8 @@ class VerificationPolicyTests(unittest.TestCase):
         result = plan_tests(mode, paths, catalog,
                             trusted_baseline=trusted, **kwargs)
         self.assertEqual(set(result), {"full", "selected", "not_selected",
-                                       "manual", "escalation"})
+                                       "manual", "escalation", "build_targets",
+                                       "native_filter"})
         self.assertIs(type(result["full"]), bool)
         self.assertIsInstance(result["escalation"], str)
         self.assertIsInstance(result["manual"], list)
@@ -241,6 +243,104 @@ class VerificationPolicyTests(unittest.TestCase):
                 self.assertIs(result["full"], False)
                 self.assert_selected(result, set(QUICK_IDS) | {"native", "build", "runtime", "input"})
                 self.assertNotIn("rust", {item["id"] for item in result["selected"]})
+
+    def test_focused_privacy_changes_filter_to_the_four_approved_native_suites(self):
+        paths = (
+            "data/tclient/streamer_words.txt",
+            "src/game/client/components/tclient/streamer_word_filter.cpp",
+            "src/game/client/components/tclient/streamer_word_filter.h",
+            "src/game/client/components/tclient/streamer_word_filter_unicode.h",
+            "src/game/client/components/tclient/streamer_mode.cpp",
+            "src/game/client/components/tclient/player_display_privacy.h",
+            "src/game/client/components/tclient/spectator_friends.h",
+            "src/game/client/components/tclient/console_log_filter.h",
+            "src/game/client/gameclient.h",
+            "src/test/tclient_streamer_filter_test.cpp",
+            "src/test/tclient_player_display_privacy_test.cpp",
+            "src/test/tclient_spectator_friends_test.cpp",
+            "src/test/tclient_console_filter_test.cpp",
+            "CMakeLists.txt",
+        )
+        expected_filter = (
+            "TcConsoleLogFilter.*:TcPlayerDisplayPrivacy.*:"
+            "TClientSpectatorFriends.*:TcStreamerWordFilter.*")
+        for mode in ("plan", "affected"):
+            for trusted in (False, True):
+                with self.subTest(mode=mode, trusted=trusted):
+                    result = self.plan(paths, mode=mode, trusted=trusted, suites=SUITES)
+                    self.assertIs(result["full"], False)
+                    self.assertEqual([item["id"] for item in result["selected"]],
+                                     ["verifier-self", "selection-policy", "build", "native"])
+                    self.assertEqual(result["build_targets"], ["game-client", "testrunner"])
+                    self.assertEqual(result["native_filter"], expected_filter)
+                    self.assertNotIn("未映射", result["escalation"])
+
+    def test_streamer_word_data_selects_only_its_testrunner_case(self):
+        for mode in ("plan", "affected"):
+            for trusted in (False, True):
+                with self.subTest(mode=mode, trusted=trusted):
+                    result = self.plan(["data/tclient/streamer_words.txt"],
+                                       mode=mode, trusted=trusted, suites=SUITES)
+                    self.assertIs(result["full"], False)
+                    self.assertEqual([item["id"] for item in result["selected"]],
+                                     ["verifier-self", "selection-policy", "build", "native"])
+                    self.assertEqual(result["build_targets"], ["testrunner"])
+                    self.assertEqual(result["native_filter"], "TcStreamerWordFilter.*")
+                    self.assertNotIn("未映射", result["escalation"])
+
+    def test_focused_test_data_never_silently_falls_back_to_all_native_tests(self):
+        cases = (
+            ("src/test/tclient_streamer_filter_test.cpp", "TcStreamerWordFilter.*"),
+            ("src/test/tclient_player_display_privacy_test.cpp", "TcPlayerDisplayPrivacy.*"),
+            ("src/test/tclient_spectator_friends_test.cpp", "TClientSpectatorFriends.*"),
+            ("src/test/tclient_console_filter_test.cpp", "TcConsoleLogFilter.*"),
+            ("src/game/client/components/tclient/console_log_filter.h", "TcConsoleLogFilter.*"),
+            ("src/game/client/components/tclient/streamer_word_filter_unicode.h", "TcStreamerWordFilter.*"),
+        )
+        for path, native_filter in cases:
+            with self.subTest(path=path):
+                result = self.plan([path], suites=SUITES)
+                self.assertIs(result["full"], False)
+                self.assertEqual([item["id"] for item in result["selected"]],
+                                 ["verifier-self", "selection-policy", "build", "native"])
+                self.assertEqual(result["build_targets"],
+                                 ["testrunner"] if path.startswith("src/test/") else
+                                 ["game-client", "testrunner"])
+                self.assertEqual(result["native_filter"], native_filter)
+
+    def test_nonfocused_feature_paths_do_not_select_mixed_build_or_native_suites(self):
+        result = self.plan(["scripts/test_input.js"], suites=SUITES)
+        selected_ids = {item["id"] for item in result["selected"]}
+        self.assertFalse(selected_ids & {
+            "build", "native", "input-pipeline", "fast-practice-runtime",
+            "fast-practice-teleports",
+        })
+        self.assertEqual(result["build_targets"], [])
+        self.assertIsNone(result["native_filter"])
+
+    def test_unfocused_native_changes_keep_all_current_test_runner_targets(self):
+        for path in ("src/game/client/components/hud.cpp", "CMakeLists.txt"):
+            with self.subTest(path=path):
+                result = self.plan([path], suites=SUITES)
+                self.assertIs(result["full"], False)
+                self.assertEqual(result["build_targets"], [
+                    "game-client", "testrunner", "tclient-input-pipeline",
+                    "tclient-map-progress-pipeline",
+                ])
+                self.assertEqual(result["native_filter"], "*")
+
+    def test_selected_pipeline_fixtures_are_built_and_registered(self):
+        cases = (
+            ("tclient_scripts/input_pipeline_fixture.cpp.in", "input-pipeline",
+             "tclient-input-pipeline"),
+            ("tclient_scripts/map_progress_pipeline_fixture.cpp.in", "map-progress-pipeline",
+             "tclient-map-progress-pipeline"),
+        )
+        for path, suite_id, target in cases:
+            with self.subTest(path=path):
+                result = self.plan([path], suites=SUITES)
+                self.assertIn(suite_id, {item["id"] for item in result["selected"]})
+                self.assertIn(target, result["build_targets"])
 
     def test_test_wiring_changes_select_foundation_and_matching_feature_tests(self):
         cases = (

@@ -135,7 +135,7 @@ private:
 	vec2 m_PlayerMenuPos = vec2(0.0f, 0.0f);
 	void RenderPlayerMiddleMenu();
 
-	// 落水榜（QmClient Gores 组队落水榜移植，默认关闭）：只统计同队玩家冻结次数。
+	// Gores 组队落水榜（默认关闭）：只统计同队玩家冻结次数。
 	CTClientDrownBoard m_DrownBoard;
 	bool m_DrownBoardModeActive = false;
 	int m_DrownBoardLastTick = -1;

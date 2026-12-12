@@ -31,7 +31,7 @@ def fixture_source():
     config = (ROOT / "src/engine/shared/config_variables_tclient.h").read_text(encoding="utf-8")
     config = "\n".join(line for line in config.splitlines() if line.startswith("MACRO_CONFIG_INT(TcDrownBoard"))
     settings = (ROOT / "src/game/client/components/tclient/menus_tclient.cpp").read_text(encoding="utf-8")
-    settings_start = settings.index('// 落水榜（QmClient')
+    settings_start = settings.index('// 落水榜（默认关闭')
     settings = settings[settings_start:settings.index('// Keep the preference accessible', settings_start)]
     score = extract_block(hud, "void CHud::RenderScoreHud()")
     team = extract_block(score, "if(GameClient()->IsTeamPlay() && GameClient()->m_Snap.m_pGameDataObj)")

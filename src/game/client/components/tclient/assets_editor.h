@@ -1,14 +1,14 @@
 #ifndef GAME_CLIENT_COMPONENTS_TCLIENT_ASSETS_EDITOR_H
 #define GAME_CLIENT_COMPONENTS_TCLIENT_ASSETS_EDITOR_H
 
-// TClient: 素材编辑器（移植自 QmClient 的 Assets Editor）。
+// TClient 素材编辑器：把内置贴图按精灵槽位切开，每个槽位可以：
 //
 // 把内置贴图按精灵槽位切开，每个槽位可以：
 //   - 从任意素材（默认贴图或用户自定义资产）取一块矩形作为来源
 //   - 叠加颜色（16 种混合模式 + 强度）
 // 合成结果导出成 assets/<类别>/<名字>.png，并自动设为当前使用的资产。
 //
-// 交互对齐 QmClient：左边是「来源素材」的槽位网格，右边是「主素材 + 已换源
+// 交互：左边是「来源素材」的槽位网格，右边是「主素材 + 已换源
 // 槽位」的合成结果，从左侧把部件拖到右侧槽位上即完成换源；拖拽只改槽位的
 // 来源矩形，不改变槽位几何，保证导出贴图坐标与引擎读取时一致。
 
@@ -54,7 +54,7 @@ public:
 		TYPE_COUNT,
 	};
 
-	// 颜色混合模式（与 QmClient 的 16 种一致）
+	// 颜色混合模式（支持 16 种）
 	enum EBlendMode
 	{
 		BLEND_MULTIPLY = 0,

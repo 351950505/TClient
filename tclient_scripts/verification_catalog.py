@@ -78,11 +78,11 @@ SUITES = [
         "evidence": "生产解析/验签+模拟网络（非当次镜像门禁）", "timeout": 120,
     },
     {
-        "id": "build", "type": "build", "groups": ["build", "native"], "quick": False,
+        "id": "build", "type": "build", "groups": ["build", "native", "focused-build"], "quick": False,
         "evidence": "本轮实际编译（不是测试用例）",
     },
     {
-        "id": "native", "type": "native", "groups": ["native"], "quick": False,
+        "id": "native", "type": "native", "groups": ["native", "focused-native"], "quick": False,
         "evidence": "原生生产组件；不含完整客户端进程",
     },
     {

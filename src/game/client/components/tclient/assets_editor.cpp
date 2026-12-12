@@ -334,7 +334,7 @@ bool CAssetsEditor::BuildSlots()
 		}
 		else if(m_Type == TYPE_SKIN)
 		{
-			// 皮肤按 QmClient 的部件划分：身体/双脚两块 96x96，背部与底部 32 像素条。
+			// 皮肤槽位按身体/双脚大块与背部、底部窄条划分。
 			// 不再切成 8x8 小格——那样左侧拖拽区全是碎片，看不出部位。
 			struct SSkinSlotDef
 			{
@@ -469,8 +469,8 @@ void CAssetsEditor::ReloadAssets()
 	str_copy(Default.m_aPath, "default");
 	m_vAssets.push_back(Default);
 
-	// 皮肤类别的来源素材就是 skins/ 下的整张皮肤（与 QmClient 一致），
-	// 而不是 assets/skin 里的导出资材，否则左侧拖拽区没有可用的皮肤可选。
+	// 皮肤类别的来源素材使用 skins/ 下的整张皮肤，而不是 assets/skin 中的导出资材，
+	// 这样左侧拖拽区才能提供可选的皮肤来源。
 	if(m_Type == TYPE_SKIN)
 	{
 		Storage()->ListDirectory(IStorage::TYPE_ALL, "skins", [](const char *pName, int IsDir, int DirType, void *pUser) {

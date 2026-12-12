@@ -1,10 +1,7 @@
 // 控制台日志分类与筛选（纯函数，便于单测）。
-// 移植自 QmClient 的 qm_console_log_filter.h（github.com/wxj881027/QmClient），
 // 分类在写 backlog 时按结构化 system 名完成，不再解析整行文本。
 #ifndef GAME_CLIENT_COMPONENTS_TCLIENT_CONSOLE_LOG_FILTER_H
 #define GAME_CLIENT_COMPONENTS_TCLIENT_CONSOLE_LOG_FILTER_H
-
-#include <base/str.h>
 
 // 单行日志的归属类别（位标志，便于直接与筛选掩码做与运算）
 enum
@@ -26,34 +23,53 @@ enum
  */
 inline bool TcConsoleLogSystemIs(const char *pSystem, const char *pName)
 {
-	if(!pSystem || !pName || pName[0] == '\0')
+	if(!pSystem || !pName || *pName == '\0')
 		return false;
-	const char *pRest = str_startswith_nocase(pSystem, pName);
-	return pRest != nullptr && (*pRest == '\0' || *pRest == '/');
+
+	const unsigned char *pSystemByte = reinterpret_cast<const unsigned char *>(pSystem);
+	const unsigned char *pNameByte = reinterpret_cast<const unsigned char *>(pName);
+	while(*pNameByte != '\0')
+	{
+		unsigned char SystemChar = *pSystemByte++;
+		unsigned char NameChar = *pNameByte++;
+		if(SystemChar >= 'A' && SystemChar <= 'Z')
+			SystemChar += 'a' - 'A';
+		if(NameChar >= 'A' && NameChar <= 'Z')
+			NameChar += 'a' - 'A';
+		if(SystemChar != NameChar)
+			return false;
+	}
+	return *pSystemByte == '\0' || *pSystemByte == '/';
 }
 
 /** 按日志的 system 名分类（`CLogMessage::m_aSystem`，写 backlog 时调用）。 */
 inline int TcClassifyConsoleLogSystem(const char *pSystem)
 {
-	if(!pSystem || pSystem[0] == '\0')
+	if(!pSystem || *pSystem == '\0')
 		return TC_CONSOLE_LOG_CATEGORY_SYSTEM;
 
-	if(TcConsoleLogSystemIs(pSystem, "binds") || TcConsoleLogSystemIs(pSystem, "bindchat"))
-		return TC_CONSOLE_LOG_CATEGORY_BINDS;
-
-	// 玩家说话：公共、队伍、私聊
-	if(TcConsoleLogSystemIs(pSystem, "chat/all") ||
-		TcConsoleLogSystemIs(pSystem, "chat/team") ||
-		TcConsoleLogSystemIs(pSystem, "chat/whisper"))
-		return TC_CONSOLE_LOG_CATEGORY_PLAYER;
-
-	// 服务器播报、命令回复、命令回显、客户端提示
-	if(TcConsoleLogSystemIs(pSystem, "chat/server") ||
-		TcConsoleLogSystemIs(pSystem, "chatresp") ||
-		TcConsoleLogSystemIs(pSystem, "console") ||
-		TcConsoleLogSystemIs(pSystem, "chat/client"))
-		return TC_CONSOLE_LOG_CATEGORY_COMMAND;
-
+	class CCategoryRule
+	{
+	public:
+		const char *m_pName;
+		int m_Category;
+	};
+	static constexpr CCategoryRule s_aRules[] = {
+		{"binds", TC_CONSOLE_LOG_CATEGORY_BINDS},
+		{"bindchat", TC_CONSOLE_LOG_CATEGORY_BINDS},
+		{"chat/all", TC_CONSOLE_LOG_CATEGORY_PLAYER},
+		{"chat/team", TC_CONSOLE_LOG_CATEGORY_PLAYER},
+		{"chat/whisper", TC_CONSOLE_LOG_CATEGORY_PLAYER},
+		{"chat/server", TC_CONSOLE_LOG_CATEGORY_COMMAND},
+		{"chatresp", TC_CONSOLE_LOG_CATEGORY_COMMAND},
+		{"console", TC_CONSOLE_LOG_CATEGORY_COMMAND},
+		{"chat/client", TC_CONSOLE_LOG_CATEGORY_COMMAND},
+	};
+	for(const CCategoryRule &Rule : s_aRules)
+	{
+		if(TcConsoleLogSystemIs(pSystem, Rule.m_pName))
+			return Rule.m_Category;
+	}
 	return TC_CONSOLE_LOG_CATEGORY_SYSTEM;
 }
 
@@ -82,9 +98,7 @@ inline int TcToggleConsoleLogFilterCategory(int Mask, int Category)
 }
 
 /**
- * 单选式切换（TClient 交互）：点类别只看该类别，再点一次回到全部；点「全部」恢复全显。
- *
- * 与 QmClient 的多选风扇不同——玩家直觉是「点玩家=只看玩家」。
+ * 单选式切换：点类别只看该类别，再点一次回到全部；点「全部」恢复全显。
  */
 inline int TcConsoleLogFilterSelectCategory(int Mask, int Category)
 {
@@ -101,7 +115,7 @@ inline bool TcConsoleLogCategoryPassesFilter(int Category, int FilterMask)
 	return (Category & TcNormalizeConsoleLogFilterMask(FilterMask)) != 0;
 }
 
-/** 顶栏按钮序号 → 类别（全部/玩家/系统/命令/绑定，与 QmClient 排版一致）。 */
+/** 顶栏按钮序号 → 类别（全部/玩家/系统/命令/绑定）。 */
 inline int TcConsoleLogFilterButtonCategory(int ButtonIndex)
 {
 	switch(ButtonIndex)

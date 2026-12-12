@@ -1,6 +1,5 @@
-/* TClient: 观战选择器好友分列。学习 QmClient 的 spectator_friend_priority
-   （https://github.com/wxj881027/QmClient ，src/game/client/components/qmclient/spectator_friend_priority.h），
-   稳定分区算法与分列高度计算保持一致：
+/* TClient: 观战选择器好友分列。
+   稳定分区算法与分列高度计算：
    - 好友保持原有相对顺序排在最前，其余玩家保持原有相对顺序紧随其后；
    - 不排序、不改组内相对顺序，pOrder 写出的是原数组下标；
    - 只做两次线性扫描，无分配，可在渲染路径上逐帧调用。 */
@@ -15,35 +14,29 @@ namespace tclient_spectator_friends
 	// Enabled = false 时退化为原顺序，返回 0。
 	inline int BuildFriendFirstOrder(const bool *pIsFriend, int Count, int *pOrder, bool Enabled = true)
 	{
-		if(Count <= 0)
+		if(Count <= 0 || !pOrder)
 			return 0;
-		if(!Enabled)
+		if(!Enabled || !pIsFriend)
 		{
 			for(int Index = 0; Index < Count; ++Index)
 				pOrder[Index] = Index;
 			return 0;
 		}
 
-		int Friends = 0;
+		int FriendCount = 0;
 		for(int Index = 0; Index < Count; ++Index)
-		{
-			if(pIsFriend[Index])
-				pOrder[Friends++] = Index;
-		}
+			FriendCount += pIsFriend[Index] ? 1 : 0;
 
-		int Write = Friends;
+		int FriendWrite = 0;
+		int OtherWrite = FriendCount;
 		for(int Index = 0; Index < Count; ++Index)
-		{
-			if(!pIsFriend[Index])
-				pOrder[Write++] = Index;
-		}
+			pOrder[pIsFriend[Index] ? FriendWrite++ : OtherWrite++] = Index;
 
-		return Friends;
+		return FriendCount;
 	}
 
 	// 分列布局：好友占自己的列，其余玩家强制从新的一列开始，两段并排。
 	// 返回内容总高度（含分组标题），按好友段与其余段分别取最高列。
-	// 在 QmClient MaxColumnHeight 的基础上改为分段计算，实现真正的两列分栏。
 	inline float SplitColumnHeight(int PlayerCount, int FriendCount, int PlayersPerColumn, float RowHeight, float TitleHeight)
 	{
 		if(PlayerCount <= 0 || PlayersPerColumn <= 0)
@@ -61,13 +54,11 @@ namespace tclient_spectator_friends
 	// 无分组标题、不分段时的最高列高（旧布局基准），用来推导面板需要额外长出多少。
 	inline float BaseMaxColumnHeight(int PlayerCount, int PlayersPerColumn, float RowHeight)
 	{
-		if(PlayerCount <= 0 || PlayersPerColumn <= 0)
+		if(PlayerCount <= 0 || PlayersPerColumn <= 0 || RowHeight <= 0.0f)
 			return 0.0f;
 
-		float Height = 0.0f;
-		for(int First = 0; First < PlayerCount; First += PlayersPerColumn)
-			Height = std::max(Height, std::min(PlayersPerColumn, PlayerCount - First) * (float)RowHeight);
-		return Height;
+		const int TallestColumnCount = PlayerCount < PlayersPerColumn ? PlayerCount : PlayersPerColumn;
+		return TallestColumnCount * RowHeight;
 	}
 }
 

@@ -5032,7 +5032,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 		Ui()->DoLabel(&Label, TCLocalize("Updates are downloaded from the public GitHub releases of this client. Your config, demos and custom fonts are not touched."), EditBoxFontSize, TEXTALIGN_TL);
 	}
 
-	// 落水榜（QmClient Gores 组队落水榜移植，默认关闭）：只统计 落水/救援/钩人
+	// 落水榜（默认关闭）：只统计 落水/救援/钩人
 	// 三列；列掩码锁定，全队冻结重置默认开启且不再展示开关。
 	// 2026-11-21 位置调整：挪到客户端更新之后。
 	LeftView.HSplitTop(MarginBetweenSections, nullptr, &LeftView);
@@ -5087,7 +5087,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	static CButtonContainer s_HammerGunReaderButton, s_HammerGunClearButton;
 	DoLine_KeyReader(LeftView, s_HammerGunReaderButton, s_HammerGunClearButton, TCLocalize("Hammer / gun toggle"), tclient_me_binds::HAMMER_GUN);
 
-	// 观战选择器好友分列（学习 QmClient）
+	// 观战选择器好友分列。
 	LeftView.HSplitTop(MarginBetweenSections, nullptr, &LeftView);
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
 	Ui()->DoLabel(&Label, TCLocalize("Spectator"), HeadlineFontSize, TEXTALIGN_ML);

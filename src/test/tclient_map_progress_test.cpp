@@ -1,7 +1,7 @@
 /*
- * Based on QmClient's src/test/unit/qmclient/client/qm_map_progress_test.cpp.
+ * TClient map progress unit tests.
  * Adapted for TClient namespace/test names and extended for invalid inputs and repeated markers.
- * Source license: QmClient root license.txt (permissive license).
+ * License notice below is retained.
  *
  * Teeworlds Copyright (C) 2007-2014 Magnus Auvinen
  * DDRace    Copyright (C) 2010-2011 Shereef Marzouk

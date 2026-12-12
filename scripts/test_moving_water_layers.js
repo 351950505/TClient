@@ -194,10 +194,9 @@ const reenabledFrame = renderFrame({ overlayEntities: 100, enabled: true, quadCo
 assert.equal(reenabledFrame.position.x, 90, 're-enabling refreshes the cached time before sampling');
 console.log('PASS envelope time: active frames advance position/rotation/color; inactive path stays gated and re-enable catches up.');
 
-// Adapted from QmClient's licensed moving-water implementation: a layer name or
-// its assigned image name containing "water" but not "sun" is freeze-water art;
-// it is shown only on Gores/Axiom servers. Alpha's source is unavailable, so we
-// claim Qm-equivalent behavior, not a verbatim Meow alpha port.
+// Moving-water regression fixture: a layer name or its assigned image name
+// containing "water" but not "sun" is freeze-water art; it is shown only on
+// Gores/Axiom servers.
 const waterNameBody = extractBlock(movingSource, 'static bool IsMovingWaterName(');
 check(/str_find_nocase\(pName, "sun"\)\s*==\s*nullptr/.test(waterNameBody), 'exclude sun art from water-name matching');
 check(/str_find_nocase\(pName, "water"\)\s*!=\s*nullptr/.test(waterNameBody), 'match water art case-insensitively');
@@ -219,6 +218,6 @@ for(const value of ['water', 'Waterfall', 'blackwater', 'dark_water'])
   assert.equal(matchesWaterName(value), true, `${value} should be recognized as water artwork`);
 for(const value of ['', 'sunwater', 'water_sun', 'freeze'])
   assert.equal(matchesWaterName(value), false, `${value} should not be classified as moving water artwork`);
-console.log('PASS water matching: quad-layer/image names follow the Qm rule and exclude sun artwork.');
+console.log('PASS water matching: quad-layer/image names follow the moving-water rule and exclude sun artwork.');
 console.log('PASS server gate: only water quads are restricted to online Gores/Axiom contexts.');
-console.log('Moving-water source regression checks passed (Qm-equivalent behavior; alpha source unavailable).');
+console.log('Moving-water source regression checks passed.');

@@ -200,7 +200,7 @@ public:
 private:
 	void RenderRecord();
 	void RenderDDRaceEffects();
-	// Gores 组队落水榜（QmClient 移植，默认关闭）
+	// Gores 组队落水榜（默认关闭）
 	void RenderDrownBoard(float RightHudTop);
 	float m_TimeCpDiff;
 	float m_aPlayerRecord[NUM_DUMMIES];

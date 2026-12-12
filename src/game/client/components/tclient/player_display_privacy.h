@@ -3,7 +3,7 @@
 
 #include <engine/shared/protocol.h>
 
-namespace QmPlayerDisplayPrivacy
+namespace TcPlayerDisplayPrivacy
 {
 	struct SSettings
 	{
@@ -32,12 +32,13 @@ namespace QmPlayerDisplayPrivacy
 		if(Player.m_ClientId < 0 || Player.m_ClientId >= MAX_CLIENTS || Player.m_Local)
 			return {};
 
-		// 敌对屏蔽优先于好友豁免，主播模式仍只隐藏非好友。
-		const bool Blocked = Settings.m_BlockEnemies && Player.m_Enemy;
+		// 敌对屏蔽优先于好友豁免；隐私设置仅隐藏非好友。
+		const bool EnemyBlocked = Settings.m_BlockEnemies && Player.m_Enemy;
+		const bool FriendVisible = Player.m_Friend && !EnemyBlocked;
 		return {
-			Blocked || (Settings.m_HideNonFriendNames && !Player.m_Friend),
-			Blocked || (Settings.m_HideNonFriendSkins && !Player.m_Friend),
-			Blocked};
+			EnemyBlocked || (Settings.m_HideNonFriendNames && !FriendVisible),
+			EnemyBlocked || (Settings.m_HideNonFriendSkins && !FriendVisible),
+			EnemyBlocked};
 	}
 }
 

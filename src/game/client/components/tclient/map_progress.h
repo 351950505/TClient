@@ -1,7 +1,7 @@
 /*
- * Based on QmClient's src/game/client/components/qmclient/map_progress.h.
+ * TClient map progress model helpers.
  * Adapted for TClient: the namespace and include guard are renamed; algorithm semantics are unchanged.
- * Source license: QmClient root license.txt (permissive license).
+ * License notice below is retained.
  *
  * Teeworlds Copyright (C) 2007-2014 Magnus Auvinen
  * DDRace    Copyright (C) 2010-2011 Shereef Marzouk

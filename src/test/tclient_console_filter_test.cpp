@@ -29,8 +29,9 @@ TEST(TcConsoleLogFilter, PrefixBoundariesDoNotSwallowUnrelatedSystems)
 	EXPECT_NE(TcClassifyConsoleLogSystem("bindsomething"), TC_CONSOLE_LOG_CATEGORY_BINDS);
 	EXPECT_NE(TcClassifyConsoleLogSystem("chat/allx"), TC_CONSOLE_LOG_CATEGORY_PLAYER);
 	EXPECT_NE(TcClassifyConsoleLogSystem("console2"), TC_CONSOLE_LOG_CATEGORY_COMMAND);
-	// 大小写不敏感
+	// ASCII 大小写不敏感
 	EXPECT_EQ(TcClassifyConsoleLogSystem("Binds"), TC_CONSOLE_LOG_CATEGORY_BINDS);
+	EXPECT_EQ(TcClassifyConsoleLogSystem("CHAT/ALL"), TC_CONSOLE_LOG_CATEGORY_PLAYER);
 }
 
 TEST(TcConsoleLogFilter, MaskNormalization)
@@ -44,7 +45,8 @@ TEST(TcConsoleLogFilter, SelectCategoryIsMonoSelect)
 {
 	// 点类别 = 只看该类别
 	EXPECT_EQ(TcConsoleLogFilterSelectCategory(TC_CONSOLE_LOG_CATEGORY_ALL, TC_CONSOLE_LOG_CATEGORY_PLAYER), TC_CONSOLE_LOG_CATEGORY_PLAYER);
-	EXPECT_EQ(TcConsoleLogFilterSelectCategory(2, TC_CONSOLE_LOG_CATEGORY_COMMAND), TC_CONSOLE_LOG_CATEGORY_COMMAND);
+	EXPECT_EQ(TcConsoleLogFilterSelectCategory(TC_CONSOLE_LOG_CATEGORY_PLAYER, TC_CONSOLE_LOG_CATEGORY_COMMAND), TC_CONSOLE_LOG_CATEGORY_COMMAND);
+	EXPECT_EQ(TcConsoleLogFilterSelectCategory(0, TC_CONSOLE_LOG_CATEGORY_COMMAND), TC_CONSOLE_LOG_CATEGORY_COMMAND);
 	// 再点同一类别 = 回到全部
 	EXPECT_EQ(TcConsoleLogFilterSelectCategory(TC_CONSOLE_LOG_CATEGORY_PLAYER, TC_CONSOLE_LOG_CATEGORY_PLAYER), TC_CONSOLE_LOG_CATEGORY_ALL);
 	// 点「全部」= 恢复全显
@@ -68,7 +70,7 @@ TEST(TcConsoleLogFilter, ButtonStatesAndFiltering)
 	EXPECT_FALSE(TcConsoleLogCategoryPassesFilter(0, TC_CONSOLE_LOG_CATEGORY_ALL));
 }
 
-TEST(TcConsoleLogFilter, ButtonOrderMatchesQmClientLayout)
+TEST(TcConsoleLogFilter, ButtonOrderMatchesExpectedLayout)
 {
 	EXPECT_EQ(TcConsoleLogFilterButtonCategory(0), TC_CONSOLE_LOG_CATEGORY_ALL);
 	EXPECT_EQ(TcConsoleLogFilterButtonCategory(1), TC_CONSOLE_LOG_CATEGORY_PLAYER);

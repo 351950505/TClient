@@ -121,7 +121,7 @@ public:
 	// 信令广播载荷入口（CRelayClient 收到同服 TClient 的 ping 时调用）
 	void OnRelayPayload(const char *pText);
 	// 从消息解析信号类型（⟨B: 新格式 / ⟨P: 旧格式），失败返回 -1；
-	// chat.cpp 用它把 ping 行改写成图标行（QmClient 式聊天可视化）
+	// chat.cpp 用它把 ping 行改写成图标行。
 	static int SignalFromMessage(const char *pMessage);
 	// TC 设置 Ping 页用的顺序管理
 	int LayoutType(int Sector) const;                 // 扇区 → 信号类型

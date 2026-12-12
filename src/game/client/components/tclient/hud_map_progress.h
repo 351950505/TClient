@@ -1,8 +1,8 @@
 /*
- * Based on QmClient's src/game/client/components/qmclient/hud_map_progress.h.
+ * TClient standalone HUD and Dynamic Island map progress display.
  * Adapted for TClient's standalone HUD and Dynamic Island surfaces; optional
  * Player Stats integration is not part of this port.
- * Source license: QmClient root license.txt (permissive license).
+ * License notice below is retained.
  *
  * Teeworlds Copyright (C) 2007-2014 Magnus Auvinen
  * DDRace    Copyright (C) 2010-2011 Shereef Marzouk

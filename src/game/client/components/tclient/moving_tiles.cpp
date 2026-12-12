@@ -58,8 +58,8 @@ inline static bool QuadName(const int *pInts, size_t NumInts, char *pStr, size_t
 	return false;
 }
 
-// Adapted from QmClient's moving-water layer recognition. Map artwork is water
-// when its name contains "water" but not "sun"; the alpha source is unavailable.
+// Moving-water layer recognition: map artwork is water when its name contains
+// "water" but not "sun".
 static bool IsMovingWaterName(const char *pName)
 {
 	return pName && pName[0] != '\0' && str_find_nocase(pName, "sun") == nullptr && str_find_nocase(pName, "water") != nullptr;

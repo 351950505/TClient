@@ -40,6 +40,16 @@ try {
     return bytes.toString('utf8').replace(/\r\n/g, '\n');
   }
   const source = readSource('src/game/client/components/tclient/island_music.cpp');
+  const RenderStart = source.indexOf('void Render(CUIRect &OccupiedRect)');
+  if (RenderStart < 0) throw new Error('Production island Render not found');
+  const EnabledGate = source.indexOf('if(!g_Config.m_TcIslandEnable)', RenderStart);
+  const TrackCollection = source.indexOf('const STrack Track = CollectTrackStable();', RenderStart);
+  const LyricsUpdate = source.indexOf('UpdateLyrics(Track);', RenderStart);
+  const StateGate = source.indexOf('if(m_pClient->State()', RenderStart);
+  const DrawStart = source.indexOf('// ---- resolution', RenderStart);
+  if (!(RenderStart < EnabledGate && EnabledGate < TrackCollection && TrackCollection < LyricsUpdate && LyricsUpdate < StateGate && StateGate < DrawStart)) {
+    throw new Error('Production island Render must update lyrics before the client-state gate and keep drawing behind it');
+  }
   const track = between(source, '\tstruct STrack\n', '\t// ---------------- SMTC worker').trimEnd();
   const lyrics = between(source, '\t// ---------------- lyrics', '\tint FindLineIndex(');
   const findLineIndex = between(source, '\tint FindLineIndex(', '\tint FindNextLineIndex(').trimEnd();

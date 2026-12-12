@@ -2176,6 +2176,7 @@ set(EXPECTED_DATA
   tclient/pings/赶来.wv
   tclient/pings/集合.png
   tclient/pings/集合.wv
+  tclient/streamer_words.txt
   themes/auto.png
   themes/autumn.png
   themes/autumn_day.map
@@ -3824,10 +3825,13 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     tclient_liquid_glass_test.cpp
     tclient_map_progress_test.cpp
     tclient_me_binds_test.cpp
+    tclient_player_display_privacy_test.cpp
     tclient_prediction_world_copy_test.cpp
     tclient_relay_test.cpp
     tclient_skinprofiles_test.cpp
+    tclient_spectator_friends_test.cpp
     tclient_stack_tee_hint_test.cpp
+    tclient_streamer_filter_test.cpp
     teehistorian_test.cpp
     test.cpp
     test.h
@@ -3858,6 +3862,7 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     src/game/client/components/menus_checkbox_help.h
     src/game/client/components/tclient/gradient_math.cpp
     src/game/client/components/tclient/gradient_math.h
+    src/game/client/components/tclient/streamer_word_filter.cpp
     src/game/client/skin.cpp
     src/game/client/skin.h
     # tidy-alphabetical-end

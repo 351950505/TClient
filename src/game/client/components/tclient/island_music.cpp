@@ -3735,12 +3735,16 @@ public:
 
 	void Render(CUIRect &OccupiedRect)
 	{
-		if(m_pClient->State() != IClient::STATE_ONLINE && m_pClient->State() != IClient::STATE_DEMOPLAYBACK)
+		if(!g_Config.m_TcIslandEnable)
 		{
 			ResetMapProgressTextCache();
 			return;
 		}
-		if(!g_Config.m_TcIslandEnable)
+
+		// 菜单中也持续推进歌词；客户端状态仅控制灵动岛绘制。
+		const STrack Track = CollectTrackStable();
+		UpdateLyrics(Track);
+		if(m_pClient->State() != IClient::STATE_ONLINE && m_pClient->State() != IClient::STATE_DEMOPLAYBACK)
 		{
 			ResetMapProgressTextCache();
 			return;
@@ -3766,9 +3770,6 @@ public:
 			if(pFaces && !pFaces->empty()) // 空名单时 front() 是 UB
 				m_pTextRender->SetCustomFace(pFaces->front().c_str());
 		};
-
-		const STrack Track = CollectTrackStable();
-		UpdateLyrics(Track);
 
 		// ---- resolution ----------------------------------------------------
 		// The island used to live in a 300-unit-tall virtual space, which meant

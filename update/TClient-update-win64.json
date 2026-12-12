@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.19",
+  "version": "1.7.9.20",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17747825,
-  "sha256": "dca6e7a28714f968863ce07245ec74464ce14651c73e68bd17dbae077334bb40",
-  "notes": "## 更新与修正\n\n- 重整液态玻璃服务器列表布局，优化筛选工具区、列表与右侧服务器详情面板的空间分配，并可折叠详情面板。\n- 新增可保存的自定义筛选预设，支持关键词包含/排除、游戏类型、地区、延迟与人数条件、好友及服务器状态筛选和排序方式。\n- 增加筛选预设 JSON 往返、异常字段边界、服务器匹配规则、排序和默认布局配置的自动回归测试。\n\n## 下载说明\n\n- 完整包：`TClient-v1.7.9.19-full-win64.zip`，解压后运行 `DDNet.exe`。\n- 已安装用户可通过客户端内更新；更新失败时可从本 Release 下载完整包。",
+  "size": 17750709,
+  "sha256": "b69bbe8cd57291f3d944df1bf793bd25c4378612e30f2152591103ffb7ee2f29",
+  "notes": "# TClient 1.7.9.20\n\n- Island lyrics continue updating while the client is offline, so lyrics are ready when gameplay resumes.\n- Improve local streamer-mode word filtering, including Unicode handling and configurable additional terms.\n- Refine player display privacy, spectator-list behavior, and client-side status filtering.\n- Expand regression coverage and make affected-test selection more conservative.",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

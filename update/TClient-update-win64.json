@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.20",
+  "version": "1.7.9.21",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17750709,
-  "sha256": "b69bbe8cd57291f3d944df1bf793bd25c4378612e30f2152591103ffb7ee2f29",
-  "notes": "# TClient 1.7.9.20\n\n- Island lyrics continue updating while the client is offline, so lyrics are ready when gameplay resumes.\n- Improve local streamer-mode word filtering, including Unicode handling and configurable additional terms.\n- Refine player display privacy, spectator-list behavior, and client-side status filtering.\n- Expand regression coverage and make affected-test selection more conservative.",
+  "size": 17751509,
+  "sha256": "daeb256bfb8f73f5bdfadd6888cce645a2d2c2f4a25f474a0afd9096f8423ac1",
+  "notes": "# TClient 1.7.9.21\n\n## 修复\n\n- 修复模拟练习首次开启后因本地角色状态丢失而立即回到“关闭”的问题。\n- 修复主播模式词过滤对部分简繁字形、词条内分隔符和格式标记处理不一致的问题。\n\n## 回归与验证\n\n- 增加模拟练习首次开启、下一次快照、本地传送和主副号切换回归覆盖。\n- 保留无效 UTF-8、颜色标记、Unicode 边界和主播词过滤回归覆盖。\n- 发布候选执行正式 full、构建、原生测试、打包、清单签名和附件摘要校验。",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

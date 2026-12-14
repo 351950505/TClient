@@ -4,6 +4,7 @@
 
 #include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace
@@ -56,6 +57,35 @@ TEST(TcStreamerWordFilter, EnforcesWordBoundariesAndIgnoresAsciiCase)
 	EXPECT_EQ(Text, "concatenate ***, ***!");
 }
 
+TEST(TcStreamerWordFilter, TraditionalChineseNormalizesToSimplified)
+{
+	SetOnlyAdditional({"習近平"});
+	std::string Text = "习近平";
+	EXPECT_TRUE(TcStreamerWordFilter::Filter(Text, true));
+	EXPECT_EQ(Text, "***");
+}
+
+TEST(TcStreamerWordFilter, SeparatorsInsideWordsDoNotBypassFiltering)
+{
+	SetOnlyAdditional({"cat"});
+	const std::array<std::pair<std::string, std::string>, 3> aSeparatedTexts{{
+		{"c.a.t", "***.."},
+		{"c a t", "***  "},
+		{"c\u060ca\u060ct", "***\u060c\u060c"},
+	}};
+	for(const auto &[Text, Expected] : aSeparatedTexts)
+	{
+		std::string Filtered = Text;
+		EXPECT_TRUE(TcStreamerWordFilter::Filter(Filtered, true)) << Text;
+		EXPECT_EQ(Filtered, Expected);
+	}
+
+	SetOnlyAdditional({"c.a.t"});
+	std::string PunctuatedWord = "cat";
+	EXPECT_TRUE(TcStreamerWordFilter::Filter(PunctuatedWord, true));
+	EXPECT_EQ(PunctuatedWord, "***");
+}
+
 TEST(TcStreamerWordFilter, UnicodeLettersAndNumbersAreWordBoundaries)
 {
 	SetOnlyAdditional({"cat"});
@@ -89,6 +119,12 @@ TEST(TcStreamerWordFilter, InvalidUtf8DoesNotJoinMatchParts)
 	const std::string Original = Text;
 	EXPECT_FALSE(TcStreamerWordFilter::Filter(Text, true));
 	EXPECT_EQ(Text, Original);
+
+	SetOnlyAdditional({"cat"});
+	std::string TextWithInvalidSeparator{"c.\xFF" "a.t", 6};
+	const std::string OriginalWithInvalidSeparator = TextWithInvalidSeparator;
+	EXPECT_FALSE(TcStreamerWordFilter::Filter(TextWithInvalidSeparator, true));
+	EXPECT_EQ(TextWithInvalidSeparator, OriginalWithInvalidSeparator);
 }
 
 TEST(TcStreamerWordFilter, ColorMarkupIsPreservedAndDoesNotBreakAMatch)
@@ -101,6 +137,11 @@ TEST(TcStreamerWordFilter, ColorMarkupIsPreservedAndDoesNotBreakAMatch)
 	Text = "a[[first]]b[[second]]cd";
 	EXPECT_TRUE(TcStreamerWordFilter::Filter(Text, true));
 	EXPECT_EQ(Text, "***[[first]][[second]]");
+
+	SetOnlyAdditional({"cat"});
+	Text = "c.[[color]]a t";
+	EXPECT_TRUE(TcStreamerWordFilter::Filter(Text, true));
+	EXPECT_EQ(Text, "***.[[color]] ");
 }
 
 TEST(TcStreamerWordFilter, FullWidthAsciiMatchesAsciiEntries)

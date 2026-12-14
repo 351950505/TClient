@@ -796,8 +796,7 @@ void CFastPractice::SyncPracticeWorldConfig(CGameWorld &World)
 void CFastPractice::RefreshSnapshotWorld(CGameWorld &World)
 {
 	SyncPracticeWorldConfig(World);
-	const int LocalClientId = CurrentLocalPracticeId();
-	World.NetObjBegin(GameClient()->m_Teams, LocalClientId);
+	World.NetObjBegin(GameClient()->m_Teams, World.m_LocalClientId);
 
 	for(int ClientId = 0; ClientId < MAX_CLIENTS; ClientId++)
 	{

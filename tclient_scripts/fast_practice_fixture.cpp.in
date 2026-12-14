@@ -5,6 +5,7 @@
 #include <engine/client/enums.h>
 #include <engine/shared/protocol.h>
 #include <game/client/components/tclient/fast_practice_helpers.h>
+#include <game/teamscore.h>
 
 #include <algorithm>
 #include <array>
@@ -66,12 +67,9 @@ struct CWorldConfig
 	bool m_PredictDDRace = false;
 	bool m_PredictEvents = false;
 };
-struct CTeamsCore
-{
-	bool m_aSolo[MAX_CLIENTS]{};
-	bool GetSolo(int ClientId) const { return ClientId >= 0 && ClientId < MAX_CLIENTS && m_aSolo[ClientId]; }
-	void SetSolo(int ClientId, bool Solo) { if(ClientId >= 0 && ClientId < MAX_CLIENTS) m_aSolo[ClientId] = Solo; }
-};
+CTeamsCore::CTeamsCore() : m_aTeam{}, m_aIsSolo{}, m_NumDDRaceTeams(NUM_DDRACE_TEAMS) {}
+bool CTeamsCore::GetSolo(int ClientId) const { return ClientId >= 0 && ClientId < MAX_CLIENTS && m_aIsSolo[ClientId]; }
+void CTeamsCore::SetSolo(int ClientId, bool Solo) { if(ClientId >= 0 && ClientId < MAX_CLIENTS) m_aIsSolo[ClientId] = Solo; }
 struct CSourceWorld { CWorldConfig m_WorldConfig{}; };
 struct CSnapEntities
 {
@@ -258,7 +256,7 @@ struct CFixtureWorld
 	void NetCharAdd(int ClientId, CNetObj_Character *, CNetObj_DDNetCharacter *, int, bool IsLocal)
 	{
 		++m_NetCharAddCalls;
-		if(ClientId >= 0 && ClientId < MAX_CLIENTS)
+		if(m_Teams.CanCollide(m_LocalClientId, ClientId))
 		{
 			m_aSnapshotCharacters[ClientId] = true;
 			m_aSnapshotCharacterLocal[ClientId] = IsLocal;
@@ -287,6 +285,8 @@ struct CFixtureWorld
 	void NetObjEnd()
 	{
 		++m_NetObjEndCalls;
+		m_HasLocal = m_aSnapshotCharacters[3];
+		m_HasDummy = m_aSnapshotCharacters[4];
 		std::erase_if(m_vEntities, [](const auto &Entity) { return !Entity.m_Kept; });
 	}
 };
@@ -396,8 +396,15 @@ public:
 		m_Enabled = false;
 		m_Ready = false;
 	}
-	// Enable runs verbatim; only world construction/anchors and publication are boundaries.
-	bool Rebuild() { ++m_RebuildCalls; m_Ready = m_RebuildSucceeds; return m_RebuildSucceeds; }
+	bool Rebuild()
+	{
+		++m_RebuildCalls;
+		if(m_RebuildSucceeds)
+			RefreshSnapshotWorld(m_PracticeWorld);
+		m_Ready = m_RebuildSucceeds && m_PracticeWorld.GetCharacterById(m_EnableLocalClientId) &&
+			(!m_RequireDummy || m_PracticeWorld.GetCharacterById(m_EnableDummyClientId));
+		return m_Ready;
+	}
 	void ResetCommandState() { ++m_ResetCommandCalls; m_aPracticeCommandState.fill({}); }
 	void TrackSafeRescuePosition(int, CCharacter *) { ++m_TrackSafeCalls; }
 	void PublishParticipantCores(int, int) { ++m_PublishCalls; }
@@ -938,7 +945,30 @@ int main()
 		Check(Practice.GetStoredInput(1300, true) == nullptr, "other physical history remains empty");
 	}
 	{
-		BeginTest("real Enable grants immediate local tp and tpxy without practice on both protocols");
+		BeginTest("first toggle keeps the controlled character through the next snapshot");
+		for(int Active : {0, 1})
+		{
+			ResetFixture();
+			g_Config.m_ClDummy = Active;
+			g_Client.m_DummyConnected = true;
+			g_GameClient.m_Snap.m_LocalClientId = 3 + Active;
+			g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+			CFastPractice Practice;
+			CChat Chat;
+			g_GameClient.m_FastPractice.m_pPractice = &Practice;
+			Practice.Toggle();
+			Check(Practice.Active(), "first toggle starts simulation with both characters present");
+			Practice.OnNewSnapshot();
+			Check(Practice.Active(), "the next snapshot keeps simulation active");
+			Chat.SendChat(0, "/tp");
+			Check(Practice.m_TeleportCalls == 1 && Practice.m_TeleportClientId == 3 + Active && g_Client.m_ServerSendCalls == 0,
+				"first tp stays local and targets the controlled character");
+			Practice.Toggle();
+			Check(!Practice.Active(), "second toggle ends simulation");
+		}
+	}
+	{
+		BeginTest("first toggle grants immediate local tp and tpxy without practice on both protocols");
 		for(const bool Sixup : {false, true})
 		{
 			ResetFixture();
@@ -947,7 +977,7 @@ int main()
 			g_GameClient.m_FastPractice.m_pPractice = &Practice;
 			g_Client.m_Sixup = Sixup;
 			Check(!Practice.m_Enabled && !Practice.Active(), "simulation starts disabled");
-			Practice.Enable();
+			Practice.Toggle();
 			Check(Practice.Active() && Practice.m_RebuildCalls == 1 && Practice.m_ResetCommandCalls == 1,
 				"real Enable activates the constructed world and resets command state");
 			Check(g_Client.m_ServerSendCalls == 0 && g_GameClient.m_FastPractice.m_ConsumeCalls == 0,

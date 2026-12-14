@@ -20,6 +20,7 @@ FUNCTIONS = (
     "ResolvePracticeRoles",
     "OnNewSnapshot",
     "SyncFromPrediction",
+    "Toggle",
     "Enable",
     "ExecutePracticeMetaCommand",
     "ExecutePracticeCommand",
@@ -54,6 +55,7 @@ FUNCTIONS = (
 SOURCE = ROOT / "src/game/client/components/tclient/fast_practice.cpp"
 HELPERS = ROOT / "src/game/client/components/tclient/fast_practice_helpers.h"
 GAMECORE = ROOT / "src/game/gamecore.h"
+TEAMSCORE = ROOT / "src/game/teamscore.cpp"
 CHAT_SOURCE = ROOT / "src/game/client/components/chat.cpp"
 STRING_SOURCE = ROOT / "src/base/str.cpp"
 LIMITATIONS = (
@@ -63,11 +65,11 @@ LIMITATIONS = (
     "OnPredict writer, not the full OnPredict/TickPracticeWorld/trails path. "
     "ReleaseBufferedInputState, ResetStoredInputs, CaptureServerLockedTargets and gamecore CountInput "
     "are real bodies; precise last-sent input caches are exercised without engine networking. "
-    "Enable, meta/command/teleport dispatch, coordinate parsing, name lookup and CChat::SendChat are real bodies; "
+    "Toggle, Enable, meta/command/teleport dispatch, coordinate parsing, name lookup and CChat::SendChat are real bodies; "
     "str_tofloat is extracted from production. ApplyPracticeTeleport records the requested target only. "
-        "CurrentLocalPracticeId, ResolvePracticeRoles, OnNewSnapshot, SyncFromPrediction, SyncPracticeWorldConfig "
-        "and RefreshSnapshotWorld are real bodies; snapshot entity admission/removal uses a CGameWorld boundary "
-        "double that models weapon/tile gates, not the actual client entity constructors or physics tick. "
+    "CurrentLocalPracticeId, ResolvePracticeRoles, OnNewSnapshot, SyncFromPrediction, SyncPracticeWorldConfig "
+    "and RefreshSnapshotWorld are real bodies. The Rebuild double refreshes snapshot characters through production "
+    "CTeamsCore::CanCollide. World doubles model character retention and weapon/tile gates, not entity constructors or physics. "
         "Long spectator runs check preservation/dispatch decisions, not physics inside TickPracticeWorld. "
     "Active uses the enabled-and-ready contract; Rebuild/anchors, ResetPracticeState, TickPracticeWorld, "
     "ghost/freeze updates, command-state reset, safe-position tracking, core publication, frozen-target capture, non-teleport executors, "
@@ -122,6 +124,7 @@ def generate_fixture(output: Path) -> dict:
     helper = extract_function(source, "LowercaseCopy", member=False)
     gamecore_bytes = GAMECORE.read_bytes()
     count_input = extract_function(gamecore_bytes.decode("utf-8"), "CountInput", member=False)
+    can_collide = extract_function(TEAMSCORE.read_text(encoding="utf-8"), "CTeamsCore::CanCollide", member=False)
     chat_bytes = CHAT_SOURCE.read_bytes()
     send_chat = extract_function(chat_bytes.decode("utf-8"), "CChat::SendChat", member=False)
     string_bytes = STRING_SOURCE.read_bytes()
@@ -131,7 +134,7 @@ def generate_fixture(output: Path) -> dict:
     declarations = [declaration.replace("bool RestoreServerCounters)", "bool RestoreServerCounters = false)")
                     if "ReleaseBufferedInputState(" in declaration else declaration for declaration in declarations]
     for token, value in (("@METHOD_DECLARATIONS@", "\n".join(declarations)),
-                         ("@METHOD_BODIES@", "\n\n".join((helper, count_input, to_float, *bodies, send_chat)))):
+                         ("@METHOD_BODIES@", "\n\n".join((helper, count_input, can_collide, to_float, *bodies, send_chat)))):
         if template.count(token) != 1:
             raise ValueError(f"expected one fixture placeholder: {token}")
         template = template.replace(token, value)
@@ -145,8 +148,8 @@ def generate_fixture(output: Path) -> dict:
             "template_sha256": hashlib.sha256(template_bytes).hexdigest(),
             "fixture_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
             "method_sha256": {name: hashlib.sha256(body.encode("utf-8")).hexdigest()
-                              for name, body in zip((*FUNCTIONS, "LowercaseCopy", "CountInput", "str_tofloat", "CChat::SendChat"),
-                                                    (*bodies, helper, count_input, to_float, send_chat))}}
+                              for name, body in zip((*FUNCTIONS, "LowercaseCopy", "CountInput", "CTeamsCore::CanCollide", "str_tofloat", "CChat::SendChat"),
+                                                    (*bodies, helper, count_input, can_collide, to_float, send_chat))}}
 
 
 def compiler_environment(build_dir: Path):

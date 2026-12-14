@@ -20,7 +20,127 @@ namespace
 			Codepoint = ' ';
 		else if(Codepoint >= 0xff01 && Codepoint <= 0xff5e)
 			Codepoint -= 0xfee0;
-		return str_utf8_tolower_codepoint(Codepoint);
+		Codepoint = str_utf8_tolower_codepoint(Codepoint);
+		switch(Codepoint)
+		{
+		case U'習': return U'习';
+		case U'澤': return U'泽';
+		case U'東': return U'东';
+		case U'鄧': return U'邓';
+		case U'錦': return U'锦';
+		case U'濤': return U'涛';
+		case U'強': return U'强';
+		case U'溫': return U'温';
+		case U'寶': return U'宝';
+		case U'鎔': return U'镕';
+		case U'趙': return U'赵';
+		case U'陽': return U'阳';
+		case U'國': return U'国';
+		case U'華': return U'华';
+		case U'劉': return U'刘';
+		case U'來': return U'来';
+		case U'寧': return U'宁';
+		case U'戰': return U'战';
+		case U'書': return U'书';
+		case U'麗': return U'丽';
+		case U'曉': return U'晓';
+		case U'爾': return U'尔';
+		case U'開': return U'开';
+		case U'陳': return U'陈';
+		case U'誠': return U'诚';
+		case U'貴': return U'贵';
+		case U'賴': return U'赖';
+		case U'輝': return U'辉';
+		case U'達': return U'达';
+		case U'學': return U'学';
+		case U'運': return U'运';
+		case U'動': return U'动';
+		case U'門': return U'门';
+		case U'殺': return U'杀';
+		case U'親': return U'亲';
+		case U'紙': return U'纸';
+		case U'鐵': return U'铁';
+		case U'鏈': return U'链';
+		case U'豐': return U'丰';
+		case U'縣': return U'县';
+		case U'烏': return U'乌';
+		case U'魯': return U'鲁';
+		case U'齊': return U'齐';
+		case U'營': return U'营';
+		case U'傘': return U'伞';
+		case U'佔': return U'占';
+		case U'領': return U'领';
+		case U'環': return U'环';
+		case U'臺': return U'台';
+		case U'灣': return U'湾';
+		case U'獨': return U'独';
+		case U'輪': return U'轮';
+		case U'紀': return U'纪';
+		case U'評': return U'评';
+		case U'黨': return U'党';
+		case U'產': return U'产';
+		case U'躍': return U'跃';
+		case U'進': return U'进';
+		case U'憲': return U'宪';
+		case U'慶': return U'庆';
+		case U'總': return U'总';
+		case U'師': return U'师';
+		case U'維': return U'维';
+		case U'à':
+		case U'á':
+		case U'â':
+		case U'ä':
+		case U'ā':
+		case U'ǎ': return 'a';
+		case U'è':
+		case U'é':
+		case U'ê':
+		case U'ë':
+		case U'ē':
+		case U'ě': return 'e';
+		case U'ì':
+		case U'í':
+		case U'î':
+		case U'ï':
+		case U'ī':
+		case U'ǐ': return 'i';
+		case U'ò':
+		case U'ó':
+		case U'ô':
+		case U'ö':
+		case U'ō':
+		case U'ǒ': return 'o';
+		case U'ù':
+		case U'ú':
+		case U'û':
+		case U'ü':
+		case U'ū':
+		case U'ǔ': return 'u';
+		case U'а': return 'a';
+		case U'е': return 'e';
+		case U'і':
+		case U'ι': return 'i';
+		case U'ј': return 'j';
+		case U'о':
+		case U'ο': return 'o';
+		case U'р':
+		case U'ρ': return 'p';
+		case U'с': return 'c';
+		case U'х':
+		case U'χ': return 'x';
+		case U'у': return 'y';
+		case U'ѕ': return 's';
+		default: return Codepoint;
+		}
+	}
+
+	bool IsFormatting(int Codepoint)
+	{
+		return Codepoint == 0x00ad || Codepoint == 0x034f || Codepoint == 0x061c || Codepoint == 0xfeff ||
+			(Codepoint >= 0x0300 && Codepoint <= 0x036f) || (Codepoint >= 0x180b && Codepoint <= 0x180f) ||
+			(Codepoint >= 0x200b && Codepoint <= 0x200f) || (Codepoint >= 0x202a && Codepoint <= 0x202e) ||
+			(Codepoint >= 0x2060 && Codepoint <= 0x206f) || (Codepoint >= 0xfe00 && Codepoint <= 0xfe0f) ||
+			(Codepoint >= 0xe0100 && Codepoint <= 0xe01ef);
 	}
 
 	bool IsWordCharacter(int Codepoint)
@@ -39,6 +159,12 @@ namespace
 			s_aUnicodeWordCharacterRanges[First].m_First <= static_cast<uint32_t>(Codepoint);
 	}
 
+	bool IsSeparator(int Codepoint)
+	{
+		Codepoint = NormalizeCodepoint(Codepoint);
+		return IsFormatting(Codepoint) || str_utf8_isspace(Codepoint) || !IsWordCharacter(Codepoint);
+	}
+
 	class CVisibleCharacter
 	{
 	public:
@@ -46,6 +172,7 @@ namespace
 		size_t m_Begin;
 		size_t m_End;
 		bool m_BreakBefore;
+		bool m_WordBoundaryBefore;
 	};
 
 	bool ReadColorMarker(const char *pText, size_t Length, size_t Begin, size_t &End)
@@ -78,7 +205,8 @@ namespace
 			}
 			if(Codepoint == 0)
 				break;
-			vResult.push_back(NormalizeCodepoint(Codepoint));
+			if(!IsSeparator(Codepoint))
+				vResult.push_back(NormalizeCodepoint(Codepoint));
 			pCursor = pNext;
 		}
 		Valid = !vResult.empty();
@@ -168,10 +296,10 @@ namespace
 				for(const int MatchLength : m_vStates[State].m_vOutputLengths)
 				{
 					const size_t Begin = Index + 1 - MatchLength;
-					if(Begin > 0 && !vCharacters[Begin].m_BreakBefore && IsWordCharacter(vCharacters[Begin - 1].m_Codepoint))
+					if(Begin > 0 && !vCharacters[Begin].m_WordBoundaryBefore && IsWordCharacter(vCharacters[Begin - 1].m_Codepoint))
 						continue;
 					const size_t After = Index + 1;
-					if(After < vCharacters.size() && !vCharacters[After].m_BreakBefore && IsWordCharacter(vCharacters[After].m_Codepoint))
+					if(After < vCharacters.size() && !vCharacters[After].m_WordBoundaryBefore && IsWordCharacter(vCharacters[After].m_Codepoint))
 						continue;
 					vMatches[Begin] = std::max(vMatches[Begin], MatchLength);
 				}
@@ -222,6 +350,7 @@ namespace
 	{
 		vResult.clear();
 		bool BreakBefore = false;
+		bool WordBoundaryBefore = false;
 		for(size_t Offset = 0; Offset < Length;)
 		{
 			size_t MarkerEnd = 0;
@@ -236,14 +365,25 @@ namespace
 			if(Codepoint < 0 || pNext <= pStart)
 			{
 				BreakBefore = true;
+				WordBoundaryBefore = true;
 				Offset += 1;
 				continue;
 			}
 			if(Codepoint == 0)
 				break;
-			vResult.push_back({NormalizeCodepoint(Codepoint), Offset, static_cast<size_t>(pNext - pText), BreakBefore});
+			const size_t NextOffset = static_cast<size_t>(pNext - pText);
+			if(IsSeparator(Codepoint))
+			{
+				// Keep separators in the byte gaps so replacement preserves them,
+				// while allowing them between characters of a filtered word.
+				WordBoundaryBefore = true;
+				Offset = NextOffset;
+				continue;
+			}
+			vResult.push_back({NormalizeCodepoint(Codepoint), Offset, NextOffset, BreakBefore, WordBoundaryBefore});
 			BreakBefore = false;
-			Offset = static_cast<size_t>(pNext - pText);
+			WordBoundaryBefore = false;
+			Offset = NextOffset;
 		}
 	}
 }

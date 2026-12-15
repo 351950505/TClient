@@ -22,6 +22,18 @@ namespace tclient_hook_tile
 		int m_Count = 0;
 	};
 
+	inline constexpr uint64_t VERTICAL_GRADIENT_BIT = 1ULL << 9;
+
+	inline uint64_t HighlightCacheKey(int Opacity, bool Glow, bool Predict, bool VerticalGradient)
+	{
+		return (Opacity & 0x7F) | (Glow << 7) | (Predict << 8) | (VerticalGradient ? VERTICAL_GRADIENT_BIT : 0);
+	}
+
+	inline bool CanThrottleRebuild(uint64_t CachedKey, uint64_t CurrentKey)
+	{
+		return ((CachedKey ^ CurrentKey) & VERTICAL_GRADIENT_BIT) == 0;
+	}
+
 	inline bool PredictionCacheKeyChanged(uint64_t CachedFrame, int CachedClientId, uint64_t CurrentFrame, int ClientId)
 	{
 		return CachedFrame != CurrentFrame || CachedClientId != ClientId;

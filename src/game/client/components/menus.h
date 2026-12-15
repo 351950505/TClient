@@ -195,6 +195,10 @@ protected:
 	std::vector<TClientBrowserFilters::SFilterPreset> m_vBrowserFilterPresets;
 	bool m_BrowserFilterPresetsLoaded = false;
 	bool m_BrowserFilterPopoverOpen = false;
+	bool m_BrowserFilterDeleteArmed = false;
+	bool m_BrowserFilterSaveFailed = false;
+	bool m_BrowserFilterReplacing = false;
+	int m_BrowserFilterReplaceIndex = -1;
 	int m_BrowserFilterPresetPage = 0;
 	TClientBrowserFilters::SFilterPreset m_BrowserFilterDraft;
 	char m_aBrowserFilterMaxPingInput[16] = {};
@@ -612,7 +616,7 @@ protected:
 			void RenderServerbrowser(CUIRect MainView);
 			void RenderServerbrowserLiquidGlass(CUIRect MainView);
 			void EnsureBrowserFilterPresetsLoaded();
-			void SaveBrowserFilterPresets();
+			const char *BrowserFilterCategory() const;
 			const TClientBrowserFilters::SFilterPreset *ActiveBrowserFilterPreset() const;
 			void SyncBrowserFilterDraftInputs();
 			void LoadBrowserFilterDraftFromPreset(const TClientBrowserFilters::SFilterPreset *pPreset);
@@ -627,6 +631,7 @@ protected:
 	void UpdateCommunityCache(bool Force);
 
 	// found in menus_settings.cpp
+	void DoSettingsGroupTitle(const CUIRect &Rect, const char *pTitle, float IngameFontCss);
 	void RenderSettings(CUIRect MainView);
 	bool RenderHslaScrollbars(CUIRect *pRect, unsigned int *pColor, bool Alpha, float DarkestLight);
 

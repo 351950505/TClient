@@ -3382,6 +3382,12 @@ Custom filter rules
 Saved presets
 == 已保存
 
+In use · %s
+== 使用中 · %s
+
+Editing
+== 编辑中
+
 + New
 == + 新建
 
@@ -3469,6 +3475,18 @@ Save as new
 Save & apply
 == 保存并应用
 
+Preset limit reached (%d). Choose one to replace.
+== 已存满 %d 个方案，请选择要替换的方案。
+
+Replace preset #%d: %s
+== 将替换第 %d 个方案「%s」
+
+Confirm replacement
+== 确认替换
+
+Save failed. Check folder permissions and free space, then retry.
+== 保存失败，请检查目录写入权限和剩余空间后重试。
+
 Show details
 == 展开详情
 
@@ -3480,3 +3498,1709 @@ Custom filter
 
 Confirm?
 == 确认删除?
+
+[ConfigVariableHelp]
+(1-16) indicator circle size
+== (1-16) 指示圆圈的大小
+(16-128) Max indicator offset for variable offset setting
+== (16-128) 使用可变偏移设置时，指示器的最大偏移量
+(16-128) Offset of indicator position
+== (16-128) 指示器的位置偏移量
+Active custom server browser filter preset ID
+== 服务器列表当前使用的自定义筛选预设 ID
+Adaptive snapshot interpolation buffer: adds up to tc_jitter_buffer_max ms of extra delay when network jitter rises, to keep rendering smooth
+== 自适应快照插值缓冲：网络抖动增大时，额外增加最多 tc_jitter_buffer_max 毫秒的延迟，保持画面流畅
+Address to bind the client/server to
+== 客户端/服务器绑定的地址
+Adds delay to antiping (0 to disable)
+== 为延迟补偿（antiping）增加延迟（0 为禁用）
+Adjusts the amount of information in the local/remote console (-3 = none, -2 = error only, -1 = warn, 0 = info, 1 = debug, 2 = trace)
+== 本地/远程控制台的信息输出级别（-3 = 不输出，-2 = 仅错误，-1 = 警告，0 = 信息，1 = 调试，2 = 跟踪）
+Adjusts the amount of information in the logfile (-3 = none, -2 = error only, -1 = warn, 0 = info, 1 = debug, 2 = trace)
+== 日志文件的信息输出级别（-3 = 不输出，-2 = 仅错误，-1 = 警告，0 = 信息，1 = 调试，2 = 跟踪）
+Adjusts the amount of information in the system console (-3 = none, -2 = error only, -1 = warn, 0 = info, 1 = debug, 2 = trace)
+== 系统控制台的信息输出级别（-3 = 不输出，-2 = 仅错误，-1 = 警告，0 = 信息，1 = 调试，2 = 跟踪）
+Allow duplicate war entries
+== 允许对战名单中的条目重复
+Allow insecure HTTP protocol in addition to the secure HTTPS one. Mostly useful for testing.
+== 除安全的 HTTPS 外，也允许不安全的 HTTP 协议，主要用于测试。
+Allow to download skins created by the community. Uses cl_skin_community_download_url instead of cl_skin_download_url for the download
+== 允许下载社区制作的皮肤，下载时使用 cl_skin_community_download_url，而不是 cl_skin_download_url
+Allow your hammer to rotate like other weapons
+== 允许锤子像其他武器一样旋转
+Alpha of cursor in freeview
+== 自由视角下光标的不透明度
+Alpha of hook collision line (0 invisible, 100 fully visible)
+== 钩子碰撞线的不透明度（0 为不可见，100 为完全可见）
+Alpha of pet (100 = fully opaque, 50 = half transparent)
+== 宠物的不透明度（100 = 完全不透明，50 = 半透明）
+Alpha of predicted ghosts (0-100)
+== 预测残影的不透明度（0-100）
+Alpha of unpredicted ghosts (0-100)
+== 未预测残影的不透明度（0-100）
+Also use color for frozen tee feet
+== 被冻结角色的脚部也使用该颜色
+Always show local time
+== 始终显示本地时间
+Always show name plates regardless of distance
+== 无论距离远近，始终显示玩家名牌
+Amount of camera slowdown during fast cursor movement. High value can cause delay in camera movement
+== 光标快速移动时镜头的减速程度，数值较大可能导致镜头移动延迟
+Ancient 其他玩家预测量（毫秒，0~100，不超过本机设置）
+== Ancient 对其他玩家的预测量（毫秒，0~100，不超过本机设置）
+Ancient 应用到其他玩家
+== 将 Ancient 应用于其他玩家
+Ancient 预测量（毫秒，1~100）
+== Ancient 的预测量（毫秒，1~100）
+Animate player clan names with a gradient
+== 为玩家战队名添加动态渐变
+Animate player names with a gradient
+== 为玩家名字添加动态渐变
+Animate player skins with a gradient
+== 为玩家皮肤添加动态渐变
+Append to logfile instead of overwriting it every time
+== 在日志文件末尾追加内容，而不是每次覆盖文件
+Apply clan in profiles
+== 使用预设中的战队名
+Apply colors in profiles
+== 使用预设中的颜色
+Apply emote in profiles
+== 使用预设中的表情
+Apply fast input to other tees
+== 将快速输入应用于其他角色
+Apply flag in profiles
+== 使用预设中的旗帜
+Apply name in profiles
+== 使用预设中的名字
+Apply skin in profiles
+== 使用预设中的皮肤
+Apply Tater+ fast input to other tees
+== 将 Tater+ 快速输入应用于其他角色
+Apply the gradient to text without an explicit color
+== 对未指定颜色的文字应用渐变
+At which FPS the videorecorder should record demos.
+== 将录像录制为视频时使用的帧率（FPS）
+Attempt to change your name when near finish
+== 接近终点时尝试更改你的名字
+Auto reply to muted players with a message
+== 自动向已屏蔽的玩家回复消息
+Auto reply when your game is minimized
+== 游戏最小化时自动回复
+Auto switch weapon on pickup
+== 拾取武器时自动切换到该武器
+Auto switch weapon when out of ammo
+== 弹药耗尽时自动切换武器
+Auto vote no if you far on a map
+== 已在地图中前进较远时，自动投反对票
+Automatically adjusts prediction margin (9~300 ms) from local latency and jitter; restores the original margin when disabled or disconnected
+== 根据本机延迟和网络抖动自动调整预测余量（9~300 毫秒）；禁用或断开连接时恢复原来的余量
+Automatically create game over csv
+== 游戏结束时自动生成 CSV 文件
+Automatically record demos
+== 自动录制游戏录像
+Automatically save and load background drawings
+== 自动保存和加载背景绘图
+Automatically synchronize with spectating players's camera setting if available (0 = disable, 1 = enable on reset zoom)
+== 若所观战玩家的镜头设置可用，则自动同步（0 = 禁用，1 = 重置缩放时启用）
+Automatically take game over screenshot
+== 游戏结束时自动截图
+Automatically take game over statboard screenshot
+== 游戏结束时自动截取统计面板
+Automatically translate incoming messages
+== 自动翻译收到的消息
+Azure 应用到其他玩家
+== 将 Azure 应用于其他玩家
+Azure 预测量（百分之一 tick）
+== Azure 的预测量（百分之一 tick）
+Background (entities)
+== 背景（实体）
+Background (entities) color
+== 背景（实体）的颜色
+Background color
+== 背景颜色
+Background map in the menu
+== 菜单背景地图
+Background music sound volume
+== 背景音乐音量
+Base skin for white feet
+== 白脚效果使用的基础皮肤
+Begin marker for demo slice
+== 录像剪辑的起始标记
+Best 应用到其他玩家
+== 将 Best 应用于其他玩家
+Best 延迟补偿（0~50）
+== Best 延迟补偿（0~50）
+Best 插值：1=线性，2=三次，3=平滑
+== Best 插值方式：1=线性，2=三次，3=平滑
+Best 预测量平滑系数（0~100）
+== Best 预测量的平滑系数（0~100）
+Best 预测量（百分之一 tick，0~1000）
+== Best 的预测量（百分之一 tick，0~1000）
+BestClient-Light Ancient 其他玩家预测量（毫秒）
+== BestClient-Light Ancient 对其他玩家的预测量（毫秒）
+BestClient-Light Ancient 应用到其他玩家
+== 将 BestClient-Light Ancient 应用于其他玩家
+BestClient-Light Ancient 预测量（毫秒）
+== BestClient-Light Ancient 的预测量（毫秒）
+Bit flags to disable settings tabs
+== 通过位标志指定要禁用的设置页签
+Borderless window (not to be used with fullscreen)
+== 无边框窗口（不能与全屏同时使用）
+Censor sensitive information such as /save password
+== 隐藏敏感信息，例如 /save 命令中的密码
+Center lines color (enabled by tc_show_center)
+== 中心线颜色（由 tc_show_center 启用）
+Center lines width (enabled by tc_show_center)
+== 中心线宽度（由 tc_show_center 启用）
+Chat background color
+== 聊天背景颜色
+Chat font size
+== 聊天字体大小
+Chat sound volume
+== 聊天音效音量
+Chat width
+== 聊天区域宽度
+Clan color of players with the same clan as you in scoreboard.
+== 记分板上与你同战队玩家的战队名颜色
+Clan of the dummy
+== 分身的战队名
+Clan of the player
+== 玩家的战队名
+Client message color
+== 客户端消息颜色
+Close window after changing setting
+== 更改设置后关闭窗口
+Cloud 应用到其他玩家
+== 将 Cloud 应用于其他玩家
+Cloud 预测量（百分之一 tick，0~500）
+== Cloud 的预测量（百分之一 tick，0~500）
+Cloud+ 应用到其他玩家
+== 将 Cloud+ 应用于其他玩家
+Cloud+ 预测量（百分之一 tick，0~500）
+== Cloud+ 的预测量（百分之一 tick，0~500）
+Cloudflare relay WebSocket URL
+== Cloudflare 中继的 WebSocket 地址（URL）
+Collapse server browser right inspector panel in liquid glass UI
+== 在液态玻璃界面中收起服务器列表右侧的详情面板
+Color for last notify
+== 最近一次通知的颜色
+Color map tune zones by their tune zone number
+== 按编号为地图中的调参区域着色
+Color of alive tees in player indicator
+== 玩家指示器中存活角色的颜色
+Color of background draw strokes
+== 背景绘图的笔画颜色
+Color of frozen tees in player indicator
+== 玩家指示器中被冻结角色的颜色
+Color of name of authenticated player in scoreboard
+== 记分板上已认证玩家的名字颜色
+Color of outline around freeze and deep
+== 冻结和深度冻结区域的轮廓颜色
+Color of outline around hook and unhook
+== 可钩和不可钩区域的轮廓颜色
+Color of outline around kill
+== 死亡区域的轮廓颜色
+Color of outline around teleporters
+== 传送点的轮廓颜色
+Color of outline around unfreeze and undeep
+== 解冻和解除深度冻结区域的轮廓颜色
+Color of tees who is getting saved in player indicator
+== 玩家指示器中正在被救援角色的颜色
+Command to run when joining a server
+== 加入服务器时执行的命令
+Command to run with tc_mod_weapon, id is appended to end of command
+== 使用 tc_mod_weapon 时执行的命令，ID 会追加到命令末尾
+Confirmation popup before disconnecting after game time (in minutes, -1 to turn off, 0 to always turn on)
+== 游戏时长达到此值后，断开连接前弹出确认框（单位：分钟，-1 为关闭，0 为始终开启）
+Confirmation popup before quitting after game time (in minutes, -1 to turn off, 0 to always turn on)
+== 游戏时长达到此值后，退出游戏前弹出确认框（单位：分钟，-1 为关闭，0 为始终开启）
+Constant Rate Factor (CRF) for encoding videos with libx264 (0 for highest quality, 51 for lowest)
+== 使用 libx264 编码视频时的恒定质量参数（CRF）（0 为最高画质，51 为最低画质）
+Controller axis that controls X axis of cursor
+== 控制光标横向（X 轴）移动的手柄轴
+Controller axis that controls Y axis of cursor
+== 控制光标纵向（Y 轴）移动的手柄轴
+Controller axis tolerance to account for jitter
+== 手柄轴的抖动容差，用于忽略轻微抖动
+Controller GUID which uniquely identifies the active controller
+== 当前使用的手柄的唯一标识（GUID）
+Controller sensitivity for menus/editor
+== 菜单和编辑器中的手柄灵敏度
+Country of the dummy (ISO 3166-1 numeric)
+== 分身所属国家（ISO 3166-1 数字代码）
+Country of the player (ISO 3166-1 numeric)
+== 玩家所属国家（ISO 3166-1 数字代码）
+Cover the tile your hook holds with a colored glow, including both tiles at a seam
+== 用彩色光晕覆盖钩子抓住的方块；钩住接缝时同时覆盖两侧方块
+Ctrl+right click tiles to select their layers in the editor
+== 在编辑器中按住 Ctrl 并右键点击方块，选中其所在图层
+Custom aspect ratio display: 0=black bars (viewport cropped), 1=stretch (no black bars, game world stretched to fill)
+== 自定义宽高比的显示方式：0=黑边（裁剪视口），1=拉伸（无黑边，拉伸游戏画面以填满显示区域）
+Custom aspect ratio scope: 0=game only (including ingame menus), 1=full client (including startup, loading and server browser)
+== 自定义宽高比的生效范围：0=仅游戏内（含游戏内菜单），1=整个客户端（含启动、加载和服务器列表界面）
+Custom aspect ratio value x100 (0=off, 125=5:4, 133=4:3, 150=3:2, 178=16:9)
+== 自定义宽高比数值，按实际比例 ×100 填写（0=关闭，125=5:4，133=4:3，150=3:2，178=16:9）
+Custom font face
+== 自定义字体
+Custom gradient color 1
+== 自定义渐变颜色 1
+Custom gradient color 2
+== 自定义渐变颜色 2
+Custom gradient color 3
+== 自定义渐变颜色 3
+Custom gradient color 4
+== 自定义渐变颜色 4
+Custom server browser keyword tabs
+== 自定义服务器列表的关键词标签页
+Cut the outline band out of freeze and tele entity textures; does not affect gameplay
+== 将冻结和传送实体贴图中的轮廓带挖空；不影响游戏机制
+Deadzone for the camera to follow the cursor
+== 镜头跟随光标的死区范围，光标在此范围内移动时镜头不跟随
+Deadzone for the dynamic camera to follow the cursor
+== 动态镜头跟随光标的死区范围，光标在此范围内移动时镜头不跟随
+Debug group clipping
+== 调试图层组裁剪
+Debug HTTP
+== 调试 HTTP
+Debug mode
+== 调试模式
+Debug quad layer clipping
+== 调试四边形图层裁剪
+Debug quad layer cluster clipping
+== 调试四边形图层的分组裁剪
+Debug tile layer clipping
+== 调试方块图层裁剪
+Debug websockets
+== 调试 WebSocket
+DeepL API 密钥（免费版以 :fx 结尾）
+== DeepL API 密钥（免费版以 :fx 结尾）
+Define the Size of the Tiny Tee
+== 迷你 Tee 角色的大小
+Delta 应用到其他玩家
+== 将 Delta 应用于其他玩家
+Delta 预测量（百分之一 tick，0~500）
+== Delta 预测量（单位：百分之一 tick，0~500）
+DEPRECATED: emoticon fallback channel removed
+== 已废弃：表情备用通道已移除
+DEPRECATED: emoticon fallback channel removed, signals always use the relay channel
+== 已废弃：表情备用通道已移除，信号始终使用中继通道
+DEPRECATED: FPS fog removed in 1.7.8.63, this setting does nothing
+== 已废弃：FPS 迷雾已在 1.7.8.63 中移除，此设置无效
+Determines uncertainty duration as a factor of ping, 100 = 1.0
+== 设置不确定期持续时间相对于延迟（ping）的倍数，100 = 1.0
+Different antiping smoothing algorithm, not compatible with cl_antiping_smooth
+== 使用另一种延迟补偿平滑算法，与 cl_antiping_smooth 不兼容
+Disable clipping
+== 禁用图形裁剪
+Disable explosion effects from server events (no owner data: also own explosions when prediction is off)
+== 禁用服务器事件产生的爆炸特效（无归属数据：关闭预测时也会禁用自己的爆炸特效）
+Disable hammer hit effects from server events (no owner data)
+== 禁用服务器事件产生的锤击命中特效（无归属数据）
+Disable other players' air jump particles
+== 禁用其他玩家的空中跳跃粒子
+Disable other players' bullet trail (needs server projectile owner data)
+== 禁用其他玩家的子弹拖尾（需要服务器提供弹丸归属数据）
+Disable other players' death effect
+== 禁用其他玩家的死亡特效
+Disable other players' freeze snowflake particles
+== 禁用其他玩家冻结时的雪花粒子
+Disable other players' grenade smoke trail (needs server projectile owner data)
+== 禁用其他玩家的榴弹烟雾拖尾（需要服务器提供弹丸归属数据）
+Disable other players' skid trail
+== 禁用其他玩家的滑行拖尾
+Disable own air jump particles (incl. dummy)
+== 禁用自己的空中跳跃粒子（含分身）
+Disable own bullet trail (incl. dummy; needs server projectile owner data)
+== 禁用自己的子弹拖尾（含分身；需要服务器提供弹丸归属数据）
+Disable own death effect (incl. dummy)
+== 禁用自己的死亡特效（含分身）
+Disable own explosion effect (predicted events, incl. dummy)
+== 禁用自己的爆炸特效（预测事件，含分身）
+Disable own freeze snowflake particles (incl. dummy)
+== 禁用自己冻结时的雪花粒子（含分身）
+Disable own grenade smoke trail (incl. dummy; needs server projectile owner data)
+== 禁用自己的榴弹烟雾拖尾（含分身；需要服务器提供弹丸归属数据）
+Disable own hammer hit effect (predicted events, incl. dummy)
+== 禁用自己的锤击命中特效（预测事件，含分身）
+Disable own skid trail (incl. dummy)
+== 禁用自己的滑行拖尾（含分身）
+Disable particle rendering entirely
+== 完全禁用粒子渲染
+Disable spawn effects from server events (no owner data: also affects own respawn effect)
+== 禁用服务器事件产生的出生特效（无归属数据：也会影响自己的重生特效）
+Display information about the tuning parameters that affect the own player (0 = off, 1 = show changed, 2 = show all)
+== 显示影响自己角色的游戏调校参数（0 = 关闭，1 = 仅显示已更改的参数，2 = 显示全部）
+Do not set this variable, instead create a ddnet-serverlist-urls.cfg next to settings_ddnet.cfg to specify all possible serverlist URLs
+== 不要设置此变量；请在 settings_ddnet.cfg 所在目录创建 ddnet-serverlist-urls.cfg，在其中指定所有可用的服务器列表 URL
+Don't show tees that are on your screen
+== 不显示已在屏幕内的 Tee 角色
+Dont predict other players if you are frozen
+== 自己被冻结时，不预测其他玩家
+Download skins from cl_skin_download_url on-the-fly
+== 从 cl_skin_download_url 指定的地址即时下载皮肤
+Draws lines to show the center of your screen/hitbox
+== 绘制标示屏幕中心或碰撞箱中心的线条
+Draws outline around freeze and deep
+== 为冻结和深度冻结方块绘制轮廓
+Draws outline around hook and unhook
+== 为可钩和不可钩方块绘制轮廓
+Draws outline around kill
+== 为死亡方块绘制轮廓
+Draws outline around teleporters
+== 为传送点绘制轮廓
+Draws outline around unfreeze and undeep
+== 为解冻和解除深度冻结方块绘制轮廓
+Draws outlines
+== 绘制轮廓线
+Drown board: after the whole team freezes, reset all stats only once every member has died
+== 落水统计面板：全队被冻结后，只有每名队员都死亡过才重置全部统计
+Drown board: column bitmask, locked to 133 (Freezes+Saves+Player hooks) by the settings UI
+== 落水统计面板：显示列的位掩码，设置界面将其固定为 133（冻结次数+救援次数+钩中玩家次数）
+Drown board: include Team 0
+== 落水统计面板：包含 0 号队伍
+Drown board: maximum players shown
+== 落水统计面板：最多显示的玩家数
+Drown board: opacity
+== 落水统计面板：不透明度
+Drown board: show player Tee
+== 落水统计面板：显示玩家的 Tee 角色形象
+Drown board: size percentage (automatically fits available screen space)
+== 落水统计面板：大小百分比（自动适应屏幕可用空间）
+Dummy body color
+== 分身的身体颜色
+Dummy decoration color
+== 分身的装饰颜色
+Dummy eyes color
+== 分身的眼睛颜色
+Dummy eyes when joining server (0 = normal, 1 = pain, 2 = happy, 3 = surprise, 4 = angry, 5 = blink)
+== 分身加入服务器时的眼睛表情（0 = 普通，1 = 痛苦，2 = 开心，3 = 惊讶，4 = 生气，5 = 眨眼）
+Dummy feet color
+== 分身的脚部颜色
+Dummy hands color
+== 分身的手部颜色
+Dummy marking color
+== 分身的纹饰颜色
+Dummy skin
+== 分身的皮肤
+Dummy skin body
+== 分身皮肤的身体部件
+Dummy skin decoration
+== 分身皮肤的装饰部件
+Dummy skin eyes
+== 分身皮肤的眼睛部件
+Dummy skin feet
+== 分身皮肤的脚部部件
+Dummy skin hands
+== 分身皮肤的手部部件
+Dummy skin marking
+== 分身皮肤的纹饰部件
+Duration of emote and bind wheel animations, in milliseconds (0 == no animation, 1000 = 1 second)
+== 表情轮盘和按键绑定轮盘的动画时长，单位为毫秒（0 == 无动画，1000 = 1 秒）
+During an update cycle, skip the render cycle, if the render cycle would need to wait for the previous render cycle to finish
+== 每次更新时，若本次渲染需要等待上一次渲染结束，则跳过本次渲染
+Dynamic Island accent color for karaoke fill, progress rail and equalizer (#1FD661)
+== 灵动岛的强调色，用于卡拉 OK 填色、进度条轨道和均衡器（#1FD661）
+Dynamic Island capsule gradient direction (0=flat, 1=vertical, 2=diagonal, 3=horizontal)
+== 灵动岛胶囊的渐变方向（0=纯色，1=垂直，2=对角，3=水平）
+Dynamic Island capsule gradient end color (#04060A)
+== 灵动岛胶囊的渐变结束颜色（#04060A）
+Dynamic Island capsule gradient start color (#0D1119)
+== 灵动岛胶囊的渐变起始颜色（#0D1119）
+Dynamic Island capsule width in pixels (at 100% size)
+== 灵动岛胶囊的宽度，单位为像素（大小为 100% 时）
+Dynamic Island display fetched lyrics in traditional Chinese (default converts them to simplified)
+== 灵动岛以繁体中文显示获取的歌词（默认转换为简体中文）
+Dynamic Island drop shadow strength under the capsule (softens the hard edge against the game)
+== 灵动岛胶囊下方的投影强度（柔化胶囊与游戏画面之间的生硬边缘）
+Dynamic Island font face (empty = follow the global custom font)
+== 灵动岛字体（留空 = 跟随全局自定义字体）
+Dynamic Island horizontal offset in pixels (at 100% size)
+== 灵动岛的水平偏移量，单位为像素（大小为 100% 时）
+Dynamic Island karaoke green fill lead in ms (how far the green wipe runs ahead of the lyric; negative = wipe lags behind)
+== 灵动岛卡拉 OK 绿色填色的提前量，单位为毫秒（绿色填色相对歌词提前的时间；负值 = 填色滞后）
+Dynamic Island lrclib API base URL (use a proxy/mirror if lrclib.net is unreachable)
+== 灵动岛 lrclib API 的基础 URL（无法访问 lrclib.net 时，可使用代理或镜像）
+Dynamic Island lyric timing offset in ms (negative = earlier / ahead)
+== 灵动岛歌词的时间偏移量，单位为毫秒（负值 = 提前）
+Dynamic Island music HUD
+== 灵动岛音乐信息浮层（HUD）
+Dynamic Island notch style (attach to top edge)
+== 灵动岛使用刘海样式（贴在屏幕顶部边缘）
+Dynamic Island read NetEase CloudMusic desktop via window title monitor
+== 灵动岛通过监测窗口标题读取网易云音乐桌面版的信息
+Dynamic Island show game clock (round timer)
+== 灵动岛显示游戏计时（回合计时器）
+Dynamic Island show local computer time (HH:MM)
+== 灵动岛显示本机时间（HH:MM）
+Dynamic Island show round-trip probe unconfirmed rate, downlink snapshot gaps and RTT before the game clock
+== 灵动岛在游戏计时前显示往返探测未确认率、下行快照缺口和往返延迟（RTT）
+Dynamic Island show synced lyrics
+== 灵动岛显示同步歌词
+Dynamic Island size (%)
+== 灵动岛大小（%）
+Dynamic Island song progress rail at the bottom
+== 灵动岛底部显示歌曲进度条
+Dynamic Island transparent mode (no black capsule, outlined text)
+== 灵动岛透明模式（不显示黑色胶囊背景，文字带描边）
+Dynamic Island transparent mode text outline strength (%)
+== 灵动岛透明模式的文字描边强度（%）
+Dynamic Island vertical offset in pixels (at 100% size)
+== 灵动岛的垂直偏移量，单位为像素（大小为 100% 时）
+Enable absolute controller aiming ingame
+== 在游戏中启用手柄绝对瞄准
+Enable antiping, i. e. more aggressive prediction.
+== 启用延迟补偿（antiping），使用更激进的预测
+Enable changing prediction margin while frozen
+== 允许在冻结时调整预测余量
+Enable Cloudflare WebSocket signal relay
+== 启用 Cloudflare WebSocket 信号中继
+Enable Cloudflare WebSocket signal relay (Windows only)
+== 启用 Cloudflare WebSocket 信号中继（仅限 Windows）
+Enable coloring and the heart for friends
+== 为好友启用颜色标记和爱心图标
+Enable colors in console output
+== 启用控制台输出的彩色显示
+Enable controller
+== 启用手柄
+Enable dyncam
+== 启用动态镜头
+Enable fat skins
+== 启用胖体型皮肤
+Enable game sounds
+== 启用游戏音效
+Enable ghost
+== 启用幽灵影像
+Enable gun sound
+== 启用枪声音效
+Enable highlighted chat sound
+== 启用高亮聊天消息的提示音
+Enable ingame touch controls
+== 启用游戏内触屏操作
+Enable keyboard shortcuts in demo player
+== 启用录像播放器的键盘快捷键
+Enable long pain sound (used when shooting in freeze)
+== 启用长痛叫声（冻结时开枪使用）
+Enable regular chat sound
+== 启用普通聊天消息的提示音
+Enable server message sound
+== 启用服务器消息的提示音
+Enable status bar
+== 启用状态栏
+Enable team chat sound
+== 启用队伍聊天消息的提示音
+Enable Tee trails
+== 启用角色拖尾
+Enable the cursor of spectating player if available
+== 显示所观战玩家的光标（若可用）
+Enable triggering of events, (eye emotes on some holidays in server, christmas skins in client).
+== 启用事件触发（服务器端部分节日的眼部表情、客户端的圣诞皮肤）
+Enable/disable quad alignment. When enabled, red lines appear to show how quad/points are aligned and snapped to other quads/points when moving them
+== 启用或禁用四边形对齐；开启后，移动四边形或顶点时显示红色辅助线，提示与其他四边形或顶点的对齐和吸附情况
+Enable/disable replays
+== 启用或禁用回放
+Enables left-click to toggle between spectating the closest player and free-view
+== 允许用鼠标左键在观战最近的玩家与自由视角之间切换
+End marker for demo slice
+== 录像剪辑的结束标记
+F 应用到其他玩家
+== 将 F 应用于其他玩家
+F 预测量（千分之一 tick，0~5000）
+== F 预测量（千分之一 tick，0~5000）
+Factor for the camera to follow the cursor
+== 镜头跟随光标的程度
+Factor for the dynamic camera to follow the cursor
+== 动态镜头跟随光标的程度
+Fade trail alpha over length
+== 使拖尾沿长度方向逐渐变透明
+Fast (JuKKi) 应用到其他玩家（开启=他人恒 +1 整 tick）
+== 将 Fast (JuKKi) 应用于其他玩家（开启=其他玩家始终 +1 整 tick）
+Fast (JuKKi) 预测量（千分之一 tick，0~5000）
+== Fast (JuKKi) 预测量（千分之一 tick，0~5000）
+Fifo file (non-Windows) or Named Pipe (Windows) to use as input for client console
+== 客户端控制台的输入来源：FIFO 文件（非 Windows）或命名管道（Windows）
+Filename to log all output to
+== 用于记录全部输出的日志文件名
+Filter connecting players
+== 过滤正在连接的玩家
+Filter out empty server in browser
+== 在服务器列表中隐藏空服务器
+Filter out full server in browser
+== 在服务器列表中隐藏已满的服务器
+Filter out password protected servers in browser
+== 在服务器列表中隐藏需要密码的服务器
+Filter out servers that require login
+== 隐藏需要登录的服务器
+Filter out servers with no friends
+== 隐藏没有好友的服务器
+Filter out servers with non-matching player country (see br_filter_country_index)
+== 隐藏玩家国家不匹配的服务器（参见 br_filter_country_index）
+Filter out spectators from player numbers
+== 统计玩家人数时不计入观战者
+Filters out chat messages based on a regular expression.
+== 用正则表达式过滤聊天消息
+Flash the freeze tile entered by your own tee
+== 让自己角色进入的冻结方块闪烁
+Font size for last notify
+== 最近一条通知的字号
+For backends which need it, api key to use
+== 后端服务使用的 API 密钥（仅限需要密钥的后端）
+For backends which need it, endpoint to use (must be https)
+== 后端需要时使用的接口地址（必须为 https）
+Friend message color
+== 好友消息的颜色
+Frozen tee hook prediction highlight body color (default magenta)
+== 钩索预测中冻结角色的身体高亮颜色（默认洋红色）
+Frozen tee hook prediction highlight feet color (default magenta)
+== 钩索预测中冻结角色的脚部高亮颜色（默认洋红色）
+FSAA samples (may cause delay)
+== 全屏抗锯齿（FSAA）采样数（可能造成延迟）
+Game sound volume
+== 游戏音效音量
+Game types to filter
+== 要筛选的游戏类型
+Global text size for all game text in percent (menus, chat, scoreboard, nameplates)
+== 全部游戏文字的大小百分比（菜单、聊天、记分板、名牌）
+Glow around the hooked tile
+== 在钩住的方块周围显示辉光
+Gradient animation speed (%)
+== 渐变动画速度（%）
+Gradient mode (0 = skin, 1 = custom, 2 = rainbow)
+== 渐变模式（0 = 皮肤，1 = 自定义，2 = 彩虹）
+Gradient target (0 = own players, 1 = other players, 2 = all players)
+== 渐变应用对象（0 = 自己控制的角色，1 = 其他玩家，2 = 所有玩家）
+Graphic library major version
+== 图形库的主版本号
+Graphic library minor version
+== 图形库的次版本号
+Graphic library patch version
+== 图形库的补丁版本号
+Height of the status bar
+== 状态栏高度
+Helps in Gores. Allows internal certainty value to be negative which causes more conservative prediction
+== 有助于 Gores：允许内部确定性值为负，使预测更保守
+Hide Ghosts of other players if they are frozen
+== 隐藏处于冻结状态的其他玩家的幽灵影像
+Hide your own chat bubbles, only works when authed in remote console
+== 隐藏自己的聊天气泡，仅在远程控制台认证后生效
+High detail
+== 启用高细节显示
+Highlight frozen teammates, yourself and your dummy holding hammer fire
+== 高亮显示处于冻结状态且按住锤子攻击键的队友、自己和分身
+Highlight frozen teammates, yourself and your dummy holding hook
+== 高亮显示处于冻结状态且按住出钩键的队友、自己和分身
+Highlight gametype
+== 高亮显示游戏类型
+Highlight ping
+== 高亮显示延迟
+Highlight your own frozen tee and dummy
+== 高亮显示处于冻结状态的自己和分身
+Highlighted message color
+== 高亮消息的颜色
+Hooked terrain highlight color
+== 钩住地形的高亮颜色
+Hooked terrain highlight opacity (%)
+== 钩住地形的高亮不透明度（%）
+Hooked tile color animation: -1 follow legacy rainbow switch, 0 fixed color, 1 rainbow cycle, 2 breathing, 3 pulsing, 4 color swing
+== 钩住方块的颜色动画：-1 跟随旧版彩虹开关，0 固定颜色，1 彩虹循环，2 呼吸，3 脉冲，4 颜色往复变化
+Hooked tile highlight color animation speed (30 ≈ one rainbow cycle every 20 s)
+== 钩住方块的高亮颜色动画速度（30 ≈ 每 20 s 完成一次彩虹循环）
+Hooked tile highlight falloff: 0 radial soft glow around the hook point (default), 1 vertical soft gradient
+== 钩住方块的高亮衰减方式：0 围绕钩点向四周柔和发光（默认），1 垂直柔和渐变
+Horizontal offset of the frozen tee HUD in pixels
+== 冻结角色 HUD 的水平偏移量（像素）
+Horizontal position for last notify as percentage of screen width
+== 最近一条通知的水平位置，以屏幕宽度的百分比表示
+How far ahead antiping predicts, ignored when antiping limit is used
+== 延迟补偿（antiping）的提前预测量，使用延迟补偿上限时忽略此项
+How long the eyes emotes last
+== 眼部表情的持续时间
+How long to show the server message of the day
+== 服务器每日公告的显示时长
+How long until auto vote far happens
+== 距离过远时，自动投票前的等待时间
+How many milliseconds fast input will apply
+== 快速输入应用的毫秒数
+How many recent non-Chinese chat lines the translate-recent bind translates
+== “翻译最近消息”（translate-recent）按键绑定要翻译的最近非中文聊天行数
+How many seconds to wait before reconnecting (after timeout, 0 for off)
+== 重连前等待的秒数（连接超时后，0 为关闭）
+How many seconds to wait before reconnecting (when server is full, 0 for off)
+== 重连前等待的秒数（服务器已满时，0 为关闭）
+How many ticks it takes to remove the maximum prediction after being frozen
+== 被冻结后，消除最大预测量所需的 tick 数
+HTTP map downloads: Set low speed limit in bytes per second (0 to disable)
+== HTTP 地图下载：低速判定阈值，单位为字节/秒（0 为禁用）
+HTTP map downloads: Set low speed limit time period (0 to disable)
+== HTTP 地图下载：低速限制的持续时间（0 为禁用）
+HTTP map downloads: timeout for the connect phase in milliseconds (0 to disable)
+== HTTP 地图下载：建立连接的超时时间，单位为毫秒（0 为禁用）
+If 1, start recording a demo automatically only once when connecting. If 0, also restart automatic demo recording after every game over
+== 1 = 仅在连接时自动开始录制一次录像；0 = 每次游戏结束后也重新开始自动录制录像
+If 1, the current driver is in a blocked error state.
+== 值为 1 表示当前驱动处于受阻的错误状态
+Ignore clan tag when searching for friends
+== 查找好友时忽略战队标签
+Ignored keyboard modifier mask
+== 用于指定忽略哪些键盘修饰键的掩码
+Improve mouse precision by scaling max distance to 1000
+== 通过将最大距离缩放到 1000 提高鼠标精度
+Indicator circles will be further away the further the tee is
+== Tee 越远，指示圆圈离得越远
+Ingame controller sensitivity
+== 游戏内手柄灵敏度
+Interface color
+== 界面颜色
+Interface page
+== 界面页面
+Interface server address
+== 界面服务器地址
+Interface settings page
+== 界面设置页面
+Interval in minutes at which a copy of the current editor map is automatically saved to the 'auto' folder (0 for off)
+== 自动将当前编辑器地图副本保存到“auto”文件夹的间隔（分钟；0 = 关闭）
+Keep ingame cursor movement as if the aspect ratio was not stretched
+== 保持游戏内光标移动效果，就像画面宽高比未拉伸一样
+Kill message highlight color
+== 击杀消息高亮颜色
+Kill message normal color
+== 击杀消息普通颜色
+Language to translate your outgoing messages into (must be 2 character ISO 639 code)
+== 将你发出的消息翻译成的语言（必须是 2 个字符的 ISO 639 代码）
+Laser inner color for doors
+== 门激光内侧颜色
+Laser inner color for draggers
+== 拖拽器激光内侧颜色
+Laser inner color for freezes
+== 冻结激光内侧颜色
+Laser inner color for Rifle
+== 步枪激光内侧颜色
+Laser inner color for Shotgun
+== 霰弹枪激光内侧颜色
+Laser outline color for doors
+== 门激光轮廓颜色
+Laser outline color for draggers
+== 拖拽器激光轮廓颜色
+Laser outline color for freezes
+== 冻结激光轮廓颜色
+Laser outline color for Rifle
+== 步枪激光轮廓颜色
+Laser outline color for Shotgun
+== 霰弹枪激光轮廓颜色
+Last seen name of the Steam profile
+== 上次看到的 Steam 个人资料名称
+Legacy map progress color (unused); the HUD and island are white by default and can follow the UI accent
+== 旧版地图进度颜色（未使用）；HUD 和岛屿默认显示为白色，也可以跟随界面强调色
+Legacy map progress fallback horizontal position (unused)
+== 旧版地图进度备用水平位置（未使用）
+Legacy map progress fallback text height (unused)
+== 旧版地图进度备用文字高度（未使用）
+Legacy map progress fallback vertical position (unused)
+== 旧版地图进度备用垂直位置（未使用）
+Legacy map progress fallback width (unused)
+== 旧版地图进度备用宽度（未使用）
+Legacy switch for rainbow cycling the hooked tile highlight (only read while tc_hook_tile_highlight_mode is -1)
+== 旧版开关：让已钩砖块高亮循环彩虹色（仅在 tc_hook_tile_highlight_mode 为 -1 时读取）
+Let the server start the ghost
+== 允许服务器启动幽灵
+Let the server start the race recorder
+== 允许服务器启动竞速录制器
+Light 应用到其他玩家
+== 将 Light 应用到其他玩家
+Light 钩子交互使用独立预测量
+== Light 钩子交互使用独立预测量
+Light 钩子预测量（毫秒）
+== Light 钩子预测量（毫秒）
+Light 预测量（百分之一 tick）
+== Light 预测量（百分之一 tick）
+Limit mouse to screen boundaries
+== 将鼠标限制在屏幕边界内
+LLM 翻译 API 密钥（本地端点可留空）
+== LLM 翻译 API 密钥（本地端点可留空）
+LLM 翻译使用的模型名
+== LLM 翻译使用的模型名称
+LLM 翻译端点（OpenAI 兼容，base URL 或完整 chat/completions 地址）
+== LLM 翻译端点（兼容 OpenAI，可填写 base URL 或完整的 chat/completions 地址）
+Load sound files threaded
+== 在线程中加载声音文件
+Local console log category filter mask (bit flags: 1=system 2=players 4=commands 8=binds)
+== 本地控制台日志类别过滤掩码（位标志：1=系统，2=玩家，4=命令，8=绑定）
+Local freeze tile flash color
+== 本地冻结砖块闪烁颜色
+Local hook pull visual intensity in percent (100 = vanilla). Purely visual lead/lag while your hook is attached; does not change server physics.
+== 本地钩子拉动视觉强度（百分比；100 = 原版）。仅影响钩子连接时的视觉提前/滞后；不会改变服务器物理效果。
+Log temporary fast-input diagnostics
+== 记录临时快速输入诊断信息
+Log temporary snapshot timing diagnostics
+== 记录临时快照时序诊断信息
+Make frozen players in volleyball look more like volleyballs (0 = disabled, 1 = in volleyball maps, 2 = always)
+== 让排球模式中的冻结玩家看起来更像排球（0 = 禁用，1 = 仅在排球地图中，2 = 始终启用）
+Make the client notify when someone highlights you
+== 有人高亮你时通知
+Make the prediction of other player's movement smoother
+== 让其他玩家移动的预测更平滑
+Makes color of tees darker when in freeze (0-100)
+== 冻结时让 Tee 颜色变暗（0-100）
+Makes prediction margin transition smooth, causes worse ping jitter adjustment (reverts a DDNet change)
+== 让预测边界平滑过渡，但会导致更差的网络延迟抖动调整（还原 DDNet 的一项改动）
+Map Sound sound volume
+== 地图声音音量
+Match ghosts by map version instead of only map name
+== 按地图版本匹配幽灵，而不只是按地图名称
+Maximum cursor distance
+== 最大光标距离
+Maximum dynamic camera cursor distance
+== 动态摄像机最大光标距离
+Maximum extra delay in ms for the adaptive snapshot interpolation buffer
+== 自适应快照插值缓冲区允许的最大额外延迟（毫秒）
+Maximum number of automatically created csvs (0 = no limit)
+== 自动创建的 CSV 文件最大数量（0 = 不限）
+Maximum number of automatically created screenshots (0 = no limit)
+== 自动创建的截图最大数量（0 = 不限）
+Maximum number of automatically created statboard screenshots (0 = no limit)
+== 自动创建的统计板截图最大数量（0 = 不限）
+Maximum number of automatically recorded demos (0 = no limit)
+== 自动录制的演示最大数量（0 = 不限）
+Maximum number of autosaves that are kept per map name (0 = no limit)
+== 每个地图名称保留的自动保存最大数量（0 = 不限）
+Maximum number of resend requests of a peer that are answered per second, one answer resends everything that is not acked yet (0 for no limit)
+== 每秒应答某个对端重发请求的最大次数；一次应答会重发所有尚未确认的数据（0 = 不限）
+Maximum number of rows in frozen tee HUD display
+== 冻结 Tee HUD 显示的最大行数
+Maximum number of skins that can be loaded at the same time
+== 同时加载的皮肤最大数量
+Maximum number of strokes
+== 最大笔画数
+Maximum number of undo actions in the editor history (not shared between editor, envelope editor and server settings editor)
+== 编辑器历史记录中的最大撤销操作数（编辑器、信封编辑器和服务器设置编辑器之间不共享）
+Maximum tee distance for variable offset
+== 可变偏移的最大 Tee 距离
+Maximum total number of teammates to show in the frozen tee HUD (default: 7)
+== 冻结 Tee HUD 中显示的队友总数上限（默认：7）
+ME streamer mode master switch
+== ME 主播模式总开关
+ME: hide from Steam (don't connect Steam; friends won't see you playing)
+== ME：在 Steam 中隐藏自己（不连接 Steam；好友不会看到你正在游戏）
+ME: hide kill feed messages
+== ME：隐藏击杀信息
+ME: hide race finish messages
+== ME：隐藏竞速完成消息
+ME: hide system/server chat lines
+== ME：隐藏系统/服务器聊天行
+ME: hide team chat messages
+== ME：隐藏团队聊天消息
+ME: hide whisper messages
+== ME：隐藏私聊消息
+ME: show a down arrow when you can drop onto a frozen Tee below
+== ME：下方有冻结 Tee 且你可以落下时显示向下箭头
+ME: show the TClient penguin next to TClient players on the scoreboard (TClient identity is always broadcast)
+== ME：在记分板中 TClient 玩家旁显示 TClient 企鹅（TClient 身份始终会广播）
+ME: show the team drown board on Gores maps
+== ME：在 Gores 地图上显示队伍溺水板
+Menu camera rotation radius
+== 菜单摄像机旋转半径
+Menu camera rotations in seconds
+== 菜单摄像机旋转时长（秒）
+Menu camera speed
+== 菜单摄像机速度
+Meow 应用到其他玩家
+== 将 Meow 应用到其他玩家
+Meow 预测量（tick，0.0~5.0）
+== Meow 预测量（tick，0.0~5.0）
+Meow+ 应用到其他玩家
+== 将 Meow+ 应用到其他玩家
+Meow+ 预测量（tick，0.0~5.0）
+== Meow+ 预测量（tick，0.0~5.0）
+Message color
+== 消息颜色
+Message to reply to muted players
+== 回复被屏蔽玩家的消息
+Message to reply when your game is minimized
+== 游戏最小化时回复的消息
+Message to send when auto far vote happens, leave empty to disable
+== 自动远距离投票发生时发送的消息（留空以禁用）
+Minimum cursor distance
+== 最小光标距离
+Minimum dynamic camera cursor distance
+== 动态摄像机最小光标距离
+Minimum milliseconds between hooked tile highlight rebuilds (0 = off; limits rebuild churn while sweeping the crosshair)
+== 重建已钩砖块高亮之间的最小间隔（毫秒）（0 = 关闭；在移动准星扫过时限制重复重建）
+Modern UI panel background opacity
+== 新版界面面板背景不透明度
+Mouse sens used when dyncam is toggled on
+== 开启动态摄像机时使用的鼠标灵敏度
+Mouse sensitivity
+== 鼠标灵敏度
+Mouse sensitivity for menus/editor
+== 菜单/编辑器鼠标灵敏度
+Mute sounds when window is not active
+== 窗口未激活时静音
+Name of the dummy
+== Dummy 名称
+Name of the player
+== 玩家名称
+Name to change to when near finish when tc_change_name_near_finish is 1
+== tc_change_name_near_finish 为 1 时接近终点要改成的名称
+Network timeout
+== 网络超时
+Next 应用到其他玩家
+== 将 Next 应用到其他玩家
+Next 预测量（百分之一 tick，0~500）
+== Next 预测量（百分之一 tick，0~500）
+Notify when you are last
+== 成为最后一名时通知
+NovaPilot 应用到其他玩家
+== 将 NovaPilot 应用到其他玩家
+NovaPilot 渲染 Catmull-Rom 插值（相邻预测段 >256 单元回退线性）
+== NovaPilot 使用 Catmull-Rom 插值渲染（相邻预测段 >256 单元时回退为线性插值）
+NovaPilot 自适应 jitter（16 槽延迟样本 population 方差，clamp(0.05·std, 0, 0.35) tick，样本 >4 生效）
+== NovaPilot 自适应抖动（使用 16 槽延迟样本的总体方差，限制为 clamp(0.05·std, 0, 0.35) tick；样本数 >4 时生效）
+NovaPilot 钳制：拒绝游戏层/前景层冻结地块内、非有限或距基准 >300 / <=1 单元的预测位置
+== NovaPilot 钳制：拒绝位于游戏层/前景层冻结地块内、非有限，或距基准 >300 / <=1 单元的预测位置
+NovaPilot 预测量（百分之一 tick，0~300）
+== NovaPilot 预测量（百分之一 tick，0~300）
+NovaPilot+ 应用到其他玩家
+== NovaPilot+ 应用于其他玩家
+NovaPilot+ 渲染 Catmull-Rom 插值
+== NovaPilot+ 使用 Catmull-Rom 插值渲染
+NovaPilot+ 自适应 jitter（16 槽延迟样本 population 方差）
+== NovaPilot+ 自适应 jitter（16 槽延迟样本总体方差）
+NovaPilot+ 钳制冻结地块和异常预测位置
+== NovaPilot+ 钳制冻结地块和异常预测位置
+NovaPilot+ 预测量（百分之一 tick，0~300）
+== NovaPilot+ 预测量（百分之一 tick，0~300）
+Number of concurrent requests to use when refreshing server browser
+== 刷新服务器浏览器时使用的并发请求数
+Number of custom gradient colors
+== 自定义渐变颜色数量
+Number of threads the backend can use for rendering. (note: the value can be ignored by the backend)
+== 后端可用于渲染的线程数（注意：后端可能忽略此值）
+Old chat style: No tee, no background
+== 旧版聊天样式：无 Tee、无背景
+On Gores, show your finish progress. When spectating, show the selected player instead
+== 在 Gores 中显示你的完成进度；观战时改为显示所选玩家的进度
+Only render frozen tee HUD display while in team
+== 仅在组队时渲染冻结 Tee HUD
+Only show frozen tees in indicator
+== 指示器中仅显示冻结 Tee
+Only show indicator while in team
+== 仅在组队时显示指示器
+Only show outlines in entities
+== 仅在实体中显示轮廓
+Only show skins available in Vanilla Teeworlds
+== 仅显示 Vanilla Teeworlds 中可用的皮肤
+Opacity of freeze bars inside freeze (0 invisible, 100 fully visible)
+== 冻结状态内冻结条的不透明度（0 不可见，100 完全可见）
+Opacity of indicator circles
+== 指示器圆圈的不透明度
+Open the map editor
+== 打开地图编辑器
+Out-of-game liquid glass menus: 0 off, 1 original coral accent, 2 follow tc_ui_accent
+== 游戏外液态玻璃菜单：0 关闭，1 原始珊瑚色强调色，2 跟随 tc_ui_accent
+Overall scale of the frozen tee HUD in percent
+== 冻结 Tee HUD 的整体缩放比例（百分比）
+Overlay game tiles with a percentage of opacity
+== 按指定百分比的不透明度叠加显示游戏图块
+Override location for ping estimation, available: auto, af, as, as:cn, eu, na, oc, sa (Automatic, Africa, Asia, China, Europe, North America, Oceania/Australia, South America
+== 覆盖 ping 估算位置，可选：auto、af、as、as:cn、eu、na、oc、sa（自动、非洲、亚洲、中国、欧洲、北美、大洋洲/澳大利亚、南美洲）
+Overwrite clan name even if profile has an empty clan name
+== 即使配置文件中的战队名称为空，也覆盖战队名称
+Password to the server
+== 服务器密码
+Pause video rendering when demo playing pause
+== 演示播放暂停时暂停视频渲染
+Percentage to scale the in game cursor by as a percentage (50 = half, 200 = double)
+== 以百分比缩放游戏内光标（50 = 一半，200 = 两倍）
+Pet skin
+== 宠物皮肤
+Ping marker map overlay opacity (%)
+== Ping 轮盘标记地图叠加层不透明度（%）
+Ping wheel signal relay: send/receive pings via the TClient signal server (works while spectating, invisible to chat)
+== Ping 轮盘信号中继：通过 TClient 信号服务器发送/接收 ping（观战时也有效，聊天中不可见）
+Ping wheel signal sound volume (%)
+== Ping 轮盘信号音量（%）
+Ping wheel sound audible range in world units (0 = global, no falloff)
+== Ping 轮盘声音可听范围（世界单位；0 = 全局，不衰减）
+Place the frozen tee HUD at the top edge, to the right of the dynamic island
+== 将冻结 Tee HUD 放在顶部边缘、灵动岛右侧
+Play background music
+== 播放背景音乐
+Player body color
+== 玩家身体颜色
+Player country to filter by in the server browser (ISO 3166-1 numeric)
+== 服务器浏览器按国家/地区筛选的玩家国家/地区（ISO 3166-1 数字代码）
+Player decoration color
+== 玩家装饰颜色
+Player eyes color
+== 玩家眼睛颜色
+Player eyes when joining server. 0 = normal, 1 = pain, 2 = happy, 3 = surprise, 4 = angry, 5 = blink
+== 加入服务器时玩家的眼睛表情。0 = 正常，1 = 疼痛，2 = 开心，3 = 惊讶，4 = 生气，5 = 眨眼
+Player feet color
+== 玩家脚部颜色
+Player hands color
+== 玩家手部颜色
+Player marking color
+== 玩家标记颜色
+Player skin
+== 玩家皮肤
+Player skin body
+== 玩家皮肤身体部分
+Player skin decoration
+== 玩家皮肤装饰
+Player skin eyes
+== 玩家皮肤眼睛
+Player skin feet
+== 玩家皮肤脚部
+Player skin hands
+== 玩家皮肤手部
+Player skin marking
+== 玩家皮肤标记
+Player skin to use for better volleyball ball
+== 用于更佳排球球体的玩家皮肤
+Port to use for client connections to server (0 to choose a random port, 1024 or higher to set a manual port)
+== 客户端连接服务器所用的端口（0 随机选择端口，1024 或更高值设置手动端口）
+Port to use for dummy connections to server (0 to choose a random port, 1024 or higher to set a manual port)
+== Dummy 连接服务器所用的端口（0 随机选择端口，1024 或更高值设置手动端口）
+Port to use for serverinfo connections to server (0 to choose a random port, 1024 or higher to set a manual port)
+== 获取服务器信息连接所用的端口（0 随机选择端口，1024 或更高值设置手动端口）
+Predict client movements
+== 预测客户端移动
+Predict dummy movements
+== 预测 Dummy 移动
+Predict events (sounds, particles)
+== 预测事件（声音、粒子）
+Predict freeze tiles (0 = off, 1 = on, 2 = partial (allow a small amount of movement in freeze)
+== 预测冻结地块（0 = 关闭，1 = 开启，2 = 部分开启（允许在冻结状态下小幅移动））
+Predict grenades (only enabled if cl_antiping is set to 1)
+== 预测榴弹（仅当 cl_antiping 设置为 1 时启用）
+Predict gunfire and show predicted weapon physics (with cl_antiping_grenade 1 and cl_antiping_weapons 1)
+== 预测开火并显示预测的武器物理效果（需将 cl_antiping_grenade 设为 1 且 cl_antiping_weapons 设为 1）
+Predict other player's movement (only enabled if cl_antiping is set to 1) (1 = always on, 2 = interaction only, 3 = 2 and frozen tees always)
+== 预测其他玩家的移动（仅当 cl_antiping 设置为 1 时启用）（1 = 始终开启，2 = 仅交互时开启，3 = 采用 2 且始终预测冻结 Tee）
+Predict other players using preinputs for more accurate input prediction
+== 使用预输入预测其他玩家，以获得更准确的输入预测
+Predict weapon projectiles (only enabled if cl_antiping is set to 1)
+== 预测武器投射物（仅当 cl_antiping 设置为 1 时启用）
+Prediction margin in ms (adds latency, can reduce lag from ping jumps)
+== 预测缓冲（毫秒；会增加延迟，可减少 ping 跳变造成的卡顿）
+Prediction mode: before the hook is fired, highlight the spot a hook toward the crosshair would grab
+== 预测模式：钩子发射前，高亮准星方向上的钩子可能抓住的位置
+Prediction mode: color hookable frozen tees the hook would grab, like the water hammer highlight
+== 预测模式：将钩子可能抓住的可钩冻结 Tee 着色，类似水锤高亮
+Predicts optimistically along the tees stable axis to reduce delay in gaining overall stability
+== 沿 Tee 的稳定轴乐观预测，以减少获得整体稳定性的延迟
+Preset for encoding videos with libx264 (0 is ultrafast, 5 is medium, 9 is placebo (the slowest, not recommend))
+== libx264 视频编码预设（0 = ultrafast，5 = medium，9 = placebo（最慢，不推荐））
+Print broadcasts to console
+== 将广播打印到控制台
+Print motd to console
+== 将 MOTD 打印到控制台
+Process priority class (0 = normal, 1 = above normal, 2 = high; keeps the game smooth when background apps spike the CPU; restart to apply)
+== 进程优先级类别（0 = 正常，1 = 高于正常，2 = 高；后台应用占满 CPU 时保持游戏流畅；重启后生效）
+Radius in tiles to scan for the finish tile when tc_change_name_near_finish is 1
+== tc_change_name_near_finish 为 1 时扫描终点地块的半径（地块数）
+Rainbow hook
+== 彩虹钩
+Rainbow mode (1: rainbow, 2: pulse, 3: darkness, 4: random)
+== 彩虹模式（1：彩虹，2：脉冲，3：变暗，4：随机）
+Rainbow speed as a percentage (50 = half speed, 200 = double speed)
+== 彩虹速度（百分比；50 = 一半速度，200 = 两倍速度）
+Rainbow Weapons
+== 彩虹武器
+Ran an analyzer to check if sampling 3D/2D array textures works correctly
+== 已运行分析器，用于检查 3D/2D 数组纹理采样是否正常
+Refresh rate for rendering frames (in Hz; limited by cl_refresh_rate)
+== 帧渲染刷新率（Hz；受 cl_refresh_rate 限制）
+Refresh rate for the screen (in Hz; only in pure fullscreen mode)
+== 屏幕刷新率（Hz；仅在纯全屏模式下生效）
+Relative X position of the draggable back button
+== 可拖动返回按钮的相对 X 位置
+Relative Y position of the draggable back button
+== 可拖动返回按钮的相对 Y 位置
+Relay P2P direct send (off = all pings go through the signal server so everyone with the client sees them)
+== 中继 P2P 直接发送（关闭 = 所有 ping 都通过信号服务器中继，这样所有使用该客户端的人都能看到）
+Removes some amount of antiping & player prediction in freeze
+== 减少冻结状态下的一部分 antiping 和玩家预测
+Render all feet as perfectly white base color
+== 将所有脚部渲染为纯白基色
+Render Ghosts as circles instead of tee
+== 将 Ghost 渲染为圆形而不是 Tee
+Render graphics when window is in background
+== 窗口位于后台时仍渲染图像
+Render other tees smaller
+== 将其他 Tee 缩小渲染
+Render quads as triangles (fixes quad coloring on some GPUs)
+== 将四边形渲染为三角形（修复部分 GPU 上的四边形着色问题）
+Render tees smaller
+== 将 Tee 缩小渲染
+Render textual entity data
+== 渲染实体文字数据
+Render textual entity data in editor
+== 在编辑器中渲染实体文字数据
+Render your gun cursor when spectating in freeview
+== 在自由视角观战时渲染你的枪械光标
+Renderer optimizer master switch (particle culling)
+== 渲染器优化总开关（粒子剔除）
+Renders weapons as the gun sprite instead of the weapon, with the exception of hammer and ninja (1 = with hue, 2 = without hue)
+== 将武器渲染为枪械精灵图而不是对应武器，但锤子和忍者除外（1 = 带色相，2 = 不带色相）
+Replace the skins by skins with this prefix (e.g. kitty, santa)
+== 用此前缀的皮肤替换当前皮肤（例如 kitty、santa）
+Repredict fast input hook when the direction changes (requires Sub-Tick aiming disabled)
+== 方向改变时重新预测快速输入钩子（需要禁用 Sub-Tick 瞄准）
+Repredict Tater+ hook direction changes (requires Sub-Tick aiming disabled)
+== 重新预测 Tater+ 钩子方向变化（需要禁用 Sub-Tick 瞄准）
+Request full-map tee data on supported servers
+== 向支持的服务器请求全地图 Tee 数据
+Reset chat when pressing escape
+== 按 Esc 时重置聊天
+Reset position of mouse when opening bindwheel
+== 打开 bindwheel 时重置鼠标位置
+Revert hookline tip behavior
+== 恢复钩线末端行为
+Run 'hot_reload' on the local server while rcon authed on map save
+== 在本地服务器上保存地图时（已通过 RCON 验证）运行 'hot_reload'
+Run a command (default kill) when you point and shoot at someone, only works when authed in remote console
+== 瞄准并射击某人时运行命令（默认为 kill），仅在已通过远程控制台验证时有效
+Saiko 应用到其他玩家
+== Saiko 应用于其他玩家
+Saiko 预测量（百分之一 tick，0~500）
+== Saiko 预测量（百分之一 tick，0~500）
+Salatik 应用到其他玩家
+== Salatik 应用于其他玩家
+Salatik 延迟补偿（0~50）
+== Salatik 延迟补偿（0~50）
+Salatik 插值：1=线性，2=三次，3=平滑
+== Salatik 插值：1=线性，2=三次，3=平滑
+Salatik 预测量平滑系数（0~100）
+== Salatik 预测量的平滑系数（0~100）
+Salatik 预测量（百分之一 tick，0~1000）
+== Salatik 预测量（单位：百分之一 tick，0~1000）
+Save ghost
+== 保存幽灵回放
+Save only ghosts that are better than the previous record.
+== 仅保存成绩优于此前纪录的幽灵回放
+Save the best demo of each race
+== 保存每场竞速的最佳录像
+Save the player name within the demo
+== 将玩家名称保存在录像中
+Saved preferred DDNet team number for quick team switching (0 = auto empty team)
+== 保存用于快速切换队伍的首选 DDNet 队伍编号（0 = 自动选择空队伍）
+Saved server browser column widths
+== 已保存的服务器列表列宽
+Screen index
+== 使用的显示器编号
+Screen resolution height (only in pure fullscreen mode)
+== 屏幕分辨率高度（仅在独占全屏模式下有效）
+Screen resolution width (only in pure fullscreen mode)
+== 屏幕分辨率宽度（仅在独占全屏模式下有效）
+Send aiming data at sub-tick accuracy
+== 以不足一个 tick 的时间精度发送瞄准数据
+Server address to filter
+== 用于筛选的服务器地址
+Server browser exclusion string
+== 服务器列表的排除关键词
+Server browser filtering string
+== 服务器列表的筛选关键词
+Set fullscreen mode: 0=no fullscreen, 1=pure fullscreen, 2=desktop fullscreen, 3=windowed fullscreen
+== 设置全屏模式：0 = 非全屏，1 = 独占全屏，2 = 桌面全屏，3 = 窗口化全屏
+Set how fast the camera will move to the desired location (higher = faster)
+== 设置镜头移向目标位置的速度（数值越大，速度越快）
+Set the default length of the replays
+== 设置回放的默认时长
+Set the smoothness of the multi-view zoom (in ms, higher = slower)
+== 设置多视角缩放的平滑程度（单位：毫秒 ms，数值越大，缩放越慢）
+Set what your prediction margin while frozen should be
+== 设置角色被冻结时的预测余量
+Show a gear icon above players who have the settings menu open (uses the vanilla PLAYERFLAG_IN_MENU, works for all players)
+== 在打开设置菜单的玩家头顶显示齿轮图标（使用原版 PLAYERFLAG_IN_MENU，适用于所有玩家）
+Show a pet
+== 显示宠物
+Show all groups
+== 显示所有分组
+Show all video modes
+== 显示所有显示模式
+Show background quads (only interesting for mappers, or if your system has extremely bad performance)
+== 显示背景四边形图层（仅对地图制作者或系统性能极差的玩家有用）
+Show broadcasts ingame
+== 在游戏中显示广播消息
+Show chat (2 to always show large chat area)
+== 显示聊天（设为 2 时始终显示大聊天区域）
+Show chat cards with message-colored borders and scrollable history
+== 以卡片显示聊天，边框使用消息颜色，并支持滚动查看历史消息
+Show chat messages from the client such as echo
+== 显示客户端发出的聊天消息，例如 echo 命令的输出
+Show chat messages from the server
+== 显示服务器发出的聊天消息
+Show chat when rendering video
+== 渲染视频时显示聊天
+Show clan in nameplate if there is a war
+== 有交战关系时，在名牌中显示战队名
+Show clan names in name plates
+== 在名牌中显示战队名
+Show client IDs in name plates
+== 在名牌中显示客户端 ID
+Show client IDs on a separate line in name plates
+== 在名牌中单独一行显示客户端 ID
+Show DDNet domain in Configs tab
+== 在“配置”选项卡中显示 DDNet 类配置
+Show draggable virtual back button
+== 显示可拖动的虚拟返回按钮
+Show eye wheel along together with emotes
+== 显示表情时同时显示眼睛表情轮盘
+Show finish messages
+== 显示完赛消息
+Show friend mark (♥) in name plates
+== 在名牌中显示好友标记（♥）
+Show frozen tee HUD
+== 显示冻结角色信息面板
+Show ghost
+== 显示幽灵回放
+Show ghosts for other players in their unpredicted position
+== 在其他玩家的未预测位置显示幽灵影像
+Show graphic library warnings and errors, if the GPU supports it (0: none, 1: minimal, 2: affects performance, 3: verbose, 4: all)
+== 若 GPU 支持，显示图形库的警告和错误（0：不显示，1：最少信息，2：影响性能，3：详细信息，4：全部）
+Show how weapons, shields, snowflakes and flags appear ingame
+== 按游戏内的样子显示武器、护盾、雪花和旗帜
+Show important alerts when rendering video
+== 渲染视频时显示重要提醒
+Show ingame FPS counter
+== 在游戏中显示帧率（FPS）
+Show ingame HUD
+== 显示游戏内信息面板（HUD）
+Show ingame HUD (DDRace HUD)
+== 显示游戏内信息面板（DDRace 信息）
+Show ingame HUD (Dummy Actions)
+== 显示游戏内信息面板（分身动作）
+Show ingame HUD (Dummy Aim Angle)
+== 显示游戏内信息面板（分身瞄准角度）
+Show ingame HUD (Dummy Position)
+== 显示游戏内信息面板（分身位置）
+Show ingame HUD (Dummy Speed)
+== 显示游戏内信息面板（分身速度）
+Show ingame HUD (Health + Ammo)
+== 显示游戏内信息面板（生命值 + 弹药）
+Show ingame HUD (Jumps you have and have used)
+== 显示游戏内信息面板（拥有的跳跃次数和已用次数）
+Show ingame HUD (Player Aim Angle)
+== 显示游戏内信息面板（玩家瞄准角度）
+Show ingame HUD (Player Position)
+== 显示游戏内信息面板（玩家位置）
+Show ingame HUD (Player Speed)
+== 显示游戏内信息面板（玩家速度）
+Show ingame HUD (Score)
+== 显示游戏内信息面板（得分）
+Show ingame HUD (Spectator Count)
+== 显示游戏内信息面板（观战人数）
+Show ingame HUD (Spectator HUD)
+== 显示游戏内信息面板（观战信息）
+Show ingame HUD (Time Checkpoint Difference)
+== 显示游戏内信息面板（计时检查点的时间差）
+Show ingame HUD (Timer)
+== 显示游戏内信息面板（计时器）
+Show ingame HUD when rendering video
+== 渲染视频时显示游戏内信息面板（HUD）
+Show ingame prediction time in milliseconds
+== 在游戏中显示预测时间，单位为毫秒
+Show katana on frozen players (reverts a DDNet change)
+== 在冻结玩家身上显示武士刀（撤销 DDNet 对此所做的改动）
+Show key presses (1 = other players', 2 = everyone, 3 = only your own
+== 显示按键操作（1 = 其他玩家，2 = 所有人，3 = 仅自己）
+Show kill messages
+== 显示击杀消息
+Show labels on status bar entries
+== 显示状态栏各项目的文字标签
+Show local time in seconds
+== 本地时间显示到秒
+Show moving tiles in entities
+== 在实体视图中显示移动图块
+Show music controls on the left of the scoreboard
+== 在记分板左侧显示音乐控制按钮
+Show name plates
+== 显示玩家名牌
+Show names in chat in team colors
+== 在聊天中用队伍颜色显示玩家名称
+Show ninja skin
+== 显示忍者皮肤
+Show old star particles for frozen tees
+== 为冻结角色显示旧版星星粒子效果
+Show old style DDRace client records
+== 以旧版样式显示 DDRace 客户端纪录
+Show only alive (unfrozen) teammates in the frozen tee HUD
+== 冻结角色信息面板中仅显示存活（未冻结）的队友
+Show only chat messages from friends
+== 仅显示好友的聊天消息
+Show only chat messages from team members
+== 仅显示队友的聊天消息
+Show only modified settings in Configs tab
+== 在“配置”选项卡中仅显示已修改的设置
+Show only servers with unfinished maps
+== 仅显示地图尚未通关的服务器
+Show other players' hook collision line (2 to always show)
+== 显示其他玩家的钩子碰撞线（设为 2 时始终显示）
+Show other players' hook collision lines when rendering video
+== 渲染视频时显示其他玩家的钩子碰撞线
+Show own name plate (useful for demo recording)
+== 显示自己的名牌（方便录制录像）
+Show own players' hook collision line (2 to always show)
+== 显示自己角色的钩子碰撞线（设为 2 时始终显示）
+Show pause/play indicator on change
+== 暂停/播放状态变化时显示提示
+Show performance graphs
+== 显示性能图表
+Show player hit boxes (1 = predicted, 2 = predicted and unpredicted)
+== 显示玩家碰撞框（1 = 预测位置的碰撞框，2 = 预测和未预测位置的碰撞框）
+Show players from second group
+== 显示第二组的玩家
+Show players from the first group
+== 显示第一组的玩家
+Show players in other teams (2 to show own team only)
+== 显示其他队伍的玩家（设为 2 时仅显示自己队伍的玩家）
+Show players in other teams (alpha value, 0 invisible, 100 fully visible)
+== 设置其他队伍玩家的不透明度（alpha 值，0 为不可见，100 为完全可见）
+Show players' key presses when rendering video (1 = other players', 2 = also your own, 3 = only your own)
+== 渲染视频时显示玩家的按键操作（1 = 其他玩家，2 = 也显示自己，3 = 仅自己）
+Show position and angle
+== 显示位置和角度
+Show predicted players as ghost and normal players as unpredicted
+== 用幽灵影像显示玩家的预测位置，用普通角色显示未预测位置
+Show pressed keys
+== 显示当前按下的按键
+Show progress in the Dynamic Island instead of at the bottom right; fall back to the bottom right if the island is off or unsupported
+== 在灵动岛中显示进度，而不是右下角；灵动岛关闭或不受支持时，改回右下角显示
+Show radial indicator of other tees
+== 显示其他角色的径向方位指示器
+Show seconds in local time
+== 本地时间显示到秒
+Show spectator nicknames in the spectator count HUD when the server reports a matching spectator total
+== 服务器报告的观战总人数匹配时，在观战人数面板中显示观战者昵称
+Show speed meter on change
+== 速度变化时显示速度指示器
+Show start menu images
+== 显示开始菜单图片
+Show strong/weak in name plates (0 - off, 1 - icons, 2 - icons + numbers)
+== 在名牌中显示强弱关系（0：关闭，1：图标，2：图标 + 数字）
+Show TClient domain in Configs tab
+== 在“配置”选项卡中显示 TClient 类配置
+Show tee emotes
+== 显示角色表情
+Show tee trails for other players
+== 显示其他玩家的角色拖尾
+Show tees instead of circles
+== 用角色图像代替圆圈显示
+Show the air jump indicator
+== 显示空中跳跃指示器
+Show the bounds of the selected quad. In case of multiple quads, it shows the bounds of the englobing rect. Can be helpful when aligning a group of quads
+== 显示所选四边形的边界；选中多个时，显示包围它们的矩形边界，方便对齐一组四边形
+Show the current lyric above a dim preview of the next lyric instead of the song title
+== 不显示歌名，改为上方显示当前歌词，下方以暗色预览下一句歌词
+Show the modern freeze countdown
+== 显示新版冻结倒计时
+Show the modern vote panel
+== 显示新版投票面板
+Show the remaining tee count inside the frozen tee HUD, to the left of the tees. (0 - off, 1 - show alive [default], 2 - show frozen)
+== 在冻结角色 HUD 内、角色图像左侧显示剩余角色数量（0 = 关闭，1 = 显示存活数量 [默认]，2 = 显示冻结数量）
+Show unpredicted shadow tee (0 = off, 1 = self, 2 = only others, 3 = all)
+== 显示未经预测的角色影像（0 = 关闭，1 = 自己，2 = 仅其他玩家，3 = 所有人）
+Show unpredicted shadow tee (alpha value, 0 invisible, 100 fully visible)
+== 未经预测的角色影像的不透明度（alpha 值，0 = 不可见，100 = 完全可见）
+Show votes window after voting
+== 投票后仍显示投票窗口
+Show war colors in chat
+== 在聊天中显示交战颜色
+Show war colors in scoreboard
+== 在记分板中显示交战颜色
+Show war colors in spectator menu
+== 在观战菜单中显示交战颜色
+Show war reason
+== 显示交战原因
+Show warlist colors instead of freeze colors
+== 用交战名单颜色代替冻结颜色
+Show welcome message indicating the first launch of the client
+== 显示欢迎消息，提示这是客户端首次启动
+Show whether you have finished a DDNet map (transmits your player name to info.ddnet.org/info)
+== 显示你是否已通关 DDNet 地图（会将你的玩家名称发送到 info.ddnet.org/info）
+Show zzz emote next to afk players
+== 在挂机玩家旁显示 zzz 表情
+Shows a circle to indicate ping in the nameplate
+== 在玩家名牌中用圆点表示网络延迟
+Shows fake CTF flags on people (0 = off, 1 = red, 2 = blue)
+== 在玩家身上显示假的 CTF 夺旗模式旗帜（0 = 关闭，1 = 红旗，2 = 蓝旗）
+Shows skin names in nameplates, good for finding missing skins
+== 在玩家名牌中显示皮肤名称，方便查找缺失的皮肤
+Shows the country flag in the nameplate
+== 在玩家名牌中显示国旗
+Size of key press icons
+== 按键图标的大小
+Size of strong/weak state icons and numbers
+== 强弱状态图标和数字的大小
+Size of tees in frozen tee HUD
+== 冻结角色 HUD 中角色图像的大小
+Size of textual entity data from 20 to 100%
+== 实体数据文字的大小，20% 至 100%
+Size of the clan name in name plates
+== 玩家名牌中战队名称的大小
+Size of the client IDs in name plates
+== 玩家名牌中客户端 ID 的大小
+Size of the finish readout in the HUD and Dynamic Island (%)
+== HUD 和灵动岛中终点读数的大小（%）
+Size of the name plates
+== 玩家名牌的大小
+Size of the pet as a percentage of a normal player
+== 宠物大小，以普通玩家角色大小的百分比表示
+Skin filtering string
+== 用于筛选皮肤的文字
+Skip the start menu
+== 跳过开始菜单
+Snow 应用到其他玩家
+== 将 Snow 应用到其他玩家
+Snow 钩子交互时使用独立毫秒值
+== Snow 在钩子交互时使用单独的毫秒数值
+Snow 钩子预测量（毫秒，1~100）
+== Snow 钩子预测量（毫秒，1~100）
+Snow 预测量（百分之一 tick，0~500）
+== Snow 预测量（单位为百分之一 tick，0~500）
+Sorting column in demo browser
+== 录像浏览器按哪一列排序
+Sorting column in ghost list
+== 幽灵列表按哪一列排序
+Sorting column in server browser
+== 服务器浏览器按哪一列排序
+Sorting order in demo browser
+== 录像浏览器的排序顺序
+Sorting order in ghost list
+== 幽灵列表的排序顺序
+Sorting order in server browser
+== 服务器浏览器的排序顺序
+Sound buffer size (may cause delay if large)
+== 声音缓冲区大小（过大可能造成延迟）
+Sound enable
+== 开启声音
+Sound mixing rate
+== 声音混音采样率
+Sound volume
+== 音量
+Specifies the color of a hookline that hits hookable tiles.
+== 钩线碰到可钩住地块时的颜色
+Specifies the color of a hookline that hits nothing.
+== 钩线未碰到任何东西时的颜色
+Specifies the color of a hookline that hits tees.
+== 钩线碰到角色时的颜色
+Specifies the color of the hookline tip
+== 钩线末端的颜色
+Specifies, if zooming in the editor should be limited or not (0 = no limit)
+== 是否限制编辑器中的缩放（0 = 不限制）
+Specifies, if zooming ingame should be limited or not (0 = no limit)
+== 是否限制游戏内缩放（0 = 不限制）
+Spectator locator cursor opacity (0 = hidden, %)
+== 观战定位光标的不透明度（0 = 隐藏，单位为 %）
+Spectator selector: show friends as a separate group at the front
+== 观战选择器：将好友单独分组并排在最前面
+Status bar background alpha
+== 状态栏背景的不透明度
+Status bar background color
+== 状态栏背景颜色
+Status bar text alpha
+== 状态栏文字的不透明度
+Status bar text color
+== 状态栏文字颜色
+Status dot accent color for frozen teammates
+== 被冻结队友的状态圆点强调色
+Stop rendering textoverlay in editor or with entities: high value = less details = more speed
+== 停止绘制编辑器或实体视图中的文字叠加层：数值越大，细节越少，速度越快
+Streamer mode: extra word list file (one word per line)
+== 直播模式：额外词表文件（每行一个词）
+Streamer mode: filter sensitive words
+== 直播模式：过滤敏感词
+Streamer mode: hide country flags everywhere (no flag is drawn)
+== 直播模式：隐藏所有位置的国旗（不绘制任何国旗）
+Streamer mode: non-friends use default skin
+== 直播模式：非好友玩家使用默认皮肤
+Streamer mode: replace non-friend names with client ID and hide clans
+== 直播模式：用客户端 ID 替换非好友玩家的名称，并隐藏战队名称
+Strict gametype filter
+== 严格匹配游戏类型进行筛选
+System message color
+== 系统消息颜色
+Taper tee trail over length
+== 让角色拖尾沿长度方向逐渐变细
+Tater+ prediction amount in milliseconds
+== Tater+ 预测量，单位为毫秒
+TClient signal server address (ip:port, udp)
+== TClient 信号服务器地址（ip:port，udp）
+Team message color
+== 队伍消息颜色
+Tee trail alpha
+== 角色拖尾的不透明度
+Tee trail color
+== 角色拖尾颜色
+Tee trail color mode (1: Solid color, 2: Current Tee color, 3: Rainbow, 4: Color based on Tee speed)
+== 角色拖尾颜色模式（1：纯色，2：当前角色颜色，3：彩虹色，4：根据角色速度变色）
+Tee trail length
+== 角色拖尾长度
+Tee trail width
+== 角色拖尾宽度
+Tees hold gun a bit higher like in TW 0.6.1 and older
+== 让角色像 TW 0.6.1 及更早版本那样，把枪举得稍高一些
+Text for last notify
+== 上一次通知的文字内容
+The asset for emoticons
+== 表情使用的素材
+The asset for game
+== 游戏使用的素材
+The asset for HUD
+== HUD 使用的素材
+The asset for particles
+== 粒子效果使用的素材
+The asset for the game graphics that do not come from Teeworlds
+== 非 Teeworlds 原有游戏图形使用的素材
+The asset/assets for entities
+== 实体使用的素材
+The backend to use (e.g. GLES or Vulkan)
+== 使用的图形后端（例如 GLES 或 Vulkan）
+The backend to use (e.g. GLES)
+== 使用的图形后端（例如 GLES）
+The backend to use (e.g. OpenGL or Vulkan)
+== 使用的图形后端（例如 OpenGL 或 Vulkan）
+The biggest amount of prediction ticks that are removed
+== 最多移除的预测 tick 数
+The config version. Helps newer clients fix bugs with older configs.
+== 配置版本，帮助新版客户端修复旧配置中的问题
+The GPU's name, which will be selected by the backend. (if supported by the backend)
+== 图形后端要选用的 GPU 名称（需要后端支持）
+The lod bias for graphic library texture sampling multiplied by 1000
+== 图形库纹理采样的 LOD（细节层级）偏移值，数值为实际偏移值乘以 1000
+The order in which to show status bar items
+== 状态栏各项的显示顺序
+The renderer on which the analysis was performed
+== 进行分析时使用的渲染器
+The size of the gap between the tee and the name plate
+== 角色与玩家名牌之间的距离
+The version on which the analysis was performed
+== 进行分析时使用的版本
+Tick delay before executing tc_execute_on_join
+== 执行 tc_execute_on_join 前的延迟，单位为 tick
+Time of smooth camera switch animation when spectating in ms (0 for off)
+== 观战时平滑切换镜头的动画时长，单位为毫秒（0 = 关闭）
+Time of smooth scrolling animation in menus/editor in ms (0 for off)
+== 菜单和编辑器中平滑滚动的动画时长，单位为毫秒（0 = 关闭）
+Time of smooth zoom animation in the editor in ms (0 for off)
+== 编辑器中平滑缩放的动画时长，单位为毫秒（0 = 关闭）
+Time of smooth zoom animation ingame in ms (0 for off)
+== 游戏内平滑缩放的动画时长，单位为毫秒（0 = 关闭）
+Time until strokes disappear (0 = never)
+== 笔画消失前的保留时间（0 = 永不消失）
+Timeout seed
+== 超时种子
+Toggle discord RPC (requires restart)
+== 开启或关闭 Discord RPC（需要重启）
+Toggles usage of custom colors
+== 是否使用自定义颜色
+Toggles usage of custom colors for body
+== 是否为身体使用自定义颜色
+Toggles usage of custom colors for decoration
+== 是否为装饰使用自定义颜色
+Toggles usage of custom colors for eyes
+== 切换是否使用眼睛的自定义颜色
+Toggles usage of custom colors for feet
+== 切换是否使用脚部的自定义颜色
+Toggles usage of custom colors for hands
+== 切换是否使用手部的自定义颜色
+Toggles usage of custom colors for marking
+== 切换是否使用标记的自定义颜色
+Toggles war list visuals
+== 切换战争列表显示
+Toolbox page
+== 工具箱页面
+Transition amount of the camera movement, 0=instant, 100=slow and smooth
+== 摄像机移动过渡量，0=立即切换，100=缓慢平滑
+Translate backend to use (google, libretranslate, tencent, baidu, deepl, mymemory, llm)
+== 要使用的翻译后端（google、libretranslate、tencent、baidu、deepl、mymemory、llm）
+Translate keys before interpreting them, respects keyboard layouts
+== 解释按键前先翻译按键，适配键盘布局
+Translate target language (must be 2 character ISO 639 code)
+== 翻译目标语言（必须是 2 个字符的 ISO 639 代码）
+Translate your own outgoing chat messages into another language before sending them
+== 发送前将自己的聊天消息翻译成另一种语言
+Turn on rainbow client side
+== 在客户端启用彩虹效果
+Turn on rainbow client side for others
+== 为其他玩家启用客户端彩虹效果
+UI accent animation speed
+== UI 强调色动画速度
+UI accent gradient angle
+== UI 强调色渐变角度
+UI accent: 0 solid, 1 static gradient, 2 animated gradient, 3 rainbow
+== UI 强调色模式：0=纯色，1=静态渐变，2=动画渐变，3=彩虹
+UI primary accent color
+== UI 主强调色
+UI secondary accent color
+== UI 次强调色
+Update rate for the game (in Hz)
+== 游戏更新频率（单位：Hz）
+Update rate for the game when the window is inactive (in Hz)
+== 窗口未激活时的游戏更新频率（单位：Hz）
+URL to fetch custom communities from (must be https), empty to disable
+== 获取自定义社区的 URL（必须使用 https；留空以禁用）
+URL used to download community skins
+== 用于下载社区皮肤的 URL
+URL used to download maps (must start with https://)
+== 用于下载地图的 URL（必须以 https:// 开头）
+URL used to download skins
+== 用于下载皮肤的 URL
+Use 12 hour clock in local time
+== 使用本地时间的 12 小时制
+Use Cloudflare only; never fall back to the UDP relay
+== 仅使用 Cloudflare；永不回退到 UDP 中继
+Use compact row layout in Configs tab
+== 在“配置”标签页中使用紧凑行布局
+Use linear player and flying-hook interpolation independently of input mode
+== 独立于输入模式，使用线性玩家和飞钩插值
+Use native UI for IME (may cause IME to not work in fullscreen mode) (changing requires restart)
+== 使用原生 UI 处理输入法（可能导致全屏模式下输入法无法使用）（修改后需要重启）
+Use ninja skin, or darkened skin for frozen tees on hud
+== 在 HUD 中为冻结玩家使用忍者皮肤或变暗的皮肤
+Use rainbow team colors (reverts a DDNet change)
+== 使用彩虹队伍颜色（恢复 DDNet 的一项改动）
+Use separate hook and hammer highlight colors
+== 为钩子和锤子高亮分别使用不同颜色
+Use skin colors for frozen tees
+== 为冻结玩家使用皮肤颜色
+Use sound when rendering video
+== 录制视频时使用声音
+Use team colors for name plates
+== 名称板使用队伍颜色
+Use the compact modern weapon and jump HUD
+== 使用紧凑的现代武器和跳跃 HUD
+Use the interface accent color for finish progress in the HUD and Dynamic Island
+== 在 HUD 和灵动岛中使用界面强调色显示完成进度
+Use warlist for indicator
+== 使用战争列表作为指示器
+User interface scale in percent (menus, popups, browser)
+== 用户界面缩放比例（百分比；适用于菜单、弹窗和浏览器）
+Uses input for prediction before the next tick
+== 在下一 tick 前使用输入进行预测
+Vertical offset of the frozen tee HUD in pixels
+== 冻结玩家 HUD 的垂直偏移量（单位：像素）
+Vertical position for last notify as percentage of screen height
+== 上一条通知的垂直位置（占屏幕高度的百分比）
+Vertical sync (may cause delay)
+== 垂直同步（可能造成延迟）
+Visibility of ghosts (alpha value, 0 invisible, 100 fully visible)
+== 幽灵的可见度（Alpha 值，0=不可见，100=完全可见）
+Warn about team balance
+== 提示队伍人数平衡
+What language file to use
+== 使用的语言文件
+What level the DDRace binds are set to (this is automated, you don't need to use this)
+== DDRace 绑定的设置级别（此项会自动设置，无需手动使用）
+When enabled makes the vote UI small
+== 启用后缩小投票 UI
+Whether draw tiles layers when using custom background (entities)
+== 是否在使用自定义背景（实体）时绘制瓦片图层
+Whether dummy is firing (requires cl_dummy_control 1)
+== 是否让 dummy 开火（需要 cl_dummy_control 1）
+Whether dummy is hammering for a hammerfly
+== 是否让 dummy 使用锤子进行锤飞
+Whether dummy is hooking (requires cl_dummy_control 1)
+== 是否让 dummy 使用钩子（需要 cl_dummy_control 1）
+Whether dummy is jumping (requires cl_dummy_control 1)
+== 是否让 dummy 跳跃（需要 cl_dummy_control 1）
+Whether dummy or player should stop pressing keys when you switch (0 = off, 1 = dummy, 2 = player)
+== 切换时停止按键的对象（0=关闭，1=dummy，2=玩家）
+Whether dummy should copy your moves
+== 是否让 dummy 复制你的移动
+Whether dummy should switch to last weapon after hammerfly
+== 锤飞后 dummy 是否切换回上一个武器
+Whether ping is colored in scoreboard.
+== 是否在计分板中为延迟着色
+Whether there is unread news
+== 是否有未读新闻
+Whether to allow any resolution in game when zoom is allowed (buggy on Windows)
+== 是否允许在启用缩放时使用游戏中的任意分辨率（Windows 下可能有问题）
+Whether to auto fetch demo infos on refresh
+== 是否在刷新时自动获取录像信息
+Whether to show a freeze bar under frozen players to indicate the thaw time
+== 是否在冻结玩家下方显示冻结条以指示解冻时间
+Whether to show client IDs in scoreboard, chat and spectator menu
+== 是否在计分板、聊天和观战菜单中显示客户端 ID
+Whether to show scoreboard after death or not
+== 是否在死亡后显示计分板
+Whether you can control dummy at the same time (cl_dummy_jump, cl_dummy_fire, cl_dummy_hook)
+== 是否可以同时控制 dummy（cl_dummy_jump、cl_dummy_fire、cl_dummy_hook）
+Whether you control your player (0) or your dummy (1)
+== 控制玩家（0）还是 dummy（1）
+Width of background draw strokes
+== 背景绘制线条的宽度
+Width of others' hook collision line
+== 其他玩家钩子碰撞线的宽度
+Width of outline around freeze and deep
+== 冻结区和深水区外框的宽度
+Width of outline around hook and unhook
+== 钩子和脱钩外框的宽度
+Width of outline around kill
+== 击杀外框的宽度
+Width of outline around teleporters
+== 传送器外框的宽度
+Width of outline around unfreeze and undeep
+== 解冻区和非深水区外框的宽度
+Width of your own hook collision line
+== 自己钩子碰撞线的宽度
+Write the settings file on exit
+== 退出时写入设置文件
+Zoom to the current mouse target
+== 缩放到当前鼠标目标
+一键缩放的目标缩放（与默认缩放同刻度，10=原始）
+== 一键缩放目标值（与默认缩放使用相同刻度，10=原始）
+上行副本发送方式：0=背靠背（原版），1=错峰铺开（抗突发丢包，副本在约15毫秒内铺开）
+== 上行副本发送方式：0=背靠背（原版），1=错峰铺开（抗突发丢包，副本在约15毫秒内铺开）
+上行复制下限份数（默认1=正常时单发，只有探针测到未确认才升；设2=始终至少双发）
+== 上行复制最少份数（默认1=正常时只发送一份，只有探针检测到未确认时才增加；设为2=始终至少发送两份）
+冻结钩子高亮脚部颜色
+== 冻结钩子高亮脚部颜色
+冻结钩子高亮身体颜色
+== 冻结钩子高亮身体颜色
+冻结锤子高亮脚部颜色
+== 冻结锤子高亮脚部颜色
+冻结锤子高亮身体颜色
+== 冻结锤子高亮身体颜色
+冻结锤钩高亮脚部颜色
+== 冻结锤钩高亮脚部颜色
+冻结锤钩高亮身体颜色
+== 冻结锤钩高亮身体颜色
+地图信号轮盘（LoL式ping；0=关闭，同时不再解析他人信号）
+== 地图信号轮盘（LoL 风格 Ping；0=关闭，同时不再解析他人信号）
+快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+ 19=NovaPilot+ 20=Cloud+
+== 快速输入模式：0=Tater 1=Meow 2=Snow 3=Next 5=Salatik 6=Ancient 7=F 8=Best 9=Saiko 10=Delta 11=Cloud 12=Light 13=Azure 14=BestClient-Light Ancient 15=Fast (JuKKi) 16=NovaPilot 17=Tater+ 18=Meow+ 19=NovaPilot+ 20=Cloud+
+打开设置的玩家头顶齿轮颜色
+== 打开设置时玩家头顶齿轮的颜色
+未确认率达到该百分比就升到三发（默认5）
+== 未确认率达到该百分比时升为三发（默认5）
+未确认率达到该百分比就升到双发（默认1）
+== 未确认率达到该百分比时升为双发（默认1）
+独立往返探针开关（1=即使单发也测往返未确认率；0=停用探针，不改变复制上限/下限）
+== 独立往返探针开关（1=即使单发也测量往返未确认率；0=停用探针，不改变复制上限/下限）
+百度翻译开放平台 APP ID
+== 百度翻译开放平台 APP ID
+百度翻译开放平台密钥
+== 百度翻译开放平台密钥
+腾讯云机器翻译 SecretId
+== 腾讯云机器翻译 SecretId
+腾讯云机器翻译 SecretKey
+== 腾讯云机器翻译 SecretKey
+腾讯云机器翻译地域（如 ap-guangzhou）
+== 腾讯云机器翻译地域（如 ap-guangzhou）
+自适应上行复制上限（0=关闭，1=单发，2=最多双发，3=最多三发；依据独立探针未确认率）
+== 自适应上行复制上限（0=关闭，1=单发，2=最多双发，3=最多三发；依据独立探针的未确认率）
+观战指针常驻（1=自由视角常驻显示鼠标指针+被观战者暂停不隐藏；0=DDNet 原版行为）
+== 观战指针常驻（1=自由视角始终显示鼠标指针，且被观战者暂停时不隐藏；0=DDNet 原版行为）
+轮盘扇区→信号顺序（TC 设置 Ping 页可调）
+== 轮盘扇区→信号顺序（可在 TC 设置的 Ping 页面调整）
+错峰模式下副本间隔毫秒（默认4；仅 cl_dup_send_mode=1 时生效）
+== 错峰模式下副本间隔（单位：毫秒；默认4；仅 cl_dup_send_mode=1 时生效）
+降档前需要连续无丢包保持的秒数（默认30，防抖动）
+== 降档前需连续无丢包保持的秒数（默认30，用于防抖）
+默认缩放（浮点，10.0 为默认不缩放；注册上限 200 仅为让旧 int 存档值原样加载，首帧 ÷10 迁移后钳回 [0,20]）
+== 默认缩放（浮点数，10.0 表示默认不缩放；注册上限 200 仅用于让旧 int 存档值原样加载，首帧除以 10 迁移后钳制到 [0,20]）
+Run a console command before connect
+== 连接前运行控制台命令
+Run a console command on join
+== 加入时运行控制台命令

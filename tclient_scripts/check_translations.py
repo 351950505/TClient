@@ -14,6 +14,8 @@ v1.7.8.62 发布后玩家反馈 ME 页 Steam 区块显示英文原文。根因�
 退出码: 0 = 全部已有翻译, 1 = 有缺失
 """
 import argparse
+import csv
+import io
 import re
 import sys
 from collections import Counter
@@ -33,6 +35,12 @@ LINE_COMMENT_RE = re.compile(r"//[^\n]*")
 
 # 宏形式的 context 参数（如 DATA_VERSION_PATH）；按源码里的字面值展开。
 CONTEXT_MACROS = {"DATA_VERSION_PATH": "tclient/data_version.txt"}
+CONFIG_VARIABLE_PATHS = (
+    Path("src/engine/shared/config_variables.h"),
+    Path("src/engine/shared/config_variables_tclient.h"),
+)
+CONFIG_VARIABLE_RE = re.compile(r"^MACRO_CONFIG_(INT|FLOAT|COL|STR)\(")
+CONFIG_VARIABLE_HELP_CONTEXT = "ConfigVariableHelp"
 
 
 def strip_comments(text):
@@ -74,6 +82,70 @@ def collect_keys(repo):
                 raw_context = (match.group(2) or "").replace('\\"', '"')
                 keys[(key, CONTEXT_MACROS.get(raw_context, raw_context))] += 1
     return keys, scanned
+
+
+def parse_config_macro(line, path, line_number):
+    match = CONFIG_VARIABLE_RE.match(line)
+    if not match:
+        return None
+
+    kind = match.group(1)
+    start = match.end()
+    depth = 1
+    in_string = False
+    escaped = False
+    for index in range(start, len(line)):
+        char = line[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif char == "(":
+            depth += 1
+        elif char == ")":
+            depth -= 1
+            if depth == 0:
+                arguments = line[start:index].replace("\\n", "\\\\n")
+                try:
+                    fields = next(csv.reader(io.StringIO(arguments), skipinitialspace=True, escapechar="\\"))
+                except (csv.Error, StopIteration) as error:
+                    raise RuntimeError(f"failed to parse config variable at {path}:{line_number}") from error
+                expected = {"INT": 7, "FLOAT": 7, "COL": 5, "STR": 6}[kind]
+                if len(fields) != expected:
+                    raise RuntimeError(f"unexpected field count for config variable at {path}:{line_number}: {len(fields)}")
+                return kind, fields
+
+    raise RuntimeError(f"unterminated config variable at {path}:{line_number}")
+
+
+def collect_config_help_keys(repo):
+    keys = Counter()
+    for relpath in CONFIG_VARIABLE_PATHS:
+        path = repo / relpath
+        if not path.is_file():
+            continue
+        for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            parsed = parse_config_macro(line, relpath, line_number)
+            if parsed is None:
+                continue
+            kind, fields = parsed
+            if kind in ("INT", "FLOAT"):
+                script_name, flags, help_text = fields[1], fields[5], fields[6]
+            elif kind == "COL":
+                script_name, flags, help_text = fields[1], fields[3], fields[4]
+            else:
+                script_name, flags, help_text = fields[1], fields[4], fields[5]
+            if "CFGFLAG_CLIENT" not in flags.split(" | "):
+                continue
+            if not help_text:
+                raise RuntimeError(f"client config variable {script_name} has no help text at {relpath}:{line_number}")
+            keys[help_text] += 1
+    return keys
 
 
 def lookup_hit(entry, translated):
@@ -124,6 +196,9 @@ def main():
         return 1
 
     keys, scanned = collect_keys(repo)
+    config_help_keys = collect_config_help_keys(repo)
+    for key, count in config_help_keys.items():
+        keys[(key, CONFIG_VARIABLE_HELP_CONTEXT)] += count
     translated = collect_translated(lang_path)
     missing = sorted(entry for entry in keys if not lookup_hit(entry, translated))
 
@@ -137,6 +212,7 @@ def main():
         return 0 if not missing else 1
 
     print(f"scanned {scanned} files, {len(keys)} keys, {len(keys) - len(missing)} translated, {len(missing)} missing")
+    print(f"dynamic config help: {len(config_help_keys)} unique descriptions from {sum(config_help_keys.values())} client declarations")
     if missing:
         print("missing translations in " + str(LANG_RELPATH) + ":")
         for entry in missing:

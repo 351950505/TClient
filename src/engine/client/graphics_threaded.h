@@ -1112,6 +1112,20 @@ public:
 	void DeleteQuadContainer(int &ContainerIndex) override;
 	void RenderQuadContainer(int ContainerIndex, int QuadDrawNum) override;
 	void RenderQuadContainer(int ContainerIndex, int QuadOffset, int QuadDrawNum, bool ChangeWrapMode = true) override;
+	// 与 primex 着色器一致，在顶点副本上将顶点色和整体颜色相乘。
+	static void ScaleAndModulateQuadVertices(CCommandBuffer::SVertex *pVertices, int NumVertices, float ScaleX, float ScaleY, CCommandBuffer::SColor Tint)
+	{
+		const auto Modulate = [](unsigned char Channel, unsigned char Factor) {
+			return static_cast<unsigned char>((Channel * Factor + 127) / 255);
+		};
+		for(int n = 0; n < NumVertices; ++n)
+		{
+			pVertices[n].m_Pos.x *= ScaleX;
+			pVertices[n].m_Pos.y *= ScaleY;
+			auto &Color = pVertices[n].m_Color;
+			Color = {Modulate(Color.r, Tint.r), Modulate(Color.g, Tint.g), Modulate(Color.b, Tint.b), Modulate(Color.a, Tint.a)};
+		}
+	}
 	void RenderQuadContainerEx(int ContainerIndex, int QuadOffset, int QuadDrawNum, float X, float Y, float ScaleX = 1.f, float ScaleY = 1.f) override;
 	void RenderQuadContainerAsSprite(int ContainerIndex, int QuadOffset, float X, float Y, float ScaleX = 1.f, float ScaleY = 1.f) override;
 	void RenderQuadContainerAsSpriteMultiple(int ContainerIndex, int QuadOffset, int DrawCount, SRenderSpriteInfo *pRenderInfo) override;

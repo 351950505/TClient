@@ -860,18 +860,10 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 		return;
 	}
 
-	// 缓存容器（修复钩墙卡顿）：抓住期间钩点恒定，几何与颜色只在"选择砖块/
-	// 钩点/配置指纹"变化时重建一次；每帧只剩一次与瓦片地图同管线的缓冲容器
-	// 提交，不再把逐帧立即模式批次（无纹理管线切换 + 动态顶点缓冲）插进连续
-	// 渲染流。RGB 循环量化到 48 桶：默认速度下约 0.4 s 重建一次，桶间色差
-	// 肉眼不可辨。
-	// 64 位重建键，字段无重叠：透明度 0-6、光晕 7、预判模式 8。动态颜色不进键：
-	// 顶点色已白化（RGB=1），颜色由渲染时的整体调制（SetColor + 容器 Ex 路径，
-	// primex shader: FragClr = vertColor * gVerticesColor）承载，颜色每帧连续
-	// 变化零重建（彩虹钩同款管线）。
-	const unsigned long long Key = ((unsigned long long)(g_Config.m_TcHookTileHighlightOpacity & 0x7F) << 0) |
-		((unsigned long long)(g_Config.m_TcHookTileHighlightGlow & 1) << 7) |
-		((unsigned long long)(Predict ? 1 : 0) << 8);
+	// 渐变方向决定烘焙到容器的顶点 alpha。动态颜色在绘制时调制，无需重建。
+	const bool VerticalGradient = g_Config.m_TcHookTileHighlightGradient != 0;
+	const auto Key = tclient_hook_tile::HighlightCacheKey(g_Config.m_TcHookTileHighlightOpacity,
+		g_Config.m_TcHookTileHighlightGlow != 0, Predict, VerticalGradient);
 	// 预判模式的几何只依赖所选砖块与配置（梯度焦点取区域中心），不比较钩点，
 	// 准星在同一块砖内微动不会触发逐帧重建。
 	bool SameSelection = m_HookTileHighlightContainer != -1 &&
@@ -884,10 +876,11 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 			m_HookTileHighlightTileY[Index] == Selection.m_aTiles[Index].m_Y;
 	// 重建节流（tc_hook_tile_highlight_throttle，默认 0 关）：快速扫墙时落点连续
 	// 跨砖会频繁重建；节流窗口内沿用旧容器继续渲染（内容短暂滞后），窗口过后
-	// 一次重建到位。首次构建（容器不存在）不节流。
+	// 一次重建到位。首次构建和切换渐变方向时立即重建。
 	const float Now = Client()->LocalTime();
 	const float ThrottleSec = g_Config.m_TcHookTileHighlightThrottle / 1000.0f;
 	if(!SameSelection && m_HookTileHighlightContainer != -1 && ThrottleSec > 0.0f &&
+		tclient_hook_tile::CanThrottleRebuild(m_HookTileHighlightKey, Key) &&
 		Now - m_HookTileHighlightLastRebuild < ThrottleSec)
 		SameSelection = true;
 	if(!SameSelection)
@@ -930,7 +923,7 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 		const float GroupTop = MinY * 32.0f;
 		const float GroupHeight = std::max(1.0f, RegionH);
 		const auto FalloffAlpha = [&](vec2 Point) {
-			if(g_Config.m_TcHookTileHighlightGradient)
+			if(VerticalGradient)
 				return Alpha * (0.28f + 0.72f * std::clamp((Point.y - GroupTop) / GroupHeight, 0.0f, 1.0f));
 			const float T = std::clamp(distance(Point, Contact) / FalloffRadius, 0.0f, 1.0f);
 			const float V = T <= 0.55f ? 1.0f - 0.45f * (T / 0.55f) : 0.55f - 0.43f * ((T - 0.55f) / 0.45f);

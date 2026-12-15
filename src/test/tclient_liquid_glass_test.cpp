@@ -1,3 +1,5 @@
+#include "test.h"
+
 #include <engine/client.h>
 #include <engine/shared/config.h>
 
@@ -246,6 +248,121 @@ TEST(TClientLiquidGlass, BrowserFilterPresetJsonRoundTripAndClamping)
 	EXPECT_STRNE(vParsed[0].m_aId, vParsed[1].m_aId);
 }
 
+TEST(TClientLiquidGlass, BrowserFilterPresetLimitRequiresExplicitTarget)
+{
+	using namespace TClientBrowserFilters;
+	CTestInfo Info;
+	Info.m_DeleteTestStorageFilesOnSuccess = true;
+	auto pStorage = Info.CreateTestStorage();
+	ASSERT_NE(pStorage, nullptr);
+	std::vector<SFilterPreset> vPresets(MAX_PRESETS - 1);
+	for(int i = 0; i < MAX_PRESETS - 1; ++i)
+	{
+		str_format(vPresets[i].m_aId, sizeof(vPresets[i].m_aId), "preset_%d", i + 1);
+		str_format(vPresets[i].m_aName, sizeof(vPresets[i].m_aName), "Old %d", i + 1);
+	}
+	SFilterPreset Draft;
+	str_copy(Draft.m_aName, "Last");
+	ASSERT_EQ(SavePreset(*pStorage, vPresets, Draft, "", "Preset"), ESaveResult::SAVED);
+	ASSERT_EQ(vPresets.size(), static_cast<size_t>(MAX_PRESETS));
+	EXPECT_STREQ(Draft.m_aId, "preset_24");
+	const auto vOriginal = vPresets;
+	str_copy(Draft.m_aName, "  New  ");
+	Draft.m_MinPlayers = 4;
+	EXPECT_EQ(SavePreset(*pStorage, vPresets, Draft, "", "Preset"), ESaveResult::FULL);
+	EXPECT_STREQ(Draft.m_aName, "  New  ");
+	EXPECT_STREQ(Draft.m_aId, "preset_24");
+	EXPECT_EQ(SerializePresetsJson(vPresets), SerializePresetsJson(vOriginal));
+	EXPECT_EQ(SavePreset(*pStorage, vPresets, Draft, "missing", "Preset"), ESaveResult::FAILED);
+	ASSERT_EQ(SavePreset(*pStorage, vPresets, Draft, vPresets[5].m_aId, "Preset"), ESaveResult::SAVED);
+	EXPECT_STREQ(Draft.m_aId, "preset_6");
+	EXPECT_STREQ(Draft.m_aName, "New");
+	auto vExpected = vOriginal;
+	vExpected[5] = Draft;
+	EXPECT_EQ(SerializePresetsJson(vPresets), SerializePresetsJson(vExpected));
+	Draft.m_MinPlayers = 8;
+	ASSERT_EQ(SavePreset(*pStorage, vPresets, Draft, Draft.m_aId, "Preset"), ESaveResult::SAVED);
+	EXPECT_EQ(vPresets[5].m_MinPlayers, 8);
+	char *pJson = pStorage->ReadFileStr(PRESETS_FILENAME, IStorage::TYPE_SAVE);
+	ASSERT_NE(pJson, nullptr);
+	std::vector<SFilterPreset> vReloaded;
+	EXPECT_TRUE(ParsePresetsJson(pJson, str_length(pJson), vReloaded));
+	free(pJson);
+	EXPECT_EQ(SerializePresetsJson(vReloaded), SerializePresetsJson(vPresets));
+}
+
+TEST(TClientLiquidGlass, BrowserFilterPresetFailedWriteKeepsFileListAndDraft)
+{
+	using namespace TClientBrowserFilters;
+	CTestInfo Info;
+	Info.m_DeleteTestStorageFilesOnSuccess = true;
+	auto pStorage = Info.CreateTestStorage();
+	ASSERT_NE(pStorage, nullptr);
+	std::vector<SFilterPreset> vPresets;
+	SFilterPreset Draft;
+	str_copy(Draft.m_aName, "Original");
+	ASSERT_EQ(SavePreset(*pStorage, vPresets, Draft, "", "Preset"), ESaveResult::SAVED);
+	const std::string Original = SerializePresetsJson(vPresets);
+	char aTempFilename[128];
+	IStorage::FormatTmpPath(aTempFilename, sizeof(aTempFilename), PRESETS_FILENAME);
+	ASSERT_TRUE(pStorage->CreateFolder(aTempFilename, IStorage::TYPE_SAVE));
+	str_copy(Draft.m_aName, "  Edited  ");
+	Draft.m_SortMode = SORT_PLAYERS_DESC;
+	EXPECT_EQ(SavePreset(*pStorage, vPresets, Draft, Draft.m_aId, "Preset"), ESaveResult::FAILED);
+	EXPECT_EQ(SavePreset(*pStorage, vPresets, Draft, "", "Preset"), ESaveResult::FAILED);
+	EXPECT_FALSE(DeletePreset(*pStorage, vPresets, 0));
+	EXPECT_EQ(SerializePresetsJson(vPresets), Original);
+	EXPECT_STREQ(Draft.m_aName, "  Edited  ");
+	EXPECT_STREQ(Draft.m_aId, "preset_1");
+	EXPECT_EQ(Draft.m_SortMode, SORT_PLAYERS_DESC);
+	char *pJson = pStorage->ReadFileStr(PRESETS_FILENAME, IStorage::TYPE_SAVE);
+	ASSERT_NE(pJson, nullptr);
+	EXPECT_STREQ(pJson, Original.c_str());
+	free(pJson);
+	ASSERT_TRUE(pStorage->RemoveFolder(aTempFilename, IStorage::TYPE_SAVE));
+	EXPECT_TRUE(DeletePreset(*pStorage, vPresets, 0));
+	EXPECT_TRUE(vPresets.empty());
+	ASSERT_TRUE(pStorage->RemoveFile(PRESETS_FILENAME, IStorage::TYPE_SAVE));
+	ASSERT_TRUE(pStorage->CreateFolder(PRESETS_FILENAME, IStorage::TYPE_SAVE));
+	EXPECT_EQ(SavePreset(*pStorage, vPresets, Draft, "", "Preset"), ESaveResult::FAILED);
+	EXPECT_FALSE(pStorage->FileExists(aTempFilename, IStorage::TYPE_SAVE));
+	EXPECT_TRUE(pStorage->FolderExists(PRESETS_FILENAME, IStorage::TYPE_SAVE));
+	EXPECT_TRUE(vPresets.empty());
+}
+
+TEST(TClientLiquidGlass, BrowserFilterPreviewUsesCategoryAndDraft)
+{
+	using namespace TClientBrowserFilters;
+	CServerInfo aServers[4] = {};
+	str_copy(aServers[0].m_aName, "GoRes server");
+	str_copy(aServers[1].m_aMap, "Gores map");
+	str_copy(aServers[2].m_aGameType, "GORES");
+	str_copy(aServers[3].m_aCommunityCountry, "Gores");
+	aServers[0].m_NumFilteredPlayers = 4;
+	aServers[1].m_NumFilteredPlayers = 2;
+	aServers[2].m_NumFilteredPlayers = 6;
+	aServers[3].m_NumFilteredPlayers = 8;
+	SFilterPreset Active;
+	Active.m_MinPlayers = 7;
+	SFilterPreset Draft;
+	Draft.m_MinPlayers = 4;
+	int CategoryCount = 0;
+	int Preview = 0;
+	for(const auto &Server : aServers)
+	{
+		const bool Matches = MatchesBrowserFilter(Server, 64, "gores", &Draft, &CategoryCount);
+		EXPECT_EQ(Matches, MatchesBrowserFilter(Server, 64, "gores", &Draft));
+		EXPECT_FALSE(MatchesBrowserFilter(Server, 64, "gores", &Active));
+		if(Matches)
+			++Preview;
+	}
+	EXPECT_EQ(CategoryCount, 3);
+	EXPECT_EQ(Preview, 2);
+	EXPECT_TRUE(MatchesBrowserFilter(aServers[1], 64, "gores", nullptr));
+	EXPECT_TRUE(MatchesBrowserFilter(aServers[3], 64, "", &Draft));
+	EXPECT_FALSE(MatchesBrowserFilter(aServers[3], 64, "gores", nullptr));
+}
+
 TEST(TClientLiquidGlass, BrowserFilterPresetMatchesRulesAndSortOrder)
 {
 	CServerInfo Server = {};
@@ -319,9 +436,10 @@ TEST(TClientLiquidGlass, BrowserFilterPresetMatchesRulesAndSortOrder)
 	EXPECT_EQ(Order, 0);
 
 		// Layout spec §5.16 / §7.2 constants & safe defaults
-		EXPECT_LE(TClientBrowserFilters::SERVER_LIST_ROW_HEIGHT_CSS, 26.0f);
-		EXPECT_GE(TClientBrowserFilters::SERVER_LIST_ROW_HEIGHT_CSS, 22.0f);
-		EXPECT_LE(TClientBrowserFilters::SERVER_LIST_ROW_GAP_CSS, 2.5f);
+		EXPECT_FLOAT_EQ(TClientBrowserFilters::SERVER_LIST_ROW_HEIGHT_CSS, 24.0f);
+		EXPECT_FLOAT_EQ(TClientBrowserFilters::SERVER_LIST_ROW_GAP_CSS, 2.0f);
+		EXPECT_FLOAT_EQ(TClientBrowserFilters::SERVER_LIST_BADGE_FONT_CSS, 10.5f);
+		EXPECT_FLOAT_EQ(TClientBrowserFilters::SERVER_LIST_BADGE_HEIGHT_CSS, 17.0f);
 		EXPECT_GE(TClientBrowserFilters::SERVER_LIST_NAME_FONT_CSS, 11.0f);
 		EXPECT_LE(TClientBrowserFilters::INSPECTOR_PANEL_WIDTH_CSS, 264.0f);
 		EXPECT_EQ(DefaultConfig::TcBrInspectorCollapsed, 0);

@@ -1,12 +1,14 @@
 #ifndef GAME_CLIENT_COMPONENTS_TCLIENT_BROWSER_FILTER_PRESETS_H
 #define GAME_CLIENT_COMPONENTS_TCLIENT_BROWSER_FILTER_PRESETS_H
 
+#include <base/io.h>
 #include <base/str.h>
 
 #include <engine/friends.h>
 #include <engine/serverbrowser.h>
 #include <engine/shared/json.h>
 #include <engine/shared/jsonwriter.h>
+#include <engine/storage.h>
 
 #include <algorithm>
 #include <string>
@@ -24,7 +26,7 @@ namespace TClientBrowserFilters
 		inline constexpr float SERVER_LIST_ROW_ROUNDING_CSS = 7.0f;
 		inline constexpr float SERVER_LIST_NAME_FONT_CSS = 11.5f;
 		inline constexpr float SERVER_LIST_CELL_FONT_CSS = 11.0f;
-		inline constexpr float SERVER_LIST_BADGE_FONT_CSS = 9.5f;
+		inline constexpr float SERVER_LIST_BADGE_FONT_CSS = 10.5f;
 		inline constexpr float SERVER_LIST_BADGE_HEIGHT_CSS = 17.0f;
 		inline constexpr float SERVER_LIST_ICON_FONT_CSS = 11.5f;
 		inline constexpr float SERVER_LIST_COMMUNITY_ICON_CSS = 15.0f;
@@ -292,6 +294,18 @@ namespace TClientBrowserFilters
 		return true;
 	}
 
+	inline bool MatchesBrowserFilter(const CServerInfo &Server, int MaxCapacity, const char *pCategory, const SFilterPreset *pPreset, int *pCategoryCount = nullptr)
+	{
+		if(pCategory[0] != '\0' &&
+			!str_utf8_find_nocase(Server.m_aName, pCategory) &&
+			!str_utf8_find_nocase(Server.m_aMap, pCategory) &&
+			!str_utf8_find_nocase(Server.m_aGameType, pCategory))
+			return false;
+		if(pCategoryCount)
+			++*pCategoryCount;
+		return !pPreset || MatchesServer(Server, MaxCapacity, *pPreset);
+	}
+
 	inline void ApplyPresetSort(const SFilterPreset &Preset, int &BrSort, int &BrSortOrder)
 	{
 		switch(Preset.m_SortMode)
@@ -401,6 +415,72 @@ namespace TClientBrowserFilters
 		Writer.EndArray();
 		Writer.EndObject();
 		return Writer.GetOutputString();
+	}
+
+	inline bool WritePresets(IStorage &Storage, const std::vector<SFilterPreset> &vPresets)
+	{
+		const std::string Json = SerializePresetsJson(vPresets);
+		char aTempFilename[128];
+		IStorage::FormatTmpPath(aTempFilename, sizeof(aTempFilename), PRESETS_FILENAME);
+		IOHANDLE File = Storage.OpenFile(aTempFilename, IOFLAG_WRITE, IStorage::TYPE_SAVE);
+		if(!File)
+			return false;
+
+		const bool Written = io_write(File, Json.data(), static_cast<unsigned>(Json.size())) == Json.size() && io_sync(File) == 0;
+		const bool Closed = io_close(File) == 0;
+		if(Written && Closed && Storage.RenameFile(aTempFilename, PRESETS_FILENAME, IStorage::TYPE_SAVE))
+			return true;
+		Storage.RemoveFile(aTempFilename, IStorage::TYPE_SAVE);
+		return false;
+	}
+
+	enum class ESaveResult
+	{
+		SAVED,
+		FULL,
+		FAILED,
+	};
+
+	// 空 ID 只允许新增。编辑和确认替换必须指向仍然存在的方案。
+	inline ESaveResult SavePreset(IStorage &Storage, std::vector<SFilterPreset> &vPresets, SFilterPreset &Draft, const char *pTargetId, const char *pDefaultName)
+	{
+		const bool Add = pTargetId[0] == '\0';
+		if(Add && static_cast<int>(vPresets.size()) >= MAX_PRESETS)
+			return ESaveResult::FULL;
+		const int Index = Add ? static_cast<int>(vPresets.size()) : FindPresetIndexById(vPresets, pTargetId);
+		if(Index < 0)
+			return ESaveResult::FAILED;
+
+		auto vNext = vPresets;
+		if(Add)
+			vNext.emplace_back();
+		SFilterPreset &Next = vNext[Index];
+		Next = Draft;
+		if(Add)
+			MakeUniqueId(vPresets, Next.m_aId, sizeof(Next.m_aId));
+		else
+			str_copy(Next.m_aId, pTargetId);
+		Detail::TrimToken(Draft.m_aName, Next.m_aName, sizeof(Next.m_aName));
+		if(Next.m_aName[0] == '\0')
+			str_format(Next.m_aName, sizeof(Next.m_aName), "%s %d", pDefaultName, Index + 1);
+
+		if(!WritePresets(Storage, vNext))
+			return ESaveResult::FAILED;
+		vPresets.swap(vNext);
+		Draft = vPresets[Index];
+		return ESaveResult::SAVED;
+	}
+
+	inline bool DeletePreset(IStorage &Storage, std::vector<SFilterPreset> &vPresets, int Index)
+	{
+		if(Index < 0 || Index >= static_cast<int>(vPresets.size()))
+			return false;
+		auto vNext = vPresets;
+		vNext.erase(vNext.begin() + Index);
+		if(!WritePresets(Storage, vNext))
+			return false;
+		vPresets.swap(vNext);
+		return true;
 	}
 
 	inline bool ParsePresetsJson(const char *pJsonText, size_t Length, std::vector<SFilterPreset> &vOutPresets)

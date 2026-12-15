@@ -35,9 +35,7 @@ void CMenus::RenderSettingsSound(CUIRect MainView)
 			if(s_SoundScroll.AddRect(Head))
 			{
 				Head.VSplitLeft(Px(4.0f), nullptr, &Head);
-				TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
-				Ui()->DoLabel(&Head, pTitle, Px(11.0f), TEXTALIGN_ML);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				DoSettingsGroupTitle(Head, pTitle, 11.0f);
 			}
 			CUIRect Card;
 			Col.HSplitTop(Rows * RowH + 2.0f * PadY, &Card, &Col);

@@ -461,21 +461,15 @@ static ColorRGBA GetPingTextColor(int Latency)
 		int NumServers = ServerBrowser()->NumSortedServers();
 		static std::vector<int> s_vCustomCategoryServers;
 		s_vCustomCategoryServers.clear();
-		const bool FilterCustomCategory = LiquidGlass && m_MenuPage == PAGE_INTERNET && m_aBrowserCustomFilter[0] != '\0';
+		const char *pCategory = LiquidGlass ? BrowserFilterCategory() : "";
 		const TClientBrowserFilters::SFilterPreset *pActivePreset = LiquidGlass ? ActiveBrowserFilterPreset() : nullptr;
-		const bool FilterBySubset = FilterCustomCategory || pActivePreset != nullptr;
+		const bool FilterBySubset = pCategory[0] != '\0' || pActivePreset != nullptr;
 		if(FilterBySubset)
 		{
 			for(int ServerIndex = 0; ServerIndex < ServerBrowser()->NumSortedServers(); ++ServerIndex)
 			{
 				const CServerInfo *pServer = ServerBrowser()->SortedGet(ServerIndex);
-				if(FilterCustomCategory &&
-					!str_utf8_find_nocase(pServer->m_aName, m_aBrowserCustomFilter) &&
-					!str_utf8_find_nocase(pServer->m_aMap, m_aBrowserCustomFilter) &&
-					!str_utf8_find_nocase(pServer->m_aGameType, m_aBrowserCustomFilter))
-					continue;
-				if(pActivePreset != nullptr &&
-					!TClientBrowserFilters::MatchesServer(*pServer, ServerBrowser()->Max(*pServer), *pActivePreset))
+				if(!TClientBrowserFilters::MatchesBrowserFilter(*pServer, ServerBrowser()->Max(*pServer), pCategory, pActivePreset))
 					continue;
 				s_vCustomCategoryServers.push_back(ServerIndex);
 			}
@@ -900,7 +894,7 @@ static ColorRGBA GetPingTextColor(int Latency)
 		}
 
 		const int NewSelectedListIndex = s_ListBox.DoEnd();
-		const int NewSelected = in_range(NewSelectedListIndex, 0, NumServers - 1) ? (FilterCustomCategory ? s_vCustomCategoryServers[NewSelectedListIndex] : NewSelectedListIndex) : -1;
+		const int NewSelected = in_range(NewSelectedListIndex, 0, NumServers - 1) ? (FilterBySubset ? s_vCustomCategoryServers[NewSelectedListIndex] : NewSelectedListIndex) : -1;
 		if(NewSelected != m_SelectedIndex)
 		{
 			m_SelectedIndex = NewSelected;
@@ -1698,8 +1692,9 @@ void CMenus::RenderServerbrowserInfo(CUIRect View)
 				const bool IsFav = pSelectedServer && pSelectedServer->m_Favorite != TRISTATE::NONE;
 				static CButtonContainer s_FavBtn, s_JoinBtn;
 				const CUIRect FavDraw = TClientLiquidGlass::ScaleRectCenter(FavBtn, TClientLiquidGlass::SamplePressScale(&s_FavBtn, Ui()->CheckActiveItem(&s_FavBtn), Ui()->HotItem() == &s_FavBtn));
-					const ColorRGBA FavBg = IsFav ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.24f) : ColorRGBA(1.0f, 1.0f, 1.0f, Ui()->HotItem() == &s_FavBtn ? 0.16f : 0.085f);
-					TClientLiquidGlass::DrawOutlinedPill(Graphics(), FavDraw, FavBg, IsFav ? TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.18f), IGraphics::CORNER_ALL, FavDraw.h * 0.5f, 1.0f);
+				const bool FavHot = Ui()->HotItem() == &s_FavBtn;
+				const ColorRGBA FavBg(1.0f, 1.0f, 1.0f, IsFav ? (FavHot ? 0.25f : 0.20f) : (FavHot ? 0.16f : 0.085f));
+				TClientLiquidGlass::DrawOutlinedPill(Graphics(), FavDraw, FavBg, ColorRGBA(1.0f, 1.0f, 1.0f, IsFav ? 0.36f : 0.18f), IGraphics::CORNER_ALL, FavDraw.h * 0.5f, 1.0f);
 				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
 				Ui()->DoLabel(&FavDraw, IsFav ? TCLocalize("Favorited ★") : Localize("Favorite"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
@@ -1717,9 +1712,7 @@ void CMenus::RenderServerbrowserInfo(CUIRect View)
 				}
 
 				const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtn, TClientLiquidGlass::SamplePressScale(&s_JoinBtn, Ui()->CheckActiveItem(&s_JoinBtn), Ui()->HotItem() == &s_JoinBtn));
-				TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
-				if(Ui()->HotItem() == &s_JoinBtn)
-					JoinDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+				TClientLiquidGlass::DrawPillButton(Graphics(), JoinDraw, Ui()->HotItem() == &s_JoinBtn, false, g_Config.m_TcUiLiquidGlass);
 				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
 				Ui()->DoLabel(&JoinDraw, TCLocalize("Connect server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
@@ -2637,28 +2630,9 @@ void CMenus::EnsureBrowserFilterPresetsLoaded()
 	}
 }
 
-void CMenus::SaveBrowserFilterPresets()
+const char *CMenus::BrowserFilterCategory() const
 {
-	const std::string Json = TClientBrowserFilters::SerializePresetsJson(m_vBrowserFilterPresets);
-	char aTempFilename[128];
-	str_format(aTempFilename, sizeof(aTempFilename), "%s.tmp", TClientBrowserFilters::PRESETS_FILENAME);
-	IOHANDLE File = Storage()->OpenFile(aTempFilename, IOFLAG_WRITE, IStorage::TYPE_SAVE);
-	if(!File)
-		return;
-	const unsigned Written = io_write(File, Json.data(), Json.size());
-	const bool Closed = io_close(File) == 0;
-	if(Written == Json.size() && Closed)
-	{
-		if(!Storage()->RenameFile(aTempFilename, TClientBrowserFilters::PRESETS_FILENAME, IStorage::TYPE_SAVE))
-		{
-			IOHANDLE DirectFile = Storage()->OpenFile(TClientBrowserFilters::PRESETS_FILENAME, IOFLAG_WRITE, IStorage::TYPE_SAVE);
-			if(DirectFile)
-			{
-				io_write(DirectFile, Json.data(), Json.size());
-				io_close(DirectFile);
-			}
-		}
-	}
+	return m_MenuPage == PAGE_INTERNET ? m_aBrowserCustomFilter : "";
 }
 
 const TClientBrowserFilters::SFilterPreset *CMenus::ActiveBrowserFilterPreset() const
@@ -2687,6 +2661,10 @@ void CMenus::SyncBrowserFilterDraftInputs()
 
 void CMenus::LoadBrowserFilterDraftFromPreset(const TClientBrowserFilters::SFilterPreset *pPreset)
 {
+	m_BrowserFilterDeleteArmed = false;
+	m_BrowserFilterSaveFailed = false;
+	m_BrowserFilterReplacing = false;
+	m_BrowserFilterReplaceIndex = -1;
 	if(pPreset != nullptr)
 		m_BrowserFilterDraft = *pPreset;
 	else
@@ -2706,7 +2684,6 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 	}
 	Scrim.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.28f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(18.0f));
 	static CButtonContainer s_ScrimCloseBtn;
-	static char s_aConfirmDeleteId[64] = {};
 
 	const float PopW = std::min(TClientLiquidGlass::Px(584.0f), MainView.w - TClientLiquidGlass::Px(12.0f));
 	const float PopH = std::min(TClientLiquidGlass::Px(482.0f), MainView.h - (AnchorRect.y + AnchorRect.h - MainView.y) - TClientLiquidGlass::Px(10.0f));
@@ -2718,7 +2695,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 
 	if(!Ui()->MouseInside(&Popover) && Ui()->DoButtonLogic(&s_ScrimCloseBtn, 0, &Scrim, BUTTONFLAG_LEFT))
 	{
-		s_aConfirmDeleteId[0] = '\0';
+		m_BrowserFilterDeleteArmed = false;
 		m_BrowserFilterPopoverOpen = false;
 		return;
 	}
@@ -2739,11 +2716,12 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 	m_BrowserFilterDraft.m_MinPlayers = ParseOptionalInt(m_aBrowserFilterMinPlayersInput, 1, 128);
 
 	int DraftMatches = 0;
-	const int BaseServers = ServerBrowser()->NumSortedServers();
-	for(int i = 0; i < BaseServers; ++i)
+	int BaseServers = 0;
+	const char *pCategory = BrowserFilterCategory();
+	for(int i = 0; i < ServerBrowser()->NumSortedServers(); ++i)
 	{
 		const CServerInfo *pSrv = ServerBrowser()->SortedGet(i);
-		if(TClientBrowserFilters::MatchesServer(*pSrv, ServerBrowser()->Max(*pSrv), m_BrowserFilterDraft))
+		if(TClientBrowserFilters::MatchesBrowserFilter(*pSrv, ServerBrowser()->Max(*pSrv), pCategory, &m_BrowserFilterDraft, &BaseServers))
 			++DraftMatches;
 	}
 
@@ -2753,17 +2731,27 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 
 	// Apple HIG liquid-glass.md › Color on glass & buttons.md › Style：
 	// 选项胶囊使用单色抬升选中态（而非大面积饱和色块），将品牌强调色留给单一主按钮「保存并应用」。
-	auto DrawSelectablePill = [&](CButtonContainer *pId, const CUIRect &Rect, const char *pLabel, bool Active, float FontPx = 11.0f) -> bool {
+	auto DrawSelectablePill = [&](CButtonContainer *pId, const CUIRect &Rect, const char *pLabel, bool Active, float FontPx = 11.0f, bool Editing = false) -> bool {
 		const bool Hot = Ui()->HotItem() == pId;
 		const CUIRect DrawRect = TClientLiquidGlass::ScaleRectCenter(Rect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot));
 		const ColorRGBA Fill = Active ? ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.25f : 0.20f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.12f : 0.055f);
 		const ColorRGBA Rim = Active ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.36f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.20f : 0.10f);
 		TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawRect, Fill, Rim, IGraphics::CORNER_ALL, DrawRect.h * 0.5f, 1.0f);
 		TextRender()->TextColor(Active ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.80f));
+		CUIRect TextRect = DrawRect;
+		if(Editing && DrawRect.w >= TClientLiquidGlass::Px(36.0f))
+		{
+			CUIRect Icon;
+			TextRect.VSplitLeft(TClientLiquidGlass::Px(19.0f), &Icon, &TextRect);
+			Icon.VSplitLeft(TClientLiquidGlass::Px(4.0f), nullptr, &Icon);
+			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			Ui()->DoLabel(&Icon, FontIcon::PENCIL, TClientLiquidGlass::Px(10.5f), TEXTALIGN_MC);
+			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		}
 		SLabelProperties Props;
-		Props.m_MaxWidth = std::max(0.0f, DrawRect.w - TClientLiquidGlass::Px(8.0f));
+		Props.m_MaxWidth = std::max(0.0f, TextRect.w - TClientLiquidGlass::Px(8.0f));
 		Props.m_EllipsisAtEnd = true;
-		Ui()->DoLabel(&DrawRect, pLabel, TClientLiquidGlass::Px(FontPx), TEXTALIGN_MC, Props);
+		Ui()->DoLabel(&TextRect, pLabel, TClientLiquidGlass::Px(FontPx), TEXTALIGN_MC, Props);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		return Ui()->DoButtonLogic(pId, 0, &Rect, BUTTONFLAG_LEFT) != 0;
 	};
@@ -2793,7 +2781,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		HeadRow.VSplitRight(TClientLiquidGlass::Px(28.0f), &HeadRow, &CloseBtn);
 		HeadRow.VSplitRight(TClientLiquidGlass::Px(6.0f), &HeadRow, nullptr);
 		const bool HasActivePreset = ActiveBrowserFilterPreset() != nullptr;
-		if(HasActivePreset)
+		if(HasActivePreset && !m_BrowserFilterReplacing)
 		{
 			HeadRow.VSplitRight(TClientLiquidGlass::Px(74.0f), &HeadRow, &ClearActiveBtn);
 			HeadRow.VSplitRight(TClientLiquidGlass::Px(6.0f), &HeadRow, nullptr);
@@ -2801,7 +2789,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 			if(DrawSelectablePill(&s_ClearActiveBtn, ClearActiveBtn, TCLocalize("Disable filter"), false, 11.0f))
 			{
 				g_Config.m_TcBrActiveFilterPreset[0] = '\0';
-				s_aConfirmDeleteId[0] = '\0';
+				m_BrowserFilterDeleteArmed = false;
 			}
 		}
 
@@ -2811,8 +2799,35 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		HeadRow.VSplitRight(BadgeW, &TitleR, &MatchBadge);
 		TitleR.VSplitRight(TClientLiquidGlass::Px(8.0f), &TitleR, nullptr);
 
-		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
-		Ui()->DoLabel(&TitleR, TCLocalize("Custom filter rules"), TClientLiquidGlass::Px(14.5f), TEXTALIGN_ML);
+		if(m_BrowserFilterSaveFailed)
+		{
+			SLabelProperties Props;
+			Props.m_MaxWidth = TitleR.w;
+			Props.m_EllipsisAtEnd = true;
+			TextRender()->TextColor(ColorRGBA(1.0f, 0.482f, 0.447f, 1.0f));
+			Ui()->DoLabel(&TitleR, TCLocalize("Save failed. Check folder permissions and free space, then retry."), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML, Props);
+		}
+		else
+		{
+			const char *pTitle = TCLocalize("Custom filter rules");
+			const float TitleFont = TClientLiquidGlass::Px(14.5f);
+			SLabelProperties Props;
+			Props.m_EllipsisAtEnd = true;
+			if(const auto *pActive = ActiveBrowserFilterPreset())
+			{
+				const float TitleWidth = TextRender()->TextWidth(TitleFont, pTitle) + TClientLiquidGlass::Px(12.0f);
+				CUIRect StatusR;
+				TitleR.VSplitLeft(std::min(TitleWidth, TitleR.w * 0.5f), &TitleR, &StatusR);
+				char aStatus[160];
+				str_format(aStatus, sizeof(aStatus), TCLocalize("In use · %s"), pActive->m_aName);
+				Props.m_MaxWidth = std::max(0.0f, StatusR.w);
+				TextRender()->TextColor(ColorRGBA(0.949f, 0.957f, 0.980f, 0.84f));
+				Ui()->DoLabel(&StatusR, aStatus, TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML, Props);
+			}
+			Props.m_MaxWidth = std::max(0.0f, TitleR.w - TClientLiquidGlass::Px(6.0f));
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+			Ui()->DoLabel(&TitleR, pTitle, TitleFont, TEXTALIGN_ML, Props);
+		}
 
 		CUIRect BadgePill = MatchBadge;
 		BadgePill.HMargin(TClientLiquidGlass::Px(3.0f), &BadgePill);
@@ -2824,7 +2839,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		static CButtonContainer s_ClosePopBtn;
 		if(DrawSelectablePill(&s_ClosePopBtn, CloseBtn, "×", false, 13.0f))
 		{
-			s_aConfirmDeleteId[0] = '\0';
+			m_BrowserFilterDeleteArmed = false;
 			m_BrowserFilterPopoverOpen = false;
 			return;
 		}
@@ -2846,41 +2861,42 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 		const int EditingExistingIdx = TClientBrowserFilters::FindPresetIndexById(m_vBrowserFilterPresets, m_BrowserFilterDraft.m_aId);
-		if(EditingExistingIdx >= 0)
+		if(!m_BrowserFilterReplacing && EditingExistingIdx >= 0)
 		{
-			const bool Armed = str_comp(s_aConfirmDeleteId, m_BrowserFilterDraft.m_aId) == 0;
+			const bool Armed = m_BrowserFilterDeleteArmed;
 			const float DelW = Armed ? TClientLiquidGlass::Px(68.0f) : TClientLiquidGlass::Px(50.0f);
 			SavedRow.VSplitRight(DelW, &SavedRow, &DelBtn);
 			SavedRow.VSplitRight(TClientLiquidGlass::Px(5.0f), &SavedRow, nullptr);
 			static CButtonContainer s_DelPresetBtn;
 			if(DrawDestructivePill(&s_DelPresetBtn, DelBtn, Armed ? TCLocalize("Confirm?") : Localize("Delete"), Armed, 11.0f))
 			{
-				if(!Armed)
+				m_BrowserFilterDeleteArmed = !Armed;
+				if(Armed)
 				{
-					str_copy(s_aConfirmDeleteId, m_BrowserFilterDraft.m_aId);
-				}
-				else
-				{
-					s_aConfirmDeleteId[0] = '\0';
-					const bool WasActive = str_comp(g_Config.m_TcBrActiveFilterPreset, m_vBrowserFilterPresets[EditingExistingIdx].m_aId) == 0;
-					m_vBrowserFilterPresets.erase(m_vBrowserFilterPresets.begin() + EditingExistingIdx);
-					if(WasActive)
-						g_Config.m_TcBrActiveFilterPreset[0] = '\0';
-					SaveBrowserFilterPresets();
-					LoadBrowserFilterDraftFromPreset(m_vBrowserFilterPresets.empty() ? nullptr : &m_vBrowserFilterPresets[0]);
+					const bool WasActive = str_comp(g_Config.m_TcBrActiveFilterPreset, m_BrowserFilterDraft.m_aId) == 0;
+					if(TClientBrowserFilters::DeletePreset(*Storage(), m_vBrowserFilterPresets, EditingExistingIdx))
+					{
+						if(WasActive)
+							g_Config.m_TcBrActiveFilterPreset[0] = '\0';
+						LoadBrowserFilterDraftFromPreset(m_vBrowserFilterPresets.empty() ? nullptr : &m_vBrowserFilterPresets[0]);
+					}
+					else
+						m_BrowserFilterSaveFailed = true;
 				}
 			}
 		}
 
-		SavedRow.VSplitRight(TClientLiquidGlass::Px(58.0f), &SavedRow, &NewBtn);
-		SavedRow.VSplitRight(TClientLiquidGlass::Px(6.0f), &SavedRow, nullptr);
-		static CButtonContainer s_NewPresetBtn;
-		if(DrawSelectablePill(&s_NewPresetBtn, NewBtn, TCLocalize("+ New"), m_BrowserFilterDraft.m_aId[0] == '\0', 11.0f))
+		if(!m_BrowserFilterReplacing)
 		{
-			s_aConfirmDeleteId[0] = '\0';
-			LoadBrowserFilterDraftFromPreset(nullptr);
-			str_format(m_BrowserFilterDraft.m_aName, sizeof(m_BrowserFilterDraft.m_aName), "%s %d", TCLocalize("Preset"), static_cast<int>(m_vBrowserFilterPresets.size()) + 1);
-			SyncBrowserFilterDraftInputs();
+			SavedRow.VSplitRight(TClientLiquidGlass::Px(58.0f), &SavedRow, &NewBtn);
+			SavedRow.VSplitRight(TClientLiquidGlass::Px(6.0f), &SavedRow, nullptr);
+			static CButtonContainer s_NewPresetBtn;
+			if(DrawSelectablePill(&s_NewPresetBtn, NewBtn, TCLocalize("+ New"), false, 11.0f, m_BrowserFilterDraft.m_aId[0] == '\0'))
+			{
+				LoadBrowserFilterDraftFromPreset(nullptr);
+				str_format(m_BrowserFilterDraft.m_aName, sizeof(m_BrowserFilterDraft.m_aName), "%s %d", TCLocalize("Preset"), static_cast<int>(m_vBrowserFilterPresets.size()) + 1);
+				SyncBrowserFilterDraftInputs();
+			}
 		}
 
 		if(m_vBrowserFilterPresets.empty())
@@ -2921,10 +2937,15 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 				if(Slot + 1 < ShowCount)
 					SlotR.VSplitRight(TClientLiquidGlass::Px(5.0f), &SlotR, nullptr);
 				const bool IsActive = str_comp(g_Config.m_TcBrActiveFilterPreset, Preset.m_aId) == 0;
-				const bool IsEditing = str_comp(m_BrowserFilterDraft.m_aId, Preset.m_aId) == 0;
-				if(DrawSelectablePill(&s_aSavedPresetBtns[Slot], SlotR, Preset.m_aName, IsActive || IsEditing, 11.0f))
+				const bool IsEditing = !m_BrowserFilterReplacing && Idx == EditingExistingIdx;
+				const bool Selected = m_BrowserFilterReplacing ? Idx == m_BrowserFilterReplaceIndex : IsActive;
+				if(DrawSelectablePill(&s_aSavedPresetBtns[Slot], SlotR, Preset.m_aName, Selected, 11.0f, IsEditing))
 				{
-					s_aConfirmDeleteId[0] = '\0';
+					if(m_BrowserFilterReplacing)
+					{
+						m_BrowserFilterReplaceIndex = Idx;
+						continue;
+					}
 					LoadBrowserFilterDraftFromPreset(&Preset);
 					str_copy(g_Config.m_TcBrActiveFilterPreset, Preset.m_aId);
 					TClientBrowserFilters::ApplyPresetSort(Preset, g_Config.m_BrSort, g_Config.m_BrSortOrder);
@@ -2953,6 +2974,18 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 			RowName.VSplitLeft(FieldLabelW, &LabL, &EditL);
 			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
 			Ui()->DoLabel(&LabL, TCLocalize("Preset name"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
+			if(!m_BrowserFilterReplacing)
+			{
+				const char *pEditing = TCLocalize("Editing");
+				const float StatusFont = TClientLiquidGlass::Px(11.5f);
+				const float StatusWidth = TextRender()->TextWidth(StatusFont, pEditing) + TClientLiquidGlass::Px(10.0f);
+				if(EditL.w >= StatusWidth + TClientLiquidGlass::Px(96.0f))
+				{
+					CUIRect StatusR;
+					EditL.VSplitRight(StatusWidth, &EditL, &StatusR);
+					Ui()->DoLabel(&StatusR, pEditing, StatusFont, TEXTALIGN_MR);
+				}
+			}
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			m_BrowserFilterNameInput.SetEmptyText(TCLocalize("e.g. Low-ping Gores"));
 			Ui()->DoEditBox(&m_BrowserFilterNameInput, &EditL, TClientLiquidGlass::Px(12.0f));
@@ -3228,9 +3261,61 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		}
 	}
 
-	// 5. 底部操作栏：重置 | 另存为新方案 | 单一主操作「保存并应用」（支持 Return 键确认）
+	// 5. 保存成功后才切换激活项和排序，替换必须单独点击确认。
+	const auto CommitPreset = [&](const char *pTargetId) {
+		m_BrowserFilterDeleteArmed = false;
+		const auto Result = TClientBrowserFilters::SavePreset(*Storage(), m_vBrowserFilterPresets, m_BrowserFilterDraft, pTargetId, TCLocalize("Preset"));
+		m_BrowserFilterSaveFailed = Result == TClientBrowserFilters::ESaveResult::FAILED;
+		if(Result == TClientBrowserFilters::ESaveResult::FULL)
+		{
+			m_BrowserFilterReplacing = true;
+			m_BrowserFilterReplaceIndex = -1;
+			return;
+		}
+		if(m_BrowserFilterSaveFailed)
+			return;
+		SyncBrowserFilterDraftInputs();
+		str_copy(g_Config.m_TcBrActiveFilterPreset, m_BrowserFilterDraft.m_aId);
+		TClientBrowserFilters::ApplyPresetSort(m_BrowserFilterDraft, g_Config.m_BrSort, g_Config.m_BrSortOrder);
+		Client()->ServerBrowserUpdate();
+		m_BrowserFilterPopoverOpen = false;
+	};
+
 	CUIRect FootRow;
 	Inner.HSplitBottom(TClientLiquidGlass::Px(32.0f), nullptr, &FootRow);
+	const bool Enter = Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
+	if(m_BrowserFilterReplacing)
+	{
+		const int Target = m_BrowserFilterReplaceIndex;
+		const bool HasTarget = Target >= 0 && Target < static_cast<int>(m_vBrowserFilterPresets.size());
+		CUIRect CancelBtn, ReplaceBtn;
+		if(HasTarget)
+		{
+			FootRow.VSplitRight(TClientLiquidGlass::Px(136.0f), &FootRow, &ReplaceBtn);
+			FootRow.VSplitRight(TClientLiquidGlass::Px(8.0f), &FootRow, nullptr);
+		}
+		FootRow.VSplitRight(TClientLiquidGlass::Px(74.0f), &FootRow, &CancelBtn);
+		FootRow.VSplitRight(TClientLiquidGlass::Px(8.0f), &FootRow, nullptr);
+		char aPrompt[256];
+		if(HasTarget)
+			str_format(aPrompt, sizeof(aPrompt), TCLocalize("Replace preset #%d: %s"), Target + 1, m_vBrowserFilterPresets[Target].m_aName);
+		else
+			str_format(aPrompt, sizeof(aPrompt), TCLocalize("Preset limit reached (%d). Choose one to replace."), TClientBrowserFilters::MAX_PRESETS);
+		SLabelProperties Props;
+		Props.m_MaxWidth = FootRow.w;
+		Props.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&FootRow, aPrompt, TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML, Props);
+		static CButtonContainer s_CancelReplaceBtn, s_ConfirmReplaceBtn;
+		if(DrawSelectablePill(&s_CancelReplaceBtn, CancelBtn, Localize("Cancel"), false, 11.5f) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+		{
+			m_BrowserFilterReplacing = false;
+			m_BrowserFilterReplaceIndex = -1;
+			m_BrowserFilterSaveFailed = false;
+		}
+		else if(HasTarget && DrawDestructivePill(&s_ConfirmReplaceBtn, ReplaceBtn, TCLocalize("Confirm replacement"), true, 11.5f))
+			CommitPreset(m_vBrowserFilterPresets[Target].m_aId);
+		return;
+	}
 	{
 		CUIRect ResetBtn, SaveAsBtn, SaveApplyBtn;
 		FootRow.VSplitLeft(TClientLiquidGlass::Px(88.0f), &ResetBtn, &FootRow);
@@ -3241,44 +3326,16 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		static CButtonContainer s_ResetDraftBtn, s_SaveAsBtn, s_SaveApplyBtn;
 		if(DrawSelectablePill(&s_ResetDraftBtn, ResetBtn, TCLocalize("Reset rules"), false, 11.5f))
 		{
-			s_aConfirmDeleteId[0] = '\0';
+			m_BrowserFilterDeleteArmed = false;
 			TClientBrowserFilters::ResetConditions(m_BrowserFilterDraft, true);
 			SyncBrowserFilterDraftInputs();
 		}
 
-		auto CommitPreset = [&](bool ForceNew) {
-			s_aConfirmDeleteId[0] = '\0';
-			TClientBrowserFilters::SFilterPreset ToSave = m_BrowserFilterDraft;
-			char aCleanName[sizeof(ToSave.m_aName)];
-			TClientBrowserFilters::Detail::TrimToken(ToSave.m_aName, aCleanName, sizeof(aCleanName));
-			if(aCleanName[0] == '\0')
-				str_format(aCleanName, sizeof(aCleanName), "%s %d", TCLocalize("Preset"), static_cast<int>(m_vBrowserFilterPresets.size()) + 1);
-			str_copy(ToSave.m_aName, aCleanName);
-
-			int TargetIdx = ForceNew ? -1 : TClientBrowserFilters::FindPresetIndexById(m_vBrowserFilterPresets, ToSave.m_aId);
-			if(TargetIdx >= 0)
-			{
-				m_vBrowserFilterPresets[TargetIdx] = ToSave;
-			}
-			else
-			{
-				if(static_cast<int>(m_vBrowserFilterPresets.size()) >= TClientBrowserFilters::MAX_PRESETS)
-					m_vBrowserFilterPresets.pop_back();
-				TClientBrowserFilters::MakeUniqueId(m_vBrowserFilterPresets, ToSave.m_aId, sizeof(ToSave.m_aId));
-				m_vBrowserFilterPresets.push_back(ToSave);
-				TargetIdx = static_cast<int>(m_vBrowserFilterPresets.size()) - 1;
-			}
-			m_BrowserFilterDraft = m_vBrowserFilterPresets[TargetIdx];
-			SyncBrowserFilterDraftInputs();
-			str_copy(g_Config.m_TcBrActiveFilterPreset, m_BrowserFilterDraft.m_aId);
-			TClientBrowserFilters::ApplyPresetSort(m_BrowserFilterDraft, g_Config.m_BrSort, g_Config.m_BrSortOrder);
-			SaveBrowserFilterPresets();
-			Client()->ServerBrowserUpdate();
-			m_BrowserFilterPopoverOpen = false;
-		};
-
 		if(DrawSelectablePill(&s_SaveAsBtn, SaveAsBtn, TCLocalize("Save as new"), false, 11.5f))
-			CommitPreset(true);
+		{
+			CommitPreset("");
+			return;
+		}
 
 		const bool HotApply = Ui()->HotItem() == &s_SaveApplyBtn;
 		const CUIRect ApplyDraw = TClientLiquidGlass::ScaleRectCenter(SaveApplyBtn, TClientLiquidGlass::SamplePressScale(&s_SaveApplyBtn, Ui()->CheckActiveItem(&s_SaveApplyBtn), HotApply));
@@ -3286,13 +3343,13 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
 		Ui()->DoLabel(&ApplyDraw, TCLocalize("Save & apply"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
-		if(Ui()->DoButtonLogic(&s_SaveApplyBtn, 0, &SaveApplyBtn, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
-			CommitPreset(false);
+		if(Ui()->DoButtonLogic(&s_SaveApplyBtn, 0, &SaveApplyBtn, BUTTONFLAG_LEFT) || Enter)
+			CommitPreset(m_BrowserFilterDraft.m_aId);
 	}
 
 	if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 	{
-		s_aConfirmDeleteId[0] = '\0';
+		m_BrowserFilterDeleteArmed = false;
 		m_BrowserFilterPopoverOpen = false;
 	}
 }
@@ -3346,17 +3403,11 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 	int ActiveMatchedCount = 0;
 	int FilteredPlayers = 0;
 	{
-		const bool FilterCustomCategory = m_MenuPage == PAGE_INTERNET && m_aBrowserCustomFilter[0] != '\0';
+		const char *pCategory = BrowserFilterCategory();
 		for(int i = 0; i < ServerBrowser()->NumSortedServers(); ++i)
 		{
 			const CServerInfo *pSrv = ServerBrowser()->SortedGet(i);
-			if(FilterCustomCategory &&
-				!str_utf8_find_nocase(pSrv->m_aName, m_aBrowserCustomFilter) &&
-				!str_utf8_find_nocase(pSrv->m_aMap, m_aBrowserCustomFilter) &&
-				!str_utf8_find_nocase(pSrv->m_aGameType, m_aBrowserCustomFilter))
-				continue;
-			if(pActivePreset != nullptr &&
-				!TClientBrowserFilters::MatchesServer(*pSrv, ServerBrowser()->Max(*pSrv), *pActivePreset))
+			if(!TClientBrowserFilters::MatchesBrowserFilter(*pSrv, ServerBrowser()->Max(*pSrv), pCategory, pActivePreset))
 				continue;
 			++ActiveMatchedCount;
 			FilteredPlayers += pSrv->m_NumFilteredPlayers;
@@ -3741,7 +3792,10 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 	}
 	{
 		const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtnRect, TClientLiquidGlass::SamplePressScale(&s_JoinManualBtn, Ui()->CheckActiveItem(&s_JoinManualBtn), Ui()->HotItem() == &s_JoinManualBtn));
-		TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+		if(AnyOverlayOpen)
+			TClientLiquidGlass::DrawPillButton(Graphics(), JoinDraw, false, false, g_Config.m_TcUiLiquidGlass);
+		else
+			TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
 		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
 		Ui()->DoLabel(&JoinDraw, TCLocalize("Join server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());

@@ -118,6 +118,21 @@ void CMenus::ObserveSettingsSearchLabel(const CUIRect &Rect, const char *pText)
 	}
 }
 
+void CMenus::DoSettingsGroupTitle(const CUIRect &Rect, const char *pTitle, float IngameFontCss)
+{
+	const bool OutOfGame = TClientLiquidGlass::IsActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	SLabelProperties Props;
+	if(OutOfGame)
+	{
+		Props.m_MaxWidth = Rect.w;
+		Props.m_MinimumFontSize = TClientLiquidGlass::Px(13.0f);
+		Props.m_EllipsisAtEnd = true;
+	}
+	TextRender()->TextColor(OutOfGame ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+	Ui()->DoLabel(&Rect, pTitle, TClientLiquidGlass::Px(OutOfGame ? 15.0f : IngameFontCss), TEXTALIGN_ML, Props);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+}
+
 void CMenus::RenderSettings(CUIRect MainView)
 {
 	CUIRect Button, TabBar, RestartBar;
@@ -282,8 +297,15 @@ void CMenus::RenderSettings(CUIRect MainView)
 					Sidebar.HSplitTop(TClientLiquidGlass::Px(18.0f), &Button, &Sidebar);
 					if(!m_SettingsTabScrollRegion.AddRect(Button))
 						return;
-					TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
-					Ui()->DoLabel(&Button, pLabel, TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
+					SLabelProperties Props;
+					if(!IngameGlass)
+					{
+						Props.m_MaxWidth = Button.w;
+						Props.m_MinimumFontSize = TClientLiquidGlass::Px(11.0f);
+						Props.m_EllipsisAtEnd = true;
+					}
+					TextRender()->TextColor(IngameGlass ? ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+					Ui()->DoLabel(&Button, pLabel, TClientLiquidGlass::Px(IngameGlass ? 11.0f : 12.5f), TEXTALIGN_ML, Props);
 					TextRender()->TextColor(TextRender()->DefaultTextColor());
 				};
 

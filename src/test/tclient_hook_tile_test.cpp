@@ -1,3 +1,4 @@
+#include <engine/client/graphics_threaded.h>
 #include <engine/shared/config.h>
 
 #include <game/client/components/tclient/hook_tile_highlight.h>
@@ -29,6 +30,54 @@ TEST(ClientHookTile, VisualHighlightsAreDisabledByDefault)
 	EXPECT_EQ(DefaultConfig::TcHookTileHighlightGradient, 0);
 	EXPECT_EQ(DefaultConfig::TcIslandEnable, 0);
 	EXPECT_EQ(DefaultConfig::TcDrownBoard, 0);
+}
+
+TEST(ClientHookTile, QuadFallbackModulatesBakedColorsInBothLayouts)
+{
+	const CCommandBuffer::SColor aBaked[4] = {
+		{255, 255, 255, 0}, {128, 127, 255, 51}, {63, 0, 127, 128}, {0, 255, 63, 255}};
+	const CCommandBuffer::SColor Tint(128, 64, 192, 128);
+	const CCommandBuffer::SColor aExpected[4] = {
+		{128, 64, 192, 0}, {64, 32, 192, 26}, {32, 0, 96, 64}, {0, 64, 47, 128}};
+	const int aTriangleIndices[6] = {0, 1, 2, 0, 2, 3};
+	for(int Count : {4, 6})
+	{
+		CCommandBuffer::SVertex aVertices[6]{};
+		for(int n = 0; n < Count; ++n)
+			aVertices[n].m_Color = aBaked[Count == 4 ? n : aTriangleIndices[n]];
+		CGraphics_Threaded::ScaleAndModulateQuadVertices(aVertices, Count, 1.0f, 1.0f, Tint);
+		for(int n = 0; n < Count; ++n)
+			EXPECT_EQ(aVertices[n].m_Color, aExpected[Count == 4 ? n : aTriangleIndices[n]]);
+	}
+}
+
+TEST(ClientHookTile, OpaqueTintPreservesGradientAlpha)
+{
+	CCommandBuffer::SVertex aVertices[4]{};
+	const unsigned char aAlpha[4] = {0, 50, 179, 255};
+	for(int n = 0; n < 4; ++n)
+		aVertices[n].m_Color = {255, 255, 255, aAlpha[n]};
+	CGraphics_Threaded::ScaleAndModulateQuadVertices(aVertices, 4, 1.0f, 1.0f, {25, 120, 239, 255});
+	for(int n = 0; n < 4; ++n)
+		EXPECT_EQ(aVertices[n].m_Color, CCommandBuffer::SColor(25, 120, 239, aAlpha[n]));
+}
+
+TEST(ClientHookTile, GradientDirectionInvalidatesGrabbedAndPredictedHighlights)
+{
+	using tclient_hook_tile::HighlightCacheKey;
+	for(bool Predict : {false, true})
+	{
+		const auto Radial = HighlightCacheKey(70, true, Predict, false);
+		const auto Vertical = HighlightCacheKey(70, true, Predict, true);
+		EXPECT_NE(Radial, Vertical);
+		EXPECT_FALSE(tclient_hook_tile::CanThrottleRebuild(Radial, Vertical));
+		EXPECT_FALSE(tclient_hook_tile::CanThrottleRebuild(Vertical, Radial));
+		EXPECT_TRUE(tclient_hook_tile::CanThrottleRebuild(Radial, Radial));
+		EXPECT_TRUE(tclient_hook_tile::CanThrottleRebuild(Vertical, Vertical));
+		EXPECT_NE(Vertical, HighlightCacheKey(70, false, Predict, true));
+		EXPECT_NE(Vertical, HighlightCacheKey(70, true, !Predict, true));
+		EXPECT_NE(Vertical, HighlightCacheKey(71, true, Predict, true));
+	}
 }
 
 TEST(ClientHookTile, PredictionCacheKeyChangesForNextFrameAndTarget)

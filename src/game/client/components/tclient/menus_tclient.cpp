@@ -590,9 +590,7 @@ void CMenus::RenderSettingsTClientModern(CUIRect MainView)
 			s_ScrollRegion.AddRect(Label);
 			CUIRect TitlePad = Label;
 			TitlePad.VMargin(TClientLiquidGlass::Px(10.0f), &TitlePad);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
-			Ui()->DoLabel(&TitlePad, pTitle, TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DoSettingsGroupTitle(TitlePad, pTitle, 11.5f);
 			Flow.HSplitTop(TClientLiquidGlass::Px(4.0f), nullptr, &Flow);
 		};
 
@@ -4573,10 +4571,11 @@ void CMenus::RenderSettingsTClientConfigs(CUIRect MainView)
 			continue;
 		if(pSearch && pSearch[0])
 		{
-			const char *pName = pVar->m_pScriptName ? pVar->m_pScriptName : "";
-			const char *pHelp = pVar->m_pHelp ? pVar->m_pHelp : "";
-			if(!str_find_nocase(pName, pSearch) && !str_find_nocase(pHelp, pSearch))
-				continue;
+				const char *pName = pVar->m_pScriptName ? pVar->m_pScriptName : "";
+				const char *pHelp = pVar->m_pHelp ? pVar->m_pHelp : "";
+				const char *pLocalizedHelp = TCLocalize(pHelp, "ConfigVariableHelp");
+				if(!str_find_nocase(pName, pSearch) && !str_find_nocase(pHelp, pSearch) && !str_find_nocase(pLocalizedHelp, pSearch))
+					continue;
 		}
 		vpFiltered.push_back(pVar);
 	}
@@ -4661,14 +4660,20 @@ void CMenus::RenderSettingsTClientConfigs(CUIRect MainView)
 		ResetRect.y = Controls.y;
 		Controls.VSplitRight(MarginSmall, &Controls, nullptr);
 
+		const char *pHelp = pVar->m_pHelp ? pVar->m_pHelp : "";
+		const char *pLocalizedHelp = TCLocalize(pHelp, "ConfigVariableHelp");
 		if(!g_Config.m_TcUiCompactList)
 		{
 			CUIRect Help;
-			Below.HSplitTop(2.0f, nullptr, &Below);
+			Below.HSplitTop(TClientLiquidGlass::Px(2.0f), nullptr, &Below);
 			Help = Below;
-			Help.VSplitLeft(10.0f, nullptr, &Help);
-			Ui()->DoLabel(&Help, pVar->m_pHelp ? pVar->m_pHelp : "", 11.0f, TEXTALIGN_ML);
+			Help.VSplitLeft(TClientLiquidGlass::Px(10.0f), nullptr, &Help);
+			const CLabelResult LabelResult = Ui()->DoLabel(&Help, pLocalizedHelp, TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
+			if(LabelResult.m_Truncated)
+				GameClient()->m_Tooltips.DoToolTip(pVar, &Help, pLocalizedHelp);
 		}
+		else
+			GameClient()->m_Tooltips.DoToolTip(pVar, &RowItem, pLocalizedHelp);
 
 		static std::unordered_map<const SConfigVariable *, CButtonContainer> s_ResetBtns;
 		if(Modified && pVar->m_Type != SConfigVariable::VAR_COLOR)
@@ -4916,9 +4921,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 			LeftView.HSplitTop(TClientLiquidGlass::Px(6.0f), nullptr, &LeftView);
 			LeftView.HSplitTop(TClientLiquidGlass::Px(20.0f), &Label, &LeftView);
 			s_ScrollRegion.AddRect(Label);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
-			Ui()->DoLabel(&Label, TCLocalize("Interface style"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DoSettingsGroupTitle(Label, TCLocalize("Interface style"), 11.5f);
 			LeftView.HSplitTop(TClientLiquidGlass::Px(4.0f), nullptr, &LeftView);
 
 			const float RowH = TClientLiquidGlass::Px(36.0f);
@@ -4963,9 +4966,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 		if(LiquidGlass)
 		{
 			LeftView.HSplitTop(TClientLiquidGlass::Px(22.0f), &Label, &LeftView);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
-			Ui()->DoLabel(&Label, TCLocalize("Updates"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DoSettingsGroupTitle(Label, TCLocalize("Updates"), 11.5f);
 			LeftView.HSplitTop(TClientLiquidGlass::Px(4.0f), nullptr, &LeftView);
 		}
 		else

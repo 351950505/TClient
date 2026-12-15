@@ -1808,12 +1808,7 @@ void CGraphics_Threaded::RenderQuadContainerEx(int ContainerIndex, int QuadOffse
 				m_aVertices[i * 6 + 4] = Quad.m_aVertices[2];
 				m_aVertices[i * 6 + 5] = Quad.m_aVertices[3];
 
-				for(int n = 0; n < 6; ++n)
-				{
-					m_aVertices[i * 6 + n].m_Pos.x *= ScaleX;
-					m_aVertices[i * 6 + n].m_Pos.y *= ScaleY;
-					m_aVertices[i * 6 + n].m_Color = m_aColor[0];
-				}
+				ScaleAndModulateQuadVertices(&m_aVertices[i * 6], 6, ScaleX, ScaleY, m_aColor[0]);
 
 				if(m_Rotation != 0)
 				{
@@ -1837,12 +1832,7 @@ void CGraphics_Threaded::RenderQuadContainerEx(int ContainerIndex, int QuadOffse
 			mem_copy(m_aVertices, &Container.m_vQuads[QuadOffset], sizeof(CCommandBuffer::SVertex) * 4 * QuadDrawNum);
 			for(int i = 0; i < QuadDrawNum; ++i)
 			{
-				for(int n = 0; n < 4; ++n)
-				{
-					m_aVertices[i * 4 + n].m_Pos.x *= ScaleX;
-					m_aVertices[i * 4 + n].m_Pos.y *= ScaleY;
-					m_aVertices[i * 4 + n].m_Color = m_aColor[0];
-				}
+				ScaleAndModulateQuadVertices(&m_aVertices[i * 4], 4, ScaleX, ScaleY, m_aColor[0]);
 
 				if(m_Rotation != 0)
 				{

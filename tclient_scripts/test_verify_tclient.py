@@ -11,6 +11,49 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import verify_tclient as verify
+import check_translations as translations
+
+
+class TranslationHelpTests(unittest.TestCase):
+    def test_config_help_preserves_escaped_quotes_parentheses_and_commas(self):
+        line = r'MACRO_CONFIG_STR(Test, tc_test, 128, "", CFGFLAG_CLIENT, "Say \"hello)\", before joining") // trailing comment'
+        kind, fields = translations.parse_config_macro(line, "test.h", 1)
+        self.assertEqual(kind, "STR")
+        self.assertEqual(fields[-1], 'Say "hello)", before joining')
+
+    def test_config_help_supports_all_parameter_types(self):
+        arguments = {
+            "INT": 'Test, tc_test, 0, 0, 1, CFGFLAG_CLIENT, "Help"',
+            "FLOAT": 'Test, tc_test, 0.0f, 0.0f, 1.0f, CFGFLAG_CLIENT, "Help"',
+            "COL": 'Test, tc_test, 0, CFGFLAG_CLIENT, "Help"',
+            "STR": 'Test, tc_test, 128, "", CFGFLAG_CLIENT, "Help"',
+        }
+        for kind, fields in arguments.items():
+            with self.subTest(kind=kind):
+                parsed = translations.parse_config_macro(f"MACRO_CONFIG_{kind}({fields})", "test.h", 1)
+                self.assertEqual(parsed[0], kind)
+                self.assertEqual(parsed[1][-1], "Help")
+
+    def test_config_help_counts_client_declarations_but_ignores_server_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            for relpath in translations.CONFIG_VARIABLE_PATHS:
+                path = repo / relpath
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('\n'.join([
+                    'MACRO_CONFIG_INT(Test, tc_test, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Client help")',
+                    'MACRO_CONFIG_INT(Server, sv_test, 0, 0, 1, CFGFLAG_SERVER, "Server help")',
+                ]), encoding="utf-8")
+            self.assertEqual(translations.collect_config_help_keys(repo), {"Client help": 2})
+
+    def test_config_help_rejects_empty_client_description(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            path = repo / translations.CONFIG_VARIABLE_PATHS[0]
+            path.parent.mkdir(parents=True)
+            path.write_text('MACRO_CONFIG_INT(Test, tc_test, 0, 0, 1, CFGFLAG_CLIENT, "")', encoding="utf-8")
+            with self.assertRaisesRegex(RuntimeError, "tc_test has no help text"):
+                translations.collect_config_help_keys(repo)
 
 
 class ResultTests(unittest.TestCase):

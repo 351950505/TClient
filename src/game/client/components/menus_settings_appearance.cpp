@@ -101,16 +101,23 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 
 	const float LineSize = LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 20.0f;
 	const float ColorPickerLineSize = LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 25.0f;
-	const float HeadlineFontSize = LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 20.0f;
-	const float HeadlineHeight = LiquidGlass ? TClientLiquidGlass::Px(30.0f) : 30.0f;
+	const float HeadlineFontSize = LiquidGlass ? TClientLiquidGlass::Px(15.0f) : 20.0f;
+	const float HeadlineHeight = LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 30.0f;
 	const float MarginSmall = LiquidGlass ? TClientLiquidGlass::Px(5.0f) : 5.0f;
-	const float MarginBetweenViews = LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 20.0f;
+	const float MarginBetweenViews = LiquidGlass ? TClientLiquidGlass::Px(12.0f) : 20.0f;
 
 	const float ColorPickerLabelSize = LiquidGlass ? TClientLiquidGlass::Px(13.0f) : 13.0f;
 	const float ColorPickerLineSpacing = LiquidGlass ? TClientLiquidGlass::Px(5.0f) : 5.0f;
 
 	// 页签固定，每个子页的内容独立滚动并裁剪。
 	static CScrollRegion s_aScrollRegions[NUMBER_OF_APPEARANCE_TABS];
+	static float s_aCardHeights[NUMBER_OF_APPEARANCE_TABS][2] = {};
+	const float CardPadX = LiquidGlass ? TClientLiquidGlass::Px(12.0f) : 0.0f;
+	const float CardPadY = LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 0.0f;
+	float LeftCardTop = 0.0f;
+	float RightCardTop = 0.0f;
+	float RightCardBottomOverride = 0.0f;
+	bool HasRightCard = true;
 	if(LiquidGlass)
 	{
 		CScrollRegionParams ScrollParams;
@@ -119,12 +126,35 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		ScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(3.0f);
 		ScrollParams.m_SliderMinSize = TClientLiquidGlass::Px(25.0f);
 		s_aScrollRegions[m_SettingsAppearanceSubTab].Begin(&MainView, &ScrollParams);
+		MainView.VSplitRight(TClientLiquidGlass::Px(6.0f), &MainView, nullptr);
 	}
+	auto BeginColumnCards = [&](const CUIRect &Area, bool DrawRight) {
+		HasRightCard = DrawRight;
+		Area.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		if(!LiquidGlass)
+			return;
+		LeftCardTop = LeftView.y;
+		RightCardTop = RightView.y;
+		const float FallbackH = std::max(Area.h - TClientLiquidGlass::Px(8.0f), TClientLiquidGlass::Px(200.0f));
+		const float LeftH = s_aCardHeights[m_SettingsAppearanceSubTab][0] > 0.0f ? s_aCardHeights[m_SettingsAppearanceSubTab][0] : FallbackH;
+		CUIRect LeftCard = {LeftView.x, LeftView.y, LeftView.w, LeftH};
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), LeftCard);
+		LeftView.VMargin(CardPadX, &LeftView);
+		LeftView.HSplitTop(CardPadY, nullptr, &LeftView);
+		if(DrawRight)
+		{
+			const float RightH = s_aCardHeights[m_SettingsAppearanceSubTab][1] > 0.0f ? s_aCardHeights[m_SettingsAppearanceSubTab][1] : FallbackH;
+			CUIRect RightCard = {RightView.x, RightView.y, RightView.w, RightH};
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), RightCard);
+			RightView.VMargin(CardPadX, &RightView);
+			RightView.HSplitTop(CardPadY, nullptr, &RightView);
+		}
+	};
 	float ContentBottom = MainView.y;
 
 	if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_HUD)
 	{
-		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		BeginColumnCards(MainView, true);
 
 		// ***** HUD ***** //
 		Ui()->DoLabel_AutoLineSize(Localize("HUD"), HeadlineFontSize,
@@ -211,7 +241,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 			MainView.HSplitBottom(220.0f, &TopView, &PreviewView);
 			TopView.HSplitBottom(MarginBetweenViews, &TopView, nullptr);
 		}
-		TopView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		BeginColumnCards(TopView, true);
 
 		// ***** Chat ***** //
 		Ui()->DoLabel_AutoLineSize(Localize("Chat"), HeadlineFontSize,
@@ -284,7 +314,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		{
 			// Flow below the actual settings rows instead of overlapping them at the viewport bottom.
 			PreviewView = MainView;
-			PreviewView.y = std::max(LeftView.y, RightView.y) + MarginBetweenViews;
+			PreviewView.y = std::max(LeftView.y, RightView.y) + CardPadY + MarginBetweenViews;
 			PreviewView.h = HeadlineHeight + 3.0f * MarginSmall;
 		}
 		Ui()->DoLabel_AutoLineSize(Localize("Preview"), HeadlineFontSize,
@@ -605,7 +635,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 	}
 	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_NAME_PLATE)
 	{
-		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		BeginColumnCards(MainView, true);
 
 		// ***** Name Plate ***** //
 		Ui()->DoLabel_AutoLineSize(Localize("Name Plate"), HeadlineFontSize,
@@ -692,7 +722,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		if(LiquidGlass)
 		{
 			// Size this bottom-anchored preview from the consumed settings height, not a guessed canvas.
-			RightView.h = std::max(RightView.h, LeftView.y - RightView.y);
+			RightView.h = std::max(RightView.h - CardPadY, LeftView.y - RightView.y);
 		}
 		Ui()->DoLabel_AutoLineSize(Localize("Preview"), HeadlineFontSize,
 			TEXTALIGN_ML, &RightView, HeadlineHeight);
@@ -703,7 +733,10 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		if(DoButton_CheckBox(&m_DummyNamePlatePreview, g_Config.m_ClDummy ? Localize("Preview player's name plate") : Localize("Preview dummy's name plate"), m_DummyNamePlatePreview, &Button))
 			m_DummyNamePlatePreview = !m_DummyNamePlatePreview;
 		if(LiquidGlass)
-			ContentBottom = Button.y + Button.h;
+		{
+			RightCardBottomOverride = Button.y + Button.h;
+			ContentBottom = RightCardBottomOverride;
+		}
 
 		int Dummy = g_Config.m_ClDummy != (m_DummyNamePlatePreview ? 1 : 0);
 
@@ -713,7 +746,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 	}
 	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_HOOK_COLLISION)
 	{
-		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		BeginColumnCards(MainView, true);
 
 		// ***** Hookline ***** //
 		Ui()->DoLabel_AutoLineSize(Localize("Hook collision line"), HeadlineFontSize,
@@ -904,7 +937,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 	}
 	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_INFO_MESSAGES)
 	{
-		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		BeginColumnCards(MainView, false);
 
 		// ***** Info Messages ***** //
 		Ui()->DoLabel_AutoLineSize(Localize("Info Messages"), HeadlineFontSize,
@@ -930,7 +963,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 	}
 	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_LASER)
 	{
-		MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
+		BeginColumnCards(MainView, true);
 
 		// ***** Weapons ***** //
 		Ui()->DoLabel_AutoLineSize(Localize("Weapons"), HeadlineFontSize,
@@ -1024,9 +1057,14 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 
 	if(LiquidGlass)
 	{
+		const float LeftCardBottom = LeftView.y + CardPadY;
+		const float RightCardBottom = std::max(RightView.y, RightCardBottomOverride) + CardPadY;
+		s_aCardHeights[m_SettingsAppearanceSubTab][0] = std::max(TClientLiquidGlass::Px(80.0f), LeftCardBottom - LeftCardTop);
+		if(HasRightCard)
+			s_aCardHeights[m_SettingsAppearanceSubTab][1] = std::max(TClientLiquidGlass::Px(80.0f), RightCardBottom - RightCardTop);
 		// 行控件会消费各自的间距，按最终排版位置登记高度，不估算行数。
-		ContentBottom = std::max(ContentBottom, std::max(LeftView.y, RightView.y));
-		const CUIRect Content = {MainView.x, MainView.y, MainView.w, ContentBottom - MainView.y + TClientLiquidGlass::Px(16.0f)};
+		ContentBottom = std::max(ContentBottom, std::max(LeftCardBottom, HasRightCard ? RightCardBottom : LeftCardBottom));
+		const CUIRect Content = {MainView.x, MainView.y, MainView.w, ContentBottom - MainView.y + TClientLiquidGlass::Px(12.0f)};
 		s_aScrollRegions[m_SettingsAppearanceSubTab].AddRect(Content);
 		s_aScrollRegions[m_SettingsAppearanceSubTab].End();
 	}

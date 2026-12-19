@@ -121,43 +121,66 @@ namespace TClientLiquidGlass
 				1.0f);
 		}
 
-		// 将采样到的真实地图/背景环境色合成为柔和护眼（明度钳制在 0.10~0.34）的变色毛玻璃色值
-		inline ColorRGBA SynthesizeChameleonGlass(const ColorRGBA &Ambient, float LightMin, float LightSpan, float Alpha)
-		{
-			const float R = std::clamp(Ambient.r, 0.0f, 1.0f);
-			const float G = std::clamp(Ambient.g, 0.0f, 1.0f);
-			const float B = std::clamp(Ambient.b, 0.0f, 1.0f);
-			const float MaxC = std::max({R, G, B});
-			const float MinC = std::min({R, G, B});
-			const float Chroma = MaxC - MinC;
-			const float Lum = 0.2126f * R + 0.7152f * G + 0.0722f * B;
-
-			float Hue6 = 3.72f; // 中性背景默认微冷石板色相（约 223°）
-			float Sat = 0.08f;
-			if(Chroma >= 0.005f)
+			// WCAG 2.1 相对亮度与对比度计算，用于保证高对比文字与自动文字反色。
+			inline float SrgbChannelToLinear(float Channel)
 			{
-				if(MaxC == R)
-					Hue6 = std::fmod((G - B) / Chroma + 6.0f, 6.0f);
-				else if(MaxC == G)
-					Hue6 = (B - R) / Chroma + 2.0f;
-				else
-					Hue6 = (R - G) / Chroma + 4.0f;
-				Sat = Chroma < 0.08f ? std::min(0.18f, Chroma * 1.6f + 0.04f) : std::min(0.42f, Chroma * 0.85f + 0.08f);
+				const float C = std::clamp(Channel, 0.0f, 1.0f);
+				return C <= 0.04045f ? (C / 12.92f) : std::pow((C + 0.055f) / 1.055f, 2.4f);
 			}
 
-			const float L = std::clamp(LightMin + LightSpan * std::pow(std::clamp(Lum, 0.0f, 1.0f), 0.82f), 0.06f, 0.42f);
-			const float C = (1.0f - std::abs(2.0f * L - 1.0f)) * Sat;
-			const float X = C * (1.0f - std::abs(std::fmod(Hue6, 2.0f) - 1.0f));
-			const float M = L - C * 0.5f;
-			float OutR = 0.0f, OutG = 0.0f, OutB = 0.0f;
-			if(Hue6 < 1.0f) { OutR = C; OutG = X; }
-			else if(Hue6 < 2.0f) { OutR = X; OutG = C; }
-			else if(Hue6 < 3.0f) { OutG = C; OutB = X; }
-			else if(Hue6 < 4.0f) { OutG = X; OutB = C; }
-			else if(Hue6 < 5.0f) { OutR = X; OutB = C; }
-			else { OutR = C; OutB = X; }
-			return ColorRGBA(OutR + M, OutG + M, OutB + M, std::clamp(Alpha, 0.0f, 1.0f));
-		}
+			inline float RelativeLuminance(const ColorRGBA &Color)
+			{
+				return 0.2126f * SrgbChannelToLinear(Color.r) +
+				       0.7152f * SrgbChannelToLinear(Color.g) +
+				       0.0722f * SrgbChannelToLinear(Color.b);
+			}
+
+			inline float ContrastRatio(const ColorRGBA &A, const ColorRGBA &B)
+			{
+				const float LumA = RelativeLuminance(A);
+				const float LumB = RelativeLuminance(B);
+				const float Hi = std::max(LumA, LumB);
+				const float Lo = std::min(LumA, LumB);
+				return (Hi + 0.05f) / (Lo + 0.05f);
+			}
+
+			// 将采样到的真实地图/背景环境色合成为柔和护眼（明度钳制在 0.06~0.21）的高不透明自适应底色
+			inline ColorRGBA SynthesizeChameleonGlass(const ColorRGBA &Ambient, float LightMin, float LightSpan, float Alpha)
+			{
+				const float R = std::clamp(Ambient.r, 0.0f, 1.0f);
+				const float G = std::clamp(Ambient.g, 0.0f, 1.0f);
+				const float B = std::clamp(Ambient.b, 0.0f, 1.0f);
+				const float MaxC = std::max({R, G, B});
+				const float MinC = std::min({R, G, B});
+				const float Chroma = MaxC - MinC;
+				const float Lum = 0.2126f * R + 0.7152f * G + 0.0722f * B;
+
+				float Hue6 = 3.72f; // 中性背景默认微冷石板色相（约 223°）
+				float Sat = 0.08f;
+				if(Chroma >= 0.005f)
+				{
+					if(MaxC == R)
+						Hue6 = std::fmod((G - B) / Chroma + 6.0f, 6.0f);
+					else if(MaxC == G)
+						Hue6 = (B - R) / Chroma + 2.0f;
+					else
+						Hue6 = (R - G) / Chroma + 4.0f;
+					Sat = Chroma < 0.08f ? std::min(0.18f, Chroma * 1.6f + 0.04f) : std::min(0.36f, Chroma * 0.75f + 0.08f);
+				}
+
+				const float L = std::clamp(LightMin + LightSpan * std::pow(std::clamp(Lum, 0.0f, 1.0f), 0.82f), 0.06f, 0.21f);
+				const float C = (1.0f - std::abs(2.0f * L - 1.0f)) * Sat;
+				const float X = C * (1.0f - std::abs(std::fmod(Hue6, 2.0f) - 1.0f));
+				const float M = L - C * 0.5f;
+				float OutR = 0.0f, OutG = 0.0f, OutB = 0.0f;
+				if(Hue6 < 1.0f) { OutR = C; OutG = X; }
+				else if(Hue6 < 2.0f) { OutR = X; OutG = C; }
+				else if(Hue6 < 3.0f) { OutG = C; OutB = X; }
+				else if(Hue6 < 4.0f) { OutG = X; OutB = C; }
+				else if(Hue6 < 5.0f) { OutR = X; OutB = C; }
+				else { OutR = C; OutB = X; }
+				return ColorRGBA(OutR + M, OutG + M, OutB + M, std::clamp(Alpha, 0.0f, 1.0f));
+			}
 
 		inline void SetFrameActive(bool Active)
 		{
@@ -668,24 +691,55 @@ namespace TClientLiquidGlass
 				return ConfigMode == 1 ? EAccentMode::ORIGINAL_CORAL : EAccentMode::FOLLOW_INTERFACE_ACCENT;
 			}
 
-			inline ColorRGBA Accent(EAccentMode Mode, float X = 0.0f, float Y = 0.0f)
-			{
-				if(Mode == EAccentMode::ORIGINAL_CORAL)
-					return ColorRGBA(1.0f, 0.4196f, 0.3412f, 1.0f);
-				return TClientModernUi::Accent(X, Y);
-			}
+				inline ColorRGBA Accent(EAccentMode Mode, float X = 0.0f, float Y = 0.0f)
+				{
+					if(Mode == EAccentMode::ORIGINAL_CORAL)
+						return ColorRGBA(0.7294f, 0.2039f, 0.1490f, 1.0f); // #BA3426（对纯白 5.82:1）
+					return TClientModernUi::Accent(X, Y);
+				}
 
-			inline ColorRGBA Accent(int ConfigMode, float X = 0.0f, float Y = 0.0f)
-			{
-				return Accent(AccentModeFromConfig(ConfigMode), X, Y);
-			}
+				inline ColorRGBA Accent(int ConfigMode, float X = 0.0f, float Y = 0.0f)
+				{
+					return Accent(AccentModeFromConfig(ConfigMode), X, Y);
+				}
 
-			inline ColorRGBA AccentSecondary(EAccentMode Mode)
-			{
-				if(Mode == EAccentMode::ORIGINAL_CORAL)
-					return ColorRGBA(1.0f, 0.6039f, 0.4627f, 1.0f);
-				return color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcUiAccent2));
-			}
+				inline ColorRGBA AccentSecondary(EAccentMode Mode)
+				{
+					if(Mode == EAccentMode::ORIGINAL_CORAL)
+						return ColorRGBA(0.8196f, 0.2667f, 0.2078f, 1.0f); // #D14435（对纯白 4.58:1）
+					return color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcUiAccent2));
+				}
+
+				// 依据强调色双端的最差对比度自动在纯白与深炭间择优，防止浅色自定义强调色上白字不可读。
+				inline ColorRGBA TextColorOnAccent(const ColorRGBA &ColorA, const ColorRGBA &ColorB, float Alpha = 1.0f)
+				{
+					const ColorRGBA White(1.0f, 1.0f, 1.0f, 1.0f);
+					const ColorRGBA DarkInk(0.0784f, 0.0824f, 0.0980f, 1.0f); // #141519
+					const float WhiteMin = std::min(ContrastRatio(White, ColorA), ContrastRatio(White, ColorB));
+					const float DarkMin = std::min(ContrastRatio(DarkInk, ColorA), ContrastRatio(DarkInk, ColorB));
+					return (DarkMin > WhiteMin ? DarkInk : White).WithAlpha(Alpha);
+				}
+
+				inline ColorRGBA TextColorOnAccent(int ConfigMode, float Alpha = 1.0f)
+				{
+					const EAccentMode Theme = AccentModeFromConfig(ConfigMode);
+					if(Theme == EAccentMode::ORIGINAL_CORAL)
+						return TextColorOnAccent(AccentSecondary(Theme), Accent(Theme), Alpha);
+					if(g_Config.m_TcUiAccentMode == 0)
+					{
+						const ColorRGBA First = color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcUiAccent));
+						return TextColorOnAccent(First, First, Alpha);
+					}
+					if(g_Config.m_TcUiAccentMode == 3)
+					{
+						const ColorRGBA Cur = TClientModernUi::Accent(0.0f, 0.0f);
+						return TextColorOnAccent(Cur, Cur, Alpha);
+					}
+					return TextColorOnAccent(
+						color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcUiAccent)),
+						color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcUiAccent2)),
+						Alpha);
+				}
 
 			// .pill-btn：随背景环境色微调的柔和薄片胶囊按钮。
 			inline void DrawPillButton(IGraphics *pGraphics, const CUIRect &Rect, bool Hot, bool Checked, int ConfigMode, int Corners = IGraphics::CORNER_ALL, float Rounding = -1.0f)
@@ -707,66 +761,71 @@ namespace TClientLiquidGlass
 				ColorRGBA m_Bottom;
 			};
 
-			// 自适应变色龙毛玻璃层级：实时提取地图天空/地貌与实体背景色相，并将明度钳制在柔和护眼区间。
-			inline SSurfaceColors SurfaceColors(ESurface Surface, int Opacity)
-			{
-				const SFrameRenderState &State = FrameRenderState();
-				const float AlphaShift = (std::clamp(Opacity, 0, 100) - 80) * 0.0022f;
-				const ColorRGBA AvgAmb(
-					(State.m_CurrentTop.r + State.m_CurrentBottom.r) * 0.5f,
-					(State.m_CurrentTop.g + State.m_CurrentBottom.g) * 0.5f,
-					(State.m_CurrentTop.b + State.m_CurrentBottom.b) * 0.5f,
-					1.0f);
-				SSurfaceColors Colors;
-				switch(Surface)
+				// 自适应高不透明材质层级：提取地图轻度环境色相，高不透明实心托底避免无模糊时亮背景透脏。
+				inline SSurfaceColors SurfaceColors(ESurface Surface, int Opacity)
 				{
-				case ESurface::PANEL:
-					Colors = {
-						SynthesizeChameleonGlass(State.m_CurrentTop, 0.16f, 0.17f, std::clamp(0.84f + AlphaShift, 0.68f, 0.95f)),
-						SynthesizeChameleonGlass(State.m_CurrentBottom, 0.12f, 0.13f, std::clamp(0.88f + AlphaShift, 0.72f, 0.97f))};
-					break;
-				case ESurface::PANEL_DEEP:
-					Colors = {
-						SynthesizeChameleonGlass(State.m_CurrentTop, 0.10f, 0.11f, std::clamp(0.76f + AlphaShift, 0.60f, 0.92f)),
-						SynthesizeChameleonGlass(State.m_CurrentBottom, 0.08f, 0.09f, std::clamp(0.82f + AlphaShift, 0.66f, 0.95f))};
-					break;
-				case ESurface::DOCK:
-					Colors = {
-						SynthesizeChameleonGlass(State.m_CurrentTop, 0.18f, 0.18f, std::clamp(0.82f + AlphaShift, 0.66f, 0.94f)),
-						SynthesizeChameleonGlass(State.m_CurrentBottom, 0.13f, 0.14f, std::clamp(0.87f + AlphaShift, 0.72f, 0.96f))};
-					break;
-				case ESurface::CARD:
-					Colors = {
-						SynthesizeChameleonGlass(AvgAmb, 0.20f, 0.17f, std::clamp(0.82f + AlphaShift, 0.66f, 0.94f)),
-						SynthesizeChameleonGlass(AvgAmb, 0.15f, 0.13f, std::clamp(0.86f + AlphaShift, 0.70f, 0.96f))};
-					break;
-				case ESurface::POPOVER:
-				default:
-					Colors = {
-						SynthesizeChameleonGlass(AvgAmb, 0.19f, 0.16f, 0.93f),
-						SynthesizeChameleonGlass(AvgAmb, 0.14f, 0.12f, 0.96f)};
-					break;
+					const SFrameRenderState &State = FrameRenderState();
+					const float AlphaShift = (std::clamp(Opacity, 0, 100) - 80) * 0.0012f;
+					const ColorRGBA AvgAmb(
+						(State.m_CurrentTop.r + State.m_CurrentBottom.r) * 0.5f,
+						(State.m_CurrentTop.g + State.m_CurrentBottom.g) * 0.5f,
+						(State.m_CurrentTop.b + State.m_CurrentBottom.b) * 0.5f,
+						1.0f);
+					SSurfaceColors Colors;
+					switch(Surface)
+					{
+					case ESurface::PANEL:
+						Colors = {
+							SynthesizeChameleonGlass(State.m_CurrentTop, 0.115f, 0.085f, std::clamp(0.94f + AlphaShift, 0.88f, 0.98f)),
+							SynthesizeChameleonGlass(State.m_CurrentBottom, 0.085f, 0.065f, std::clamp(0.96f + AlphaShift, 0.90f, 0.99f))};
+						break;
+					case ESurface::PANEL_DEEP:
+						Colors = {
+							SynthesizeChameleonGlass(State.m_CurrentTop, 0.085f, 0.065f, std::clamp(0.92f + AlphaShift, 0.86f, 0.97f)),
+							SynthesizeChameleonGlass(State.m_CurrentBottom, 0.065f, 0.050f, std::clamp(0.95f + AlphaShift, 0.89f, 0.98f))};
+						break;
+					case ESurface::DOCK:
+						Colors = {
+							SynthesizeChameleonGlass(State.m_CurrentTop, 0.125f, 0.085f, std::clamp(0.93f + AlphaShift, 0.87f, 0.98f)),
+							SynthesizeChameleonGlass(State.m_CurrentBottom, 0.095f, 0.065f, std::clamp(0.96f + AlphaShift, 0.90f, 0.99f))};
+						break;
+					case ESurface::CARD:
+						Colors = {
+							SynthesizeChameleonGlass(AvgAmb, 0.140f, 0.080f, std::clamp(0.91f + AlphaShift, 0.85f, 0.97f)),
+							SynthesizeChameleonGlass(AvgAmb, 0.105f, 0.065f, std::clamp(0.94f + AlphaShift, 0.88f, 0.98f))};
+						break;
+					case ESurface::POPOVER:
+					default:
+						Colors = {
+							SynthesizeChameleonGlass(AvgAmb, 0.130f, 0.075f, 0.96f),
+							SynthesizeChameleonGlass(AvgAmb, 0.095f, 0.060f, 0.98f)};
+						break;
+					}
+					// 按相对亮度保证顶亮底暗梯度在任意异构天空/地面色下恒成立，等幅抬升 RGB 避免只改蓝通道造成偏色。
+					const float BottomLum = RelativeLuminance(Colors.m_Bottom);
+					for(int Iter = 0; Iter < 8 && RelativeLuminance(Colors.m_Top) <= BottomLum + 0.002f; ++Iter)
+					{
+						Colors.m_Top.r = std::min(1.0f, Colors.m_Top.r + 0.015f);
+						Colors.m_Top.g = std::min(1.0f, Colors.m_Top.g + 0.015f);
+						Colors.m_Top.b = std::min(1.0f, Colors.m_Top.b + 0.015f);
+					}
+					return Colors;
 				}
-				// 保证顶亮底暗梯度顺序在任意异构天空/地面色下恒成立
-				if(Colors.m_Top.b <= Colors.m_Bottom.b)
-					Colors.m_Top.b = std::min(1.0f, Colors.m_Bottom.b + 0.015f);
-				return Colors;
-			}
 
-			// 叠加柔和 150° 左上斜向环境光折射光泽与上缘高光亮边。
-			inline void DrawGlassSheenAndRim(IGraphics *pGraphics, const CUIRect &Rect, ESurface Surface, int Corners, float Rounding, float TopRimAlpha, float BottomRimAlpha)
-			{
-				const ColorRGBA &AmbTop = FrameRenderState().m_CurrentTop;
-				if(Surface != ESurface::PANEL_DEEP)
+				// 叠加克制的 150° 左上斜向环境光折射光泽与上缘高光亮边（避免过强白雾冲淡正文对比度）。
+				inline void DrawGlassSheenAndRim(IGraphics *pGraphics, const CUIRect &Rect, ESurface Surface, int Corners, float Rounding, float TopRimAlpha, float BottomRimAlpha)
 				{
-					const float SheenScale = Surface == ESurface::CARD ? 0.55f : 1.0f;
-					DrawRoundedGradient(pGraphics, Rect,
-						ColorRGBA(mix(1.0f, AmbTop.r, 0.30f), mix(1.0f, AmbTop.g, 0.30f), mix(1.0f, AmbTop.b, 0.30f), 0.11f * SheenScale),
-						ColorRGBA(mix(0.92f, AmbTop.r, 0.35f), mix(0.95f, AmbTop.g, 0.35f), mix(1.0f, AmbTop.b, 0.35f), 0.04f * SheenScale),
-						ColorRGBA(1.0f, 1.0f, 1.0f, 0.02f * SheenScale),
-						ColorRGBA(0.0f, 0.0f, 0.0f, 0.08f * SheenScale),
-						Corners, Rounding);
-				}
+					const ColorRGBA &AmbTop = FrameRenderState().m_CurrentTop;
+					if(Surface != ESurface::PANEL_DEEP)
+					{
+						const float SheenScale = Surface == ESurface::CARD ? 0.55f : 1.0f;
+						DrawRoundedGradient(pGraphics, Rect,
+							ColorRGBA(mix(1.0f, AmbTop.r, 0.30f), mix(1.0f, AmbTop.g, 0.30f), mix(1.0f, AmbTop.b, 0.30f), 0.045f * SheenScale),
+							ColorRGBA(mix(0.92f, AmbTop.r, 0.35f), mix(0.95f, AmbTop.g, 0.35f), mix(1.0f, AmbTop.b, 0.35f), 0.016f * SheenScale),
+							ColorRGBA(1.0f, 1.0f, 1.0f, 0.008f * SheenScale),
+							ColorRGBA(0.0f, 0.0f, 0.0f, 0.055f * SheenScale),
+							Corners, Rounding);
+					}
 				const float OnePx = OnePhysicalPixel(pGraphics);
 				DrawRoundedBorder(pGraphics, Rect,
 					ColorRGBA(1.0f, 1.0f, 1.0f, TopRimAlpha),

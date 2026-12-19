@@ -505,11 +505,11 @@ void CSpectator::OnRender()
 		DockRow.VSplitRight(Gap, &DockRow, nullptr);
 		{
 			const bool HotExit = ExitBtn.Inside(Cursor);
-			TClientLiquidGlass::DrawAccent(Graphics(), ExitBtn, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ExitBtn.h * 0.5f);
-			if(HotExit)
-				ExitBtn.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, ExitBtn.h * 0.5f);
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-			Ui()->DoLabel(&ExitBtn, pExitLabel, BtnFont, TEXTALIGN_MC);
+				TClientLiquidGlass::DrawAccent(Graphics(), ExitBtn, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ExitBtn.h * 0.5f);
+				if(HotExit)
+					ExitBtn.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, ExitBtn.h * 0.5f);
+				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.98f));
+				Ui()->DoLabel(&ExitBtn, pExitLabel, BtnFont, TEXTALIGN_MC);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			if(HotExit && MousePressed)
 			{

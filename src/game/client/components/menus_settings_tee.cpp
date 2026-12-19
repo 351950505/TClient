@@ -125,28 +125,64 @@ void CMenus::RenderSettingsTee(CUIRect MainView)
 		pEmote = &g_Config.m_ClDummyDefaultEyes;
 	}
 
-	const float EyeButtonSize = 40.0f;
-	const bool RenderEyesBelow = MainView.w < 750.0f;
+	const float PadX = LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 0.0f;
+	const float PadY = LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 0.0f;
+	const float EyeButtonSize = LiquidGlass ? TClientLiquidGlass::Px(40.0f) : 40.0f;
+	const float EyeGap = LiquidGlass ? TClientLiquidGlass::Px(5.0f) : 5.0f;
+	const float TopStripH = LiquidGlass ? TClientLiquidGlass::Px(94.0f) : 90.0f;
+	const bool RenderEyesBelow = (MainView.w - 2.0f * PadX) < (LiquidGlass ? TClientLiquidGlass::Px(750.0f) : 750.0f);
 	CUIRect YourSkin, Checkboxes, SkinPrefix, Eyes, Button, Label;
-	MainView.HSplitTop(90.0f, &YourSkin, &MainView);
-	if(RenderEyesBelow)
+	if(LiquidGlass)
 	{
-		YourSkin.VSplitLeft(MainView.w * 0.45f, &YourSkin, &Checkboxes);
-		Checkboxes.VSplitLeft(MainView.w * 0.35f, &Checkboxes, &SkinPrefix);
-		MainView.HSplitTop(5.0f, nullptr, &MainView);
-		MainView.HSplitTop(EyeButtonSize, &Eyes, &MainView);
-		Eyes.VSplitRight(EyeButtonSize * (float)NUM_EMOTES + 5.0f * (float)(NUM_EMOTES - 1), nullptr, &Eyes);
+		CUIRect TopCard;
+		const float TopCardH = TopStripH + (RenderEyesBelow ? EyeGap + EyeButtonSize : 0.0f) + 2.0f * PadY;
+		MainView.HSplitTop(TopCardH, &TopCard, &MainView);
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), TopCard);
+		TopCard.VMargin(PadX, &TopCard);
+		TopCard.HMargin(PadY, &TopCard);
+		TopCard.HSplitTop(TopStripH, &YourSkin, &TopCard);
+		if(RenderEyesBelow)
+		{
+			const float ContentW = YourSkin.w;
+			YourSkin.VSplitLeft(ContentW * 0.45f, &YourSkin, &Checkboxes);
+			Checkboxes.VSplitLeft(ContentW * 0.35f, &Checkboxes, &SkinPrefix);
+			TopCard.HSplitTop(EyeGap, nullptr, &TopCard);
+			TopCard.HSplitTop(EyeButtonSize, &Eyes, &TopCard);
+			Eyes.VSplitRight(EyeButtonSize * (float)NUM_EMOTES + EyeGap * (float)(NUM_EMOTES - 1), nullptr, &Eyes);
+		}
+		else
+		{
+			YourSkin.VSplitRight(3 * EyeButtonSize + 2 * EyeGap, &YourSkin, &Eyes);
+			const float RemainderWidth = YourSkin.w;
+			YourSkin.VSplitLeft(RemainderWidth * 0.4f, &YourSkin, &Checkboxes);
+			Checkboxes.VSplitLeft(RemainderWidth * 0.35f, &Checkboxes, &SkinPrefix);
+			SkinPrefix.VSplitRight(TClientLiquidGlass::Px(14.0f), &SkinPrefix, nullptr);
+		}
+		YourSkin.VSplitRight(TClientLiquidGlass::Px(14.0f), &YourSkin, nullptr);
+		Checkboxes.VSplitRight(TClientLiquidGlass::Px(14.0f), &Checkboxes, nullptr);
 	}
 	else
 	{
-		YourSkin.VSplitRight(3 * EyeButtonSize + 2 * 5.0f, &YourSkin, &Eyes);
-		const float RemainderWidth = YourSkin.w;
-		YourSkin.VSplitLeft(RemainderWidth * 0.4f, &YourSkin, &Checkboxes);
-		Checkboxes.VSplitLeft(RemainderWidth * 0.35f, &Checkboxes, &SkinPrefix);
-		SkinPrefix.VSplitRight(20.0f, &SkinPrefix, nullptr);
+		MainView.HSplitTop(90.0f, &YourSkin, &MainView);
+		if(RenderEyesBelow)
+		{
+			YourSkin.VSplitLeft(MainView.w * 0.45f, &YourSkin, &Checkboxes);
+			Checkboxes.VSplitLeft(MainView.w * 0.35f, &Checkboxes, &SkinPrefix);
+			MainView.HSplitTop(5.0f, nullptr, &MainView);
+			MainView.HSplitTop(EyeButtonSize, &Eyes, &MainView);
+			Eyes.VSplitRight(EyeButtonSize * (float)NUM_EMOTES + 5.0f * (float)(NUM_EMOTES - 1), nullptr, &Eyes);
+		}
+		else
+		{
+			YourSkin.VSplitRight(3 * EyeButtonSize + 2 * 5.0f, &YourSkin, &Eyes);
+			const float RemainderWidth = YourSkin.w;
+			YourSkin.VSplitLeft(RemainderWidth * 0.4f, &YourSkin, &Checkboxes);
+			Checkboxes.VSplitLeft(RemainderWidth * 0.35f, &Checkboxes, &SkinPrefix);
+			SkinPrefix.VSplitRight(20.0f, &SkinPrefix, nullptr);
+		}
+		YourSkin.VSplitRight(20.0f, &YourSkin, nullptr);
+		Checkboxes.VSplitRight(20.0f, &Checkboxes, nullptr);
 	}
-	YourSkin.VSplitRight(20.0f, &YourSkin, nullptr);
-	Checkboxes.VSplitRight(20.0f, &Checkboxes, nullptr);
 
 	// Checkboxes
 	bool ShouldRefresh = false;
@@ -361,39 +397,60 @@ void CMenus::RenderSettingsTee(CUIRect MainView)
 	}
 
 	// Custom color pickers
-	MainView.HSplitTop(5.0f, nullptr, &MainView);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f, nullptr, &MainView);
 	if(*pUseCustomColor)
 	{
 		CUIRect CustomColors;
-		MainView.HSplitTop(95.0f, &CustomColors, &MainView);
+		if(LiquidGlass)
+		{
+			MainView.HSplitTop(TClientLiquidGlass::Px(98.0f) + 2.0f * PadY, &CustomColors, &MainView);
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), CustomColors);
+			CustomColors.VMargin(PadX, &CustomColors);
+			CustomColors.HMargin(PadY, &CustomColors);
+		}
+		else
+		{
+			MainView.HSplitTop(95.0f, &CustomColors, &MainView);
+		}
 		CUIRect aRects[2];
-		CustomColors.VSplitMid(&aRects[0], &aRects[1], 20.0f);
+		CustomColors.VSplitMid(&aRects[0], &aRects[1], LiquidGlass ? TClientLiquidGlass::Px(16.0f) : 20.0f);
 
 		unsigned *apColors[] = {pColorBody, pColorFeet};
 		const char *apParts[] = {Localize("Body"), Localize("Feet")};
 
 		for(int i = 0; i < 2; i++)
 		{
-			aRects[i].HSplitTop(20.0f, &Label, &aRects[i]);
-			Ui()->DoLabel(&Label, apParts[i], 14.0f, TEXTALIGN_ML);
+			aRects[i].HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 20.0f, &Label, &aRects[i]);
+			Ui()->DoLabel(&Label, apParts[i], LiquidGlass ? TClientLiquidGlass::Px(13.0f) : 14.0f, TEXTALIGN_ML);
 			if(RenderHslaScrollbars(&aRects[i], apColors[i], false, ColorHSLA::DARKEST_LGT))
 			{
 				SetNeedSendInfo();
 			}
 		}
+		MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f, nullptr, &MainView);
 	}
-	MainView.HSplitTop(5.0f, nullptr, &MainView);
+	else if(!LiquidGlass)
+	{
+		MainView.HSplitTop(5.0f, nullptr, &MainView);
+	}
+
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
+		MainView.VMargin(PadX, &MainView);
+		MainView.HMargin(PadY, &MainView);
+	}
 
 	// Layout bottom controls and use remainder for skin selector
 	CUIRect QuickSearch, DatabaseButton, DirectoryButton, RefreshButton;
-	MainView.HSplitBottom(20.0f, &MainView, &QuickSearch);
-	MainView.HSplitBottom(5.0f, &MainView, nullptr);
-	QuickSearch.VSplitLeft(220.0f, &QuickSearch, &DatabaseButton);
-	DatabaseButton.VSplitLeft(10.0f, nullptr, &DatabaseButton);
-	DatabaseButton.VSplitLeft(150.0f, &DatabaseButton, &DirectoryButton);
-	DirectoryButton.VSplitRight(175.0f, nullptr, &DirectoryButton);
-	DirectoryButton.VSplitRight(25.0f, &DirectoryButton, &RefreshButton);
-	DirectoryButton.VSplitRight(10.0f, &DirectoryButton, nullptr);
+	MainView.HSplitBottom(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f, &MainView, &QuickSearch);
+	MainView.HSplitBottom(LiquidGlass ? TClientLiquidGlass::Px(6.0f) : 5.0f, &MainView, nullptr);
+	QuickSearch.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(220.0f) : 220.0f, &QuickSearch, &DatabaseButton);
+	DatabaseButton.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f, nullptr, &DatabaseButton);
+	DatabaseButton.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(150.0f) : 150.0f, &DatabaseButton, &DirectoryButton);
+	DirectoryButton.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(175.0f) : 175.0f, nullptr, &DirectoryButton);
+	DirectoryButton.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(26.0f) : 25.0f, &DirectoryButton, &RefreshButton);
+	DirectoryButton.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f, &DirectoryButton, nullptr);
 
 	// Skin selector
 	static CListBox s_ListBox;

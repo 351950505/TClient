@@ -27,25 +27,29 @@
 
 void CMenus::RenderSettingsTee7(CUIRect MainView)
 {
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect SkinPreview, NormalSkinPreview, RedTeamSkinPreview, BlueTeamSkinPreview, Buttons, QuickSearch, DirectoryButton, RefreshButton, SaveDeleteButton, TabBars, TabBar, LeftTab, RightTab;
-	MainView.HSplitBottom(20.0f, &MainView, &Buttons);
-	MainView.HSplitBottom(5.0f, &MainView, nullptr);
-	Buttons.VSplitRight(25.0f, &Buttons, &RefreshButton);
-	Buttons.VSplitRight(10.0f, &Buttons, nullptr);
-	Buttons.VSplitRight(140.0f, &Buttons, &DirectoryButton);
-	Buttons.VSplitLeft(220.0f, &QuickSearch, &Buttons);
-	Buttons.VSplitLeft(10.0f, nullptr, &Buttons);
-	Buttons.VSplitLeft(120.0f, &SaveDeleteButton, &Buttons);
-	MainView.HSplitTop(50.0f, &TabBars, &MainView);
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-	TabBars.VSplitMid(&TabBars, &SkinPreview, 20.0f);
+	MainView.HSplitBottom(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f, &MainView, &Buttons);
+	MainView.HSplitBottom(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f, &MainView, nullptr);
+	Buttons.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 25.0f, &Buttons, &RefreshButton);
+	Buttons.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f, &Buttons, nullptr);
+	Buttons.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(140.0f) : 140.0f, &Buttons, &DirectoryButton);
+	Buttons.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(220.0f) : 220.0f, &QuickSearch, &Buttons);
+	Buttons.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f, nullptr, &Buttons);
+	Buttons.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(120.0f) : 120.0f, &SaveDeleteButton, &Buttons);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(56.0f) : 50.0f, &TabBars, &MainView);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f, nullptr, &MainView);
+	TabBars.VSplitMid(&TabBars, &SkinPreview, LiquidGlass ? TClientLiquidGlass::Px(14.0f) : 20.0f);
 
-	TabBars.HSplitTop(20.0f, &TabBar, &TabBars);
+	TabBars.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f, &TabBar, &TabBars);
 	TabBar.VSplitMid(&LeftTab, &RightTab);
-	TabBars.HSplitTop(10.0f, nullptr, &TabBars);
+	TabBars.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f, nullptr, &TabBars);
 
-	SkinPreview.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_ALL, 5.0f);
-	SkinPreview.VMargin(10.0f, &SkinPreview);
+	if(LiquidGlass)
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), SkinPreview);
+	else
+		SkinPreview.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_ALL, 5.0f);
+	SkinPreview.VMargin(LiquidGlass ? TClientLiquidGlass::Px(12.0f) : 10.0f, &SkinPreview);
 	SkinPreview.VSplitRight(50.0f, &SkinPreview, &BlueTeamSkinPreview);
 	SkinPreview.VSplitRight(10.0f, &SkinPreview, nullptr);
 	SkinPreview.VSplitRight(50.0f, &SkinPreview, &RedTeamSkinPreview);
@@ -53,7 +57,6 @@ void CMenus::RenderSettingsTee7(CUIRect MainView)
 	SkinPreview.VSplitRight(50.0f, &SkinPreview, &NormalSkinPreview);
 	SkinPreview.VSplitRight(10.0f, &SkinPreview, nullptr);
 
-	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	if(LiquidGlass)
 	{
 		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
@@ -91,7 +94,7 @@ void CMenus::RenderSettingsTee7(CUIRect MainView)
 		}
 	}
 
-	TabBars.HSplitTop(20.0f, &TabBar, &TabBars);
+	TabBars.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f, &TabBar, &TabBars);
 	if(LiquidGlass)
 	{
 		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
@@ -227,6 +230,12 @@ void CMenus::RenderSettingsTee7(CUIRect MainView)
 	}
 	RenderTools()->RenderTee(CAnimState::GetIdle(), &TeamSkinInfo, 0, vec2(-1, 0), BlueTeamSkinPreview.Center() + OffsetToMid);
 
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
+		MainView.Margin(TClientLiquidGlass::Px(8.0f), &MainView);
+	}
+
 	if(m_CustomSkinMenu)
 		RenderSettingsTeeCustom7(MainView);
 	else
@@ -298,11 +307,15 @@ void CMenus::PopupConfirmDeleteSkin7()
 
 void CMenus::RenderSettingsTeeCustom7(CUIRect MainView)
 {
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect ButtonBar, SkinPartSelection, CustomColors;
 
-	MainView.HSplitTop(20.0f, &ButtonBar, &MainView);
-	MainView.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_B, 5.0f);
-	MainView.VSplitMid(&SkinPartSelection, &CustomColors, 10.0f);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f, &ButtonBar, &MainView);
+	if(!LiquidGlass)
+		MainView.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.25f), IGraphics::CORNER_B, 5.0f);
+	else
+		MainView.HSplitTop(TClientLiquidGlass::Px(6.0f), nullptr, &MainView);
+	MainView.VSplitMid(&SkinPartSelection, &CustomColors, LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f);
 	CustomColors.Margin(5.0f, &CustomColors);
 	CUIRect CustomColorsButton, RandomSkinButton;
 	CustomColors.HSplitTop(20.0f, &CustomColorsButton, &CustomColors);

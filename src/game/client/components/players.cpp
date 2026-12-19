@@ -35,6 +35,7 @@
 // TClient
 #include <game/client/components/tclient/frozen_entry_highlight.h>
 #include <game/client/components/tclient/hook_tile_highlight.h>
+#include <game/client/components/tclient/hook_tuning.h>
 #include <game/client/components/tclient/rainbow.h>
 #include <game/client/prediction/entities/character.h>
 
@@ -241,7 +242,10 @@ void CPlayers::RenderHookCollLine(
 
 	// When the other player isn't predicted, we don't know their tunes.
 	// Use our own tunes instead. This is wrong, but a good heuristic.
-	const CCharacterCore &PlayerCore = GameClient()->m_aClients[ClientId].m_IsPredicted ? GameClient()->m_aClients[ClientId].m_Predicted : GameClient()->m_aClients[GameClient()->m_aLocalIds[g_Config.m_ClDummy]].m_Predicted;
+	const auto CoreClientId = tclient_hook_tuning::PredictedCoreClientId(ClientId, GameClient()->m_aClients[ClientId].m_IsPredicted, GameClient()->m_aLocalIds[g_Config.m_ClDummy], MAX_CLIENTS);
+	if(!CoreClientId)
+		return;
+	const CCharacterCore &PlayerCore = GameClient()->m_aClients[*CoreClientId].m_Predicted;
 	float HookLength = PlayerCore.m_Tuning.m_HookLength;
 	float HookFireSpeed = PlayerCore.m_Tuning.m_HookFireSpeed;
 
@@ -644,7 +648,10 @@ std::optional<CPlayers::SHookLandingPrediction> CPlayers::PredictHookLanding(int
 	const vec2 Direction = direction(GetPlayerTargetAngle(&Data.m_RenderPrev, &Data.m_RenderCur, ClientId, Intra));
 
 	// 与 hookline 同源：预测过的玩家用其 tune，未预测的退回本地 tune。
-	const CCharacterCore &Core = Data.m_IsPredicted ? Data.m_Predicted : GameClient()->m_aClients[GameClient()->m_aLocalIds[g_Config.m_ClDummy]].m_Predicted;
+	const auto CoreClientId = tclient_hook_tuning::PredictedCoreClientId(ClientId, Data.m_IsPredicted, GameClient()->m_aLocalIds[g_Config.m_ClDummy], MAX_CLIENTS);
+	if(!CoreClientId)
+		return std::nullopt;
+	const CCharacterCore &Core = GameClient()->m_aClients[*CoreClientId].m_Predicted;
 	const float HookLength = Core.m_Tuning.m_HookLength;
 	const float HookFireSpeed = Core.m_Tuning.m_HookFireSpeed;
 	if(HookLength <= CCharacterCore::PhysicalSize() * 1.5f || HookFireSpeed <= 0.0f)

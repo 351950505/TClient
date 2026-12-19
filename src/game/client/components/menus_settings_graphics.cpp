@@ -59,10 +59,13 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 	CUIRect ModeList, ModeLabel;
 	if(LiquidGlass)
 	{
-		const float ColumnGap = TClientLiquidGlass::Px(14.0f);
-		const float ModeListWidth = std::clamp(MainView.w * 0.40f, TClientLiquidGlass::Px(180.0f), TClientLiquidGlass::Px(300.0f));
+		const float ColumnGap = TClientLiquidGlass::Px(12.0f);
+		const float ModeListWidth = std::clamp(MainView.w * 0.40f, TClientLiquidGlass::Px(184.0f), TClientLiquidGlass::Px(310.0f));
 		MainView.VSplitRight(ModeListWidth, &MainView, &ModeList);
 		MainView.VSplitRight(ColumnGap, &MainView, nullptr);
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), ModeList);
+		ModeList.VMargin(TClientLiquidGlass::Px(10.0f), &ModeList);
+		ModeList.HMargin(TClientLiquidGlass::Px(8.0f), &ModeList);
 		ModeList.HSplitTop(TClientLiquidGlass::Px(24.0f), &ModeLabel, &ModeList);
 	}
 	else if(MainView.w < 700.0f)
@@ -136,6 +139,21 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 	}
 
 	// switches
+	static CScrollRegion s_GraphicsLeftScrollRegion;
+	float GraphicsLeftTop = MainView.y;
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
+		MainView.VMargin(TClientLiquidGlass::Px(10.0f), &MainView);
+		MainView.HMargin(TClientLiquidGlass::Px(8.0f), &MainView);
+		CScrollRegionParams ScrollParams;
+		ScrollParams.m_ScrollUnit = TClientLiquidGlass::Px(64.0f);
+		ScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(4.0f);
+		s_GraphicsLeftScrollRegion.Begin(&MainView, &ScrollParams);
+		MainView.VSplitRight(TClientLiquidGlass::Px(8.0f), &MainView, nullptr);
+		GraphicsLeftTop = MainView.y;
+	}
+
 	CUIRect WindowModeDropDown;
 	MainView.HSplitTop(20.0f, &WindowModeDropDown, &MainView);
 
@@ -500,5 +518,14 @@ void CMenus::RenderSettingsGraphics(CUIRect MainView)
 
 				DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcAspectRatioCursorNative, TCLocalize("Cursor as without stretch"), &g_Config.m_TcAspectRatioCursorNative, &MainView, 20.0f);
 		}
+	}
+
+	if(LiquidGlass)
+	{
+		CUIRect LeftContent = MainView;
+		LeftContent.y = GraphicsLeftTop;
+		LeftContent.h = MainView.y - GraphicsLeftTop + TClientLiquidGlass::Px(12.0f);
+		s_GraphicsLeftScrollRegion.AddRect(LeftContent);
+		s_GraphicsLeftScrollRegion.End();
 	}
 }

@@ -3818,7 +3818,9 @@ if((GTEST_FOUND OR DOWNLOAD_GTEST) AND SERVER)
     tclient_fastinput_test.cpp
     tclient_frozen_hud_test.cpp
     tclient_gradient_test.cpp
+    tclient_graphics_vertex_buffer_test.cpp
     tclient_hook_tile_test.cpp
+    tclient_hook_tuning_test.cpp
     tclient_hud_map_progress_test.cpp
     tclient_ingame_actions_test.cpp
     tclient_jitter_buffer_test.cpp

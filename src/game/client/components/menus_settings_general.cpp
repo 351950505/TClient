@@ -19,19 +19,45 @@
 void CMenus::RenderSettingsGeneral(CUIRect MainView)
 {
 	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
-	const float RowH = LiquidGlass ? TClientLiquidGlass::Px(26.0f) : 20.0f;
+	const float RowH = LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f;
 	const float SectionFont = LiquidGlass ? TClientLiquidGlass::Px(15.0f) : 20.0f;
 	char aBuf[128 + IO_MAX_PATH_LENGTH];
 	CUIRect Label, Button, Left, Right, Game, ClientSettings;
-	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(134.0f) : 150.0f, &Game, &ClientSettings);
+	if(LiquidGlass)
+	{
+		MainView.HSplitTop(TClientLiquidGlass::Px(96.0f), &Game, &ClientSettings);
+		ClientSettings.HSplitTop(TClientLiquidGlass::Px(10.0f), nullptr, &ClientSettings);
+	}
+	else
+	{
+		MainView.HSplitTop(150.0f, &Game, &ClientSettings);
+	}
 
 	// game
 	{
 		// headline
-		Game.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 30.0f, &Label, &Game);
-		Ui()->DoLabel(&Label, Localize("Game"), SectionFont, TEXTALIGN_ML);
+		Game.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 30.0f, &Label, &Game);
+		if(LiquidGlass)
+		{
+			Label.VSplitLeft(TClientLiquidGlass::Px(4.0f), nullptr, &Label);
+			DoSettingsGroupTitle(Label, Localize("Game"), 11.5f);
+		}
+		else
+		{
+			Ui()->DoLabel(&Label, Localize("Game"), SectionFont, TEXTALIGN_ML);
+		}
 		Game.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(4.0f) : 5.0f, nullptr, &Game);
-		Game.VSplitMid(&Left, nullptr, 20.0f);
+		if(LiquidGlass)
+		{
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), Game);
+			Game.VMargin(TClientLiquidGlass::Px(10.0f), &Game);
+			Game.HMargin(TClientLiquidGlass::Px(8.0f), &Game);
+			Game.VSplitMid(&Left, &Right, TClientLiquidGlass::Px(14.0f));
+		}
+		else
+		{
+			Game.VSplitMid(&Left, nullptr, 20.0f);
+		}
 
 		// dynamic camera
 		Left.HSplitTop(RowH, &Button, &Left);
@@ -50,7 +76,7 @@ void CMenus::RenderSettingsGeneral(CUIRect MainView)
 		}
 
 		// smooth dynamic camera
-		Left.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(3.0f) : 5.0f, nullptr, &Left);
+		Left.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(4.0f) : 5.0f, nullptr, &Left);
 		Left.HSplitTop(RowH, &Button, &Left);
 		if(g_Config.m_ClDyncam)
 		{
@@ -68,15 +94,18 @@ void CMenus::RenderSettingsGeneral(CUIRect MainView)
 			}
 		}
 
+		CUIRect &WeaponCol = LiquidGlass ? Right : Left;
+		if(!LiquidGlass)
+			WeaponCol.HSplitTop(5.0f, nullptr, &WeaponCol);
+
 		// weapon pickup
-		Left.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(3.0f) : 5.0f, nullptr, &Left);
-		Left.HSplitTop(RowH, &Button, &Left);
+		WeaponCol.HSplitTop(RowH, &Button, &WeaponCol);
 		if(DoButton_CheckBox(&g_Config.m_ClAutoswitchWeapons, Localize("Switch weapon on pickup"), g_Config.m_ClAutoswitchWeapons, &Button))
 			g_Config.m_ClAutoswitchWeapons ^= 1;
 
 		// weapon out of ammo autoswitch
-		Left.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(3.0f) : 5.0f, nullptr, &Left);
-		Left.HSplitTop(RowH, &Button, &Left);
+		WeaponCol.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(4.0f) : 5.0f, nullptr, &WeaponCol);
+		WeaponCol.HSplitTop(RowH, &Button, &WeaponCol);
 		if(DoButton_CheckBox(&g_Config.m_ClAutoswitchWeaponsOutOfAmmo, Localize("Switch weapon when out of ammo"), g_Config.m_ClAutoswitchWeaponsOutOfAmmo, &Button))
 			g_Config.m_ClAutoswitchWeaponsOutOfAmmo ^= 1;
 	}
@@ -84,10 +113,27 @@ void CMenus::RenderSettingsGeneral(CUIRect MainView)
 	// client
 	{
 		// headline
-		ClientSettings.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 30.0f, &Label, &ClientSettings);
-		Ui()->DoLabel(&Label, Localize("Client"), SectionFont, TEXTALIGN_ML);
+		ClientSettings.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(20.0f) : 30.0f, &Label, &ClientSettings);
+		if(LiquidGlass)
+		{
+			Label.VSplitLeft(TClientLiquidGlass::Px(4.0f), nullptr, &Label);
+			DoSettingsGroupTitle(Label, Localize("Client"), 11.5f);
+		}
+		else
+		{
+			Ui()->DoLabel(&Label, Localize("Client"), SectionFont, TEXTALIGN_ML);
+		}
 		ClientSettings.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(4.0f) : 5.0f, nullptr, &ClientSettings);
-		ClientSettings.VSplitMid(&Left, &Right, 20.0f);
+		ClientSettings.VSplitMid(&Left, &Right, LiquidGlass ? TClientLiquidGlass::Px(12.0f) : 20.0f);
+		if(LiquidGlass)
+		{
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), Left);
+			Left.VMargin(TClientLiquidGlass::Px(10.0f), &Left);
+			Left.HMargin(TClientLiquidGlass::Px(8.0f), &Left);
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), Right);
+			Right.VMargin(TClientLiquidGlass::Px(10.0f), &Right);
+			Right.HMargin(TClientLiquidGlass::Px(8.0f), &Right);
+		}
 
 		// skip main menu
 		Left.HSplitTop(RowH, &Button, &Left);
@@ -158,56 +204,59 @@ void CMenus::RenderSettingsGeneral(CUIRect MainView)
 			if(LiquidGlass)
 			{
 				CScrollRegionParams RightParams;
-				RightParams.m_ScrollUnit = 50.0f;
-				RightParams.m_ScrollbarMargin = 4.0f;
+				RightParams.m_ScrollUnit = TClientLiquidGlass::Px(54.0f);
+				RightParams.m_ScrollbarMargin = TClientLiquidGlass::Px(4.0f);
 				s_RightScrollRegion.Begin(&Right, &RightParams);
 				Right.VSplitRight(TClientLiquidGlass::Px(8.0f), &Right, nullptr);
 			}
 			const float RightTop = Right.y;
+			const float RightCheckH = LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f;
+			const float RightSliderH = LiquidGlass ? TClientLiquidGlass::Px(44.0f) : 2 * 20.0f;
+			const float RightGap = LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f;
 			{
-				Right.HSplitTop(LiquidGlass ? 8.0f : 40.0f, nullptr, &Right);
-				Right.HSplitTop(20.0f, &Button, &Right);
+				Right.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(4.0f) : 40.0f, nullptr, &Right);
+				Right.HSplitTop(RightCheckH, &Button, &Right);
 				if(DoButton_CheckBox(&g_Config.m_ClAutoDemoRecord, Localize("Automatically record demos"), g_Config.m_ClAutoDemoRecord, &Button))
 					g_Config.m_ClAutoDemoRecord ^= 1;
 
-				Right.HSplitTop(2 * 20.0f, &Button, &Right);
+				Right.HSplitTop(RightSliderH, &Button, &Right);
 				if(g_Config.m_ClAutoDemoRecord)
 					Ui()->DoScrollbarOption(&g_Config.m_ClAutoDemoMax, &g_Config.m_ClAutoDemoMax, &Button, Localize("Max demos"), 1, 1000, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_INFINITE | CUi::SCROLLBAR_OPTION_MULTILINE);
 
-				Right.HSplitTop(10.0f, nullptr, &Right);
-				Right.HSplitTop(20.0f, &Button, &Right);
+				Right.HSplitTop(RightGap, nullptr, &Right);
+				Right.HSplitTop(RightCheckH, &Button, &Right);
 				if(DoButton_CheckBox(&g_Config.m_ClAutoScreenshot, Localize("Automatically take game over screenshot"), g_Config.m_ClAutoScreenshot, &Button))
 					g_Config.m_ClAutoScreenshot ^= 1;
 
-				Right.HSplitTop(2 * 20.0f, &Button, &Right);
+				Right.HSplitTop(RightSliderH, &Button, &Right);
 				if(g_Config.m_ClAutoScreenshot)
 					Ui()->DoScrollbarOption(&g_Config.m_ClAutoScreenshotMax, &g_Config.m_ClAutoScreenshotMax, &Button, Localize("Max Screenshots"), 1, 1000, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_INFINITE | CUi::SCROLLBAR_OPTION_MULTILINE);
 			}
 
 			// auto statboard screenshot
 			{
-				Right.HSplitTop(10.0f, nullptr, &Right);
-				Right.HSplitTop(20.0f, &Button, &Right);
+				Right.HSplitTop(RightGap, nullptr, &Right);
+				Right.HSplitTop(RightCheckH, &Button, &Right);
 				if(DoButton_CheckBox(&g_Config.m_ClAutoStatboardScreenshot, Localize("Automatically take statboard screenshot"), g_Config.m_ClAutoStatboardScreenshot, &Button))
 				{
 					g_Config.m_ClAutoStatboardScreenshot ^= 1;
 				}
 
-				Right.HSplitTop(2 * 20.0f, &Button, &Right);
+				Right.HSplitTop(RightSliderH, &Button, &Right);
 				if(g_Config.m_ClAutoStatboardScreenshot)
 					Ui()->DoScrollbarOption(&g_Config.m_ClAutoStatboardScreenshotMax, &g_Config.m_ClAutoStatboardScreenshotMax, &Button, Localize("Max Screenshots"), 1, 1000, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_INFINITE | CUi::SCROLLBAR_OPTION_MULTILINE);
 			}
 
 			// auto statboard csv
 			{
-				Right.HSplitTop(10.0f, nullptr, &Right);
-				Right.HSplitTop(20.0f, &Button, &Right);
+				Right.HSplitTop(RightGap, nullptr, &Right);
+				Right.HSplitTop(RightCheckH, &Button, &Right);
 				if(DoButton_CheckBox(&g_Config.m_ClAutoCSV, Localize("Automatically create statboard csv"), g_Config.m_ClAutoCSV, &Button))
 				{
 					g_Config.m_ClAutoCSV ^= 1;
 				}
 
-				Right.HSplitTop(2 * 20.0f, &Button, &Right);
+				Right.HSplitTop(RightSliderH, &Button, &Right);
 				if(g_Config.m_ClAutoCSV)
 					Ui()->DoScrollbarOption(&g_Config.m_ClAutoCSVMax, &g_Config.m_ClAutoCSVMax, &Button, Localize("Max CSVs"), 1, 1000, &CUi::ms_LinearScrollbarScale, CUi::SCROLLBAR_OPTION_INFINITE | CUi::SCROLLBAR_OPTION_MULTILINE);
 			}
@@ -215,7 +264,7 @@ void CMenus::RenderSettingsGeneral(CUIRect MainView)
 			{
 				CUIRect RightContent = Right;
 				RightContent.y = RightTop;
-				RightContent.h = Right.y - RightTop + 8.0f;
+				RightContent.h = Right.y - RightTop + TClientLiquidGlass::Px(8.0f);
 				s_RightScrollRegion.AddRect(RightContent);
 				s_RightScrollRegion.End();
 			}

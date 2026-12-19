@@ -74,7 +74,7 @@ void CGraphics_Threaded::FlushVerticesTex3D()
 void CGraphics_Threaded::AddVertices(int Count)
 {
 	m_NumVertices += Count;
-	if((m_NumVertices + Count) >= CCommandBuffer::MAX_VERTICES)
+	if(m_NumVertices >= CCommandBuffer::MAX_VERTICES)
 		FlushVertices();
 }
 
@@ -86,7 +86,7 @@ void CGraphics_Threaded::AddVertices(int Count, CCommandBuffer::SVertex *pVertic
 void CGraphics_Threaded::AddVertices(int Count, CCommandBuffer::SVertexTex3DStream *pVertices)
 {
 	m_NumVertices += Count;
-	if((m_NumVertices + Count) >= CCommandBuffer::MAX_VERTICES)
+	if(m_NumVertices >= CCommandBuffer::MAX_VERTICES)
 		FlushVerticesTex3D();
 }
 
@@ -230,23 +230,26 @@ void CGraphics_Threaded::LinesDraw(const CLineItem *pArray, size_t Num)
 {
 	dbg_assert(m_Drawing == EDrawing::LINES, "called Graphics()->LinesDraw without begin");
 
-	size_t VertexIndex = m_NumVertices;
-	for(size_t i = 0; i < Num; ++i)
-	{
-		m_aVertices[VertexIndex].m_Pos.x = pArray[i].m_X0;
-		m_aVertices[VertexIndex].m_Pos.y = pArray[i].m_Y0;
-		m_aVertices[VertexIndex].m_Tex = m_aTexture[0];
-		m_aVertices[VertexIndex].m_Color = m_aColor[0];
-		++VertexIndex;
-
-		m_aVertices[VertexIndex].m_Pos.x = pArray[i].m_X1;
-		m_aVertices[VertexIndex].m_Pos.y = pArray[i].m_Y1;
-		m_aVertices[VertexIndex].m_Tex = m_aTexture[1];
-		m_aVertices[VertexIndex].m_Color = m_aColor[1];
-		++VertexIndex;
-	}
-
-	AddVertices(2 * Num);
+	const bool Valid = graphics_threaded::ForEachVertexBatch(
+		m_NumVertices, Num, 2, CCommandBuffer::MAX_VERTICES,
+		[this] { FlushVertices(); },
+		[this, pArray](int VertexOffset, size_t PrimitiveOffset, size_t PrimitiveCount) {
+			for(size_t i = 0; i < PrimitiveCount; ++i)
+			{
+				const CLineItem &Line = pArray[PrimitiveOffset + i];
+				const int Index = VertexOffset + (int)i * 2;
+				m_aVertices[Index].m_Pos.x = Line.m_X0;
+				m_aVertices[Index].m_Pos.y = Line.m_Y0;
+				m_aVertices[Index].m_Tex = m_aTexture[0];
+				m_aVertices[Index].m_Color = m_aColor[0];
+				m_aVertices[Index + 1].m_Pos.x = Line.m_X1;
+				m_aVertices[Index + 1].m_Pos.y = Line.m_Y1;
+				m_aVertices[Index + 1].m_Tex = m_aTexture[1];
+				m_aVertices[Index + 1].m_Color = m_aColor[1];
+			}
+		},
+		[this](int Count) { AddVertices(Count); });
+	dbg_assert(Valid, "invalid vertex batch for line draw");
 }
 
 void CGraphics_Threaded::LinesBatchBegin(CLineItemBatch *pBatch)
@@ -857,12 +860,14 @@ void CGraphics_Threaded::SetColor4(ColorRGBA TopLeft, ColorRGBA TopRight, ColorR
 
 void CGraphics_Threaded::ChangeColorOfQuadVertices(size_t QuadOffset, unsigned char r, unsigned char g, unsigned char b, unsigned char a)
 {
-	const CCommandBuffer::SColor Color(r, g, b, a);
 	const size_t VertNum = g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad ? 6 : 4;
+	if(m_NumVertices < 0 || QuadOffset >= (size_t)m_NumVertices / VertNum)
+		return;
+
+	const CCommandBuffer::SColor Color(r, g, b, a);
+	const size_t VertexOffset = QuadOffset * VertNum;
 	for(size_t i = 0; i < VertNum; ++i)
-	{
-		m_aVertices[QuadOffset * VertNum + i].m_Color = Color;
-	}
+		m_aVertices[VertexOffset + i].m_Color = Color;
 }
 
 void CGraphics_Threaded::QuadsSetSubset(float TlU, float TlV, float BrU, float BrV)
@@ -906,93 +911,65 @@ void CGraphics_Threaded::QuadsDraw(CQuadItem *pArray, int Num)
 
 void CGraphics_Threaded::QuadsDrawTL(const CQuadItem *pArray, int Num)
 {
-	QuadsDrawTLImpl(m_aVertices, pArray, Num);
+	QuadsDrawTLImpl(
+		m_aVertices, pArray, Num,
+		[this] { FlushVertices(); },
+		[](CCommandBuffer::SVertex *, int) {});
 }
 
 void CGraphics_Threaded::QuadsTex3DDrawTL(const CQuadItem *pArray, int Num)
 {
-	const int VertNum = g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad ? 6 : 4;
 	const float CurIndex = Uses2DTextureArrays() ? m_CurIndex : (m_CurIndex + 0.5f) / 256.0f;
-
-	for(int i = 0; i < Num; ++i)
-	{
-		for(int n = 0; n < VertNum; ++n)
-		{
-			m_aVerticesTex3D[m_NumVertices + VertNum * i + n].m_Tex.w = CurIndex;
-		}
-	}
-
-	QuadsDrawTLImpl(m_aVerticesTex3D, pArray, Num);
+	QuadsDrawTLImpl(
+		m_aVerticesTex3D, pArray, Num,
+		[this] { FlushVerticesTex3D(); },
+		[CurIndex](CCommandBuffer::SVertexTex3DStream *pVertices, int NumVertices) {
+			for(int i = 0; i < NumVertices; ++i)
+				pVertices[i].m_Tex.w = CurIndex;
+		});
 }
 
 void CGraphics_Threaded::QuadsDrawFreeform(const CFreeformItem *pArray, int Num)
 {
 	dbg_assert(m_Drawing == EDrawing::QUADS || m_Drawing == EDrawing::TRIANGLES, "called Graphics()->QuadsDrawFreeform without begin");
+	if(Num <= 0)
+		return;
 
-	if((g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad) || m_Drawing == EDrawing::TRIANGLES)
-	{
-		for(int i = 0; i < Num; ++i)
-		{
-			m_aVertices[m_NumVertices + 6 * i].m_Pos.x = pArray[i].m_X0;
-			m_aVertices[m_NumVertices + 6 * i].m_Pos.y = pArray[i].m_Y0;
-			m_aVertices[m_NumVertices + 6 * i].m_Tex = m_aTexture[0];
-			m_aVertices[m_NumVertices + 6 * i].m_Color = m_aColor[0];
+	const bool UseTriangles = (g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad) || m_Drawing == EDrawing::TRIANGLES;
+	const int VerticesPerPrimitive = UseTriangles ? 6 : 4;
+	const bool Valid = graphics_threaded::ForEachVertexBatch(
+		m_NumVertices, (size_t)Num, VerticesPerPrimitive, CCommandBuffer::MAX_VERTICES,
+		[this] { FlushVertices(); },
+		[this, pArray, UseTriangles, VerticesPerPrimitive](int VertexOffset, size_t PrimitiveOffset, size_t PrimitiveCount) {
+			for(size_t i = 0; i < PrimitiveCount; ++i)
+			{
+				const CFreeformItem &Item = pArray[PrimitiveOffset + i];
+				const int Index = VertexOffset + (int)i * VerticesPerPrimitive;
+				auto SetVertex = [this, Index](int Offset, int TextureIndex, float X, float Y) {
+					m_aVertices[Index + Offset].m_Pos.x = X;
+					m_aVertices[Index + Offset].m_Pos.y = Y;
+					m_aVertices[Index + Offset].m_Tex = m_aTexture[TextureIndex];
+					m_aVertices[Index + Offset].m_Color = m_aColor[TextureIndex];
+				};
 
-			m_aVertices[m_NumVertices + 6 * i + 1].m_Pos.x = pArray[i].m_X1;
-			m_aVertices[m_NumVertices + 6 * i + 1].m_Pos.y = pArray[i].m_Y1;
-			m_aVertices[m_NumVertices + 6 * i + 1].m_Tex = m_aTexture[1];
-			m_aVertices[m_NumVertices + 6 * i + 1].m_Color = m_aColor[1];
-
-			m_aVertices[m_NumVertices + 6 * i + 2].m_Pos.x = pArray[i].m_X3;
-			m_aVertices[m_NumVertices + 6 * i + 2].m_Pos.y = pArray[i].m_Y3;
-			m_aVertices[m_NumVertices + 6 * i + 2].m_Tex = m_aTexture[3];
-			m_aVertices[m_NumVertices + 6 * i + 2].m_Color = m_aColor[3];
-
-			m_aVertices[m_NumVertices + 6 * i + 3].m_Pos.x = pArray[i].m_X0;
-			m_aVertices[m_NumVertices + 6 * i + 3].m_Pos.y = pArray[i].m_Y0;
-			m_aVertices[m_NumVertices + 6 * i + 3].m_Tex = m_aTexture[0];
-			m_aVertices[m_NumVertices + 6 * i + 3].m_Color = m_aColor[0];
-
-			m_aVertices[m_NumVertices + 6 * i + 4].m_Pos.x = pArray[i].m_X3;
-			m_aVertices[m_NumVertices + 6 * i + 4].m_Pos.y = pArray[i].m_Y3;
-			m_aVertices[m_NumVertices + 6 * i + 4].m_Tex = m_aTexture[3];
-			m_aVertices[m_NumVertices + 6 * i + 4].m_Color = m_aColor[3];
-
-			m_aVertices[m_NumVertices + 6 * i + 5].m_Pos.x = pArray[i].m_X2;
-			m_aVertices[m_NumVertices + 6 * i + 5].m_Pos.y = pArray[i].m_Y2;
-			m_aVertices[m_NumVertices + 6 * i + 5].m_Tex = m_aTexture[2];
-			m_aVertices[m_NumVertices + 6 * i + 5].m_Color = m_aColor[2];
-		}
-
-		AddVertices(3 * 2 * Num);
-	}
-	else
-	{
-		for(int i = 0; i < Num; ++i)
-		{
-			m_aVertices[m_NumVertices + 4 * i].m_Pos.x = pArray[i].m_X0;
-			m_aVertices[m_NumVertices + 4 * i].m_Pos.y = pArray[i].m_Y0;
-			m_aVertices[m_NumVertices + 4 * i].m_Tex = m_aTexture[0];
-			m_aVertices[m_NumVertices + 4 * i].m_Color = m_aColor[0];
-
-			m_aVertices[m_NumVertices + 4 * i + 1].m_Pos.x = pArray[i].m_X1;
-			m_aVertices[m_NumVertices + 4 * i + 1].m_Pos.y = pArray[i].m_Y1;
-			m_aVertices[m_NumVertices + 4 * i + 1].m_Tex = m_aTexture[1];
-			m_aVertices[m_NumVertices + 4 * i + 1].m_Color = m_aColor[1];
-
-			m_aVertices[m_NumVertices + 4 * i + 2].m_Pos.x = pArray[i].m_X3;
-			m_aVertices[m_NumVertices + 4 * i + 2].m_Pos.y = pArray[i].m_Y3;
-			m_aVertices[m_NumVertices + 4 * i + 2].m_Tex = m_aTexture[3];
-			m_aVertices[m_NumVertices + 4 * i + 2].m_Color = m_aColor[3];
-
-			m_aVertices[m_NumVertices + 4 * i + 3].m_Pos.x = pArray[i].m_X2;
-			m_aVertices[m_NumVertices + 4 * i + 3].m_Pos.y = pArray[i].m_Y2;
-			m_aVertices[m_NumVertices + 4 * i + 3].m_Tex = m_aTexture[2];
-			m_aVertices[m_NumVertices + 4 * i + 3].m_Color = m_aColor[2];
-		}
-
-		AddVertices(4 * Num);
-	}
+				SetVertex(0, 0, Item.m_X0, Item.m_Y0);
+				SetVertex(1, 1, Item.m_X1, Item.m_Y1);
+				if(UseTriangles)
+				{
+					SetVertex(2, 3, Item.m_X3, Item.m_Y3);
+					SetVertex(3, 0, Item.m_X0, Item.m_Y0);
+					SetVertex(4, 3, Item.m_X3, Item.m_Y3);
+					SetVertex(5, 2, Item.m_X2, Item.m_Y2);
+				}
+				else
+				{
+					SetVertex(2, 3, Item.m_X3, Item.m_Y3);
+					SetVertex(3, 2, Item.m_X2, Item.m_Y2);
+				}
+			}
+		},
+		[this](int Count) { AddVertices(Count); });
+	dbg_assert(Valid, "invalid vertex batch for freeform draw");
 }
 
 void CGraphics_Threaded::QuadsText(float x, float y, float Size, const char *pText)
@@ -1679,19 +1656,21 @@ void CGraphics_Threaded::RenderQuadContainer(int ContainerIndex, int QuadOffset,
 {
 	SQuadContainer &Container = m_vQuadContainers[ContainerIndex];
 
+	if(QuadOffset < 0 || (size_t)QuadOffset > Container.m_vQuads.size())
+		return;
 	if(QuadDrawNum == -1)
-		QuadDrawNum = (int)Container.m_vQuads.size() - QuadOffset;
+		QuadDrawNum = (int)(Container.m_vQuads.size() - (size_t)QuadOffset);
 	// Upstream f73e82f26 treats a zero draw count as a no-op. HUD callers
 	// legitimately pass 0 (no armor, no available jumps, ...), so this must
 	// return before the assertion that requires a positive draw count.
 	if(QuadDrawNum == 0)
 		return;
 
+	const bool ValidRange = QuadDrawNum > 0 && (size_t)QuadDrawNum <= Container.m_vQuads.size() - (size_t)QuadOffset;
 	// Backport of upstream f73e82f26 with a release guard kept for
 	// out-of-range callers in release builds.
-	dbg_assert(QuadOffset >= 0 && QuadDrawNum > 0 && QuadOffset + QuadDrawNum <= (int)Container.m_vQuads.size(),
-		"Invalid quad container rendered: QuadOffset=%d QuadDrawNum=%d NumQuads=%d", QuadOffset, QuadDrawNum, (int)Container.m_vQuads.size());
-	if((int)Container.m_vQuads.size() < QuadOffset + QuadDrawNum || QuadDrawNum < 0)
+	dbg_assert(ValidRange, "Invalid quad container rendered: QuadOffset=%d QuadDrawNum=%d NumQuads=%d", QuadOffset, QuadDrawNum, (int)Container.m_vQuads.size());
+	if(!ValidRange)
 		return;
 
 	if(IsQuadContainerBufferingEnabled())
@@ -1713,28 +1692,40 @@ void CGraphics_Threaded::RenderQuadContainer(int ContainerIndex, int QuadOffset,
 	}
 	else
 	{
-		if(g_Config.m_GfxQuadAsTriangle)
-		{
-			for(int i = 0; i < QuadDrawNum; ++i)
-			{
-				SQuadContainer::SQuad &Quad = Container.m_vQuads[QuadOffset + i];
-				m_aVertices[i * 6] = Quad.m_aVertices[0];
-				m_aVertices[i * 6 + 1] = Quad.m_aVertices[1];
-				m_aVertices[i * 6 + 2] = Quad.m_aVertices[2];
-				m_aVertices[i * 6 + 3] = Quad.m_aVertices[0];
-				m_aVertices[i * 6 + 4] = Quad.m_aVertices[2];
-				m_aVertices[i * 6 + 5] = Quad.m_aVertices[3];
-				m_NumVertices += 6;
-			}
-		}
-		else
-		{
-			mem_copy(m_aVertices, &Container.m_vQuads[QuadOffset], sizeof(CCommandBuffer::SVertex) * 4 * QuadDrawNum);
-			m_NumVertices += 4 * QuadDrawNum;
-		}
+		if(m_NumVertices != 0)
+			FlushVertices(false);
 		m_Drawing = EDrawing::QUADS;
 		if(ChangeWrapMode)
 			WrapClamp();
+
+		const bool UseTriangles = g_Config.m_GfxQuadAsTriangle;
+		const int VerticesPerPrimitive = UseTriangles ? 6 : 4;
+		const bool Valid = graphics_threaded::ForEachVertexBatch(
+			m_NumVertices, (size_t)QuadDrawNum, VerticesPerPrimitive, CCommandBuffer::MAX_VERTICES,
+			[this] { FlushVertices(false); },
+			[this, &Container, QuadOffset, UseTriangles, VerticesPerPrimitive](int VertexOffset, size_t PrimitiveOffset, size_t PrimitiveCount) {
+				for(size_t i = 0; i < PrimitiveCount; ++i)
+				{
+					const SQuadContainer::SQuad &Quad = Container.m_vQuads[QuadOffset + PrimitiveOffset + i];
+					const int Index = VertexOffset + (int)i * VerticesPerPrimitive;
+					if(UseTriangles)
+					{
+						m_aVertices[Index] = Quad.m_aVertices[0];
+						m_aVertices[Index + 1] = Quad.m_aVertices[1];
+						m_aVertices[Index + 2] = Quad.m_aVertices[2];
+						m_aVertices[Index + 3] = Quad.m_aVertices[0];
+						m_aVertices[Index + 4] = Quad.m_aVertices[2];
+						m_aVertices[Index + 5] = Quad.m_aVertices[3];
+					}
+					else
+					{
+						for(int n = 0; n < 4; ++n)
+							m_aVertices[Index + n] = Quad.m_aVertices[n];
+					}
+				}
+			},
+			[this](int Count) { AddVertices(Count); });
+		dbg_assert(Valid, "invalid vertex batch for quad container draw");
 		FlushVertices(false);
 		m_Drawing = EDrawing::NONE;
 	}
@@ -1745,17 +1736,19 @@ void CGraphics_Threaded::RenderQuadContainerEx(int ContainerIndex, int QuadOffse
 {
 	SQuadContainer &Container = m_vQuadContainers[ContainerIndex];
 
+	if(QuadOffset < 0 || (size_t)QuadOffset > Container.m_vQuads.size())
+		return;
 	if(QuadDrawNum == -1)
-		QuadDrawNum = (int)Container.m_vQuads.size() - QuadOffset;
+		QuadDrawNum = (int)(Container.m_vQuads.size() - (size_t)QuadOffset);
 	// Zero draw count is a no-op; see RenderQuadContainer.
 	if(QuadDrawNum == 0)
 		return;
 
+	const bool ValidRange = QuadDrawNum > 0 && (size_t)QuadDrawNum <= Container.m_vQuads.size() - (size_t)QuadOffset;
 	// Backport of upstream f73e82f26 with a release guard kept (see
 	// RenderQuadContainer).
-	dbg_assert(QuadOffset >= 0 && QuadDrawNum > 0 && QuadOffset + QuadDrawNum <= (int)Container.m_vQuads.size(),
-		"Invalid quad container rendered: QuadOffset=%d QuadDrawNum=%d NumQuads=%d", QuadOffset, QuadDrawNum, (int)Container.m_vQuads.size());
-	if((int)Container.m_vQuads.size() < QuadOffset + QuadDrawNum || QuadDrawNum < 0)
+	dbg_assert(ValidRange, "Invalid quad container rendered: QuadOffset=%d QuadDrawNum=%d NumQuads=%d", QuadOffset, QuadDrawNum, (int)Container.m_vQuads.size());
+	if(!ValidRange)
 		return;
 
 	if(IsQuadContainerBufferingEnabled())
@@ -1796,63 +1789,54 @@ void CGraphics_Threaded::RenderQuadContainerEx(int ContainerIndex, int QuadOffse
 	}
 	else
 	{
-		if(g_Config.m_GfxQuadAsTriangle)
-		{
-			for(int i = 0; i < QuadDrawNum; ++i)
-			{
-				SQuadContainer::SQuad &Quad = Container.m_vQuads[QuadOffset + i];
-				m_aVertices[i * 6 + 0] = Quad.m_aVertices[0];
-				m_aVertices[i * 6 + 1] = Quad.m_aVertices[1];
-				m_aVertices[i * 6 + 2] = Quad.m_aVertices[2];
-				m_aVertices[i * 6 + 3] = Quad.m_aVertices[0];
-				m_aVertices[i * 6 + 4] = Quad.m_aVertices[2];
-				m_aVertices[i * 6 + 5] = Quad.m_aVertices[3];
-
-				ScaleAndModulateQuadVertices(&m_aVertices[i * 6], 6, ScaleX, ScaleY, m_aColor[0]);
-
-				if(m_Rotation != 0)
-				{
-					CCommandBuffer::SPoint Center;
-					Center.x = m_aVertices[i * 6 + 0].m_Pos.x + (m_aVertices[i * 6 + 1].m_Pos.x - m_aVertices[i * 6 + 0].m_Pos.x) / 2.f;
-					Center.y = m_aVertices[i * 6 + 0].m_Pos.y + (m_aVertices[i * 6 + 2].m_Pos.y - m_aVertices[i * 6 + 0].m_Pos.y) / 2.f;
-
-					Rotate(Center, &m_aVertices[i * 6 + 0], 6);
-				}
-
-				for(int n = 0; n < 6; ++n)
-				{
-					m_aVertices[i * 6 + n].m_Pos.x += X;
-					m_aVertices[i * 6 + n].m_Pos.y += Y;
-				}
-				m_NumVertices += 6;
-			}
-		}
-		else
-		{
-			mem_copy(m_aVertices, &Container.m_vQuads[QuadOffset], sizeof(CCommandBuffer::SVertex) * 4 * QuadDrawNum);
-			for(int i = 0; i < QuadDrawNum; ++i)
-			{
-				ScaleAndModulateQuadVertices(&m_aVertices[i * 4], 4, ScaleX, ScaleY, m_aColor[0]);
-
-				if(m_Rotation != 0)
-				{
-					CCommandBuffer::SPoint Center;
-					Center.x = m_aVertices[i * 4 + 0].m_Pos.x + (m_aVertices[i * 4 + 1].m_Pos.x - m_aVertices[i * 4 + 0].m_Pos.x) / 2.f;
-					Center.y = m_aVertices[i * 4 + 0].m_Pos.y + (m_aVertices[i * 4 + 2].m_Pos.y - m_aVertices[i * 4 + 0].m_Pos.y) / 2.f;
-
-					Rotate(Center, &m_aVertices[i * 4 + 0], 4);
-				}
-
-				for(int n = 0; n < 4; ++n)
-				{
-					m_aVertices[i * 4 + n].m_Pos.x += X;
-					m_aVertices[i * 4 + n].m_Pos.y += Y;
-				}
-				m_NumVertices += 4;
-			}
-		}
+		if(m_NumVertices != 0)
+			FlushVertices(false);
 		m_Drawing = EDrawing::QUADS;
 		WrapClamp();
+
+		const bool UseTriangles = g_Config.m_GfxQuadAsTriangle;
+		const int VerticesPerPrimitive = UseTriangles ? 6 : 4;
+		const bool Valid = graphics_threaded::ForEachVertexBatch(
+			m_NumVertices, (size_t)QuadDrawNum, VerticesPerPrimitive, CCommandBuffer::MAX_VERTICES,
+			[this] { FlushVertices(false); },
+			[this, &Container, QuadOffset, UseTriangles, VerticesPerPrimitive, ScaleX, ScaleY, X, Y](int VertexOffset, size_t PrimitiveOffset, size_t PrimitiveCount) {
+				for(size_t i = 0; i < PrimitiveCount; ++i)
+				{
+					const SQuadContainer::SQuad &Quad = Container.m_vQuads[QuadOffset + PrimitiveOffset + i];
+					const int Index = VertexOffset + (int)i * VerticesPerPrimitive;
+					if(UseTriangles)
+					{
+						m_aVertices[Index] = Quad.m_aVertices[0];
+						m_aVertices[Index + 1] = Quad.m_aVertices[1];
+						m_aVertices[Index + 2] = Quad.m_aVertices[2];
+						m_aVertices[Index + 3] = Quad.m_aVertices[0];
+						m_aVertices[Index + 4] = Quad.m_aVertices[2];
+						m_aVertices[Index + 5] = Quad.m_aVertices[3];
+					}
+					else
+					{
+						for(int n = 0; n < 4; ++n)
+							m_aVertices[Index + n] = Quad.m_aVertices[n];
+					}
+
+					ScaleAndModulateQuadVertices(&m_aVertices[Index], VerticesPerPrimitive, ScaleX, ScaleY, m_aColor[0]);
+					if(m_Rotation != 0)
+					{
+						CCommandBuffer::SPoint Center;
+						Center.x = m_aVertices[Index].m_Pos.x + (m_aVertices[Index + 1].m_Pos.x - m_aVertices[Index].m_Pos.x) / 2.f;
+						Center.y = m_aVertices[Index].m_Pos.y + (m_aVertices[Index + 2].m_Pos.y - m_aVertices[Index].m_Pos.y) / 2.f;
+						Rotate(Center, &m_aVertices[Index], VerticesPerPrimitive);
+					}
+
+					for(int n = 0; n < VerticesPerPrimitive; ++n)
+					{
+						m_aVertices[Index + n].m_Pos.x += X;
+						m_aVertices[Index + n].m_Pos.y += Y;
+					}
+				}
+			},
+			[this](int Count) { AddVertices(Count); });
+		dbg_assert(Valid, "invalid vertex batch for quad container draw");
 		FlushVertices(false);
 		m_Drawing = EDrawing::NONE;
 	}

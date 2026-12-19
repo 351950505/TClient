@@ -458,10 +458,17 @@ void CMenus::RenderSettingsAssets(CUIRect MainView)
 		dbg_assert_failed("Invalid m_SettingsAssetsSubTab: %d", m_SettingsAssetsSubTab);
 	}
 
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f, nullptr, &MainView);
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
+		MainView.Margin(TClientLiquidGlass::Px(10.0f), &MainView);
+	}
 
 	// skin selector
-	MainView.HSplitTop(MainView.h - 10.0f - ms_ButtonHeight, &CustomList, &MainView);
+	const float AssetsToolbarH = LiquidGlass ? TClientLiquidGlass::Px(24.0f) : ms_ButtonHeight;
+	const float AssetsToolbarGap = LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f;
+	MainView.HSplitTop(MainView.h - AssetsToolbarGap - AssetsToolbarH, &CustomList, &MainView);
 	if(gs_aInitCustomList[m_SettingsAssetsSubTab])
 	{
 		int ListSize = 0;
@@ -638,18 +645,20 @@ void CMenus::RenderSettingsAssets(CUIRect MainView)
 	}
 
 	// Quick search
-	MainView.HSplitBottom(ms_ButtonHeight, &MainView, &QuickSearch);
-	QuickSearch.VSplitLeft(220.0f, &QuickSearch, &DirectoryButton);
-	QuickSearch.HSplitTop(5.0f, nullptr, &QuickSearch);
-	if(Ui()->DoEditBox_Search(&s_aFilterInputs[m_SettingsAssetsSubTab], &QuickSearch, 14.0f, !Ui()->IsPopupOpen() && !GameClient()->m_GameConsole.IsActive()))
+	MainView.HSplitBottom(AssetsToolbarH, &MainView, &QuickSearch);
+	QuickSearch.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(220.0f) : 220.0f, &QuickSearch, &DirectoryButton);
+	if(!LiquidGlass)
+		QuickSearch.HSplitTop(5.0f, nullptr, &QuickSearch);
+	if(Ui()->DoEditBox_Search(&s_aFilterInputs[m_SettingsAssetsSubTab], &QuickSearch, LiquidGlass ? TClientLiquidGlass::Px(12.5f) : 14.0f, !Ui()->IsPopupOpen() && !GameClient()->m_GameConsole.IsActive()))
 	{
 		gs_aInitCustomList[m_SettingsAssetsSubTab] = true;
 	}
 
-	DirectoryButton.HSplitTop(5.0f, nullptr, &DirectoryButton);
-	DirectoryButton.VSplitRight(175.0f, nullptr, &DirectoryButton);
-	DirectoryButton.VSplitRight(25.0f, &DirectoryButton, &ReloadButton);
-	DirectoryButton.VSplitRight(10.0f, &DirectoryButton, nullptr);
+	if(!LiquidGlass)
+		DirectoryButton.HSplitTop(5.0f, nullptr, &DirectoryButton);
+	DirectoryButton.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(175.0f) : 175.0f, nullptr, &DirectoryButton);
+	DirectoryButton.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 25.0f, &DirectoryButton, &ReloadButton);
+	DirectoryButton.VSplitRight(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 10.0f, &DirectoryButton, nullptr);
 	static CButtonContainer s_AssetsDirId;
 	if(DoButton_Menu(&s_AssetsDirId, Localize("Assets directory"), 0, &DirectoryButton))
 	{

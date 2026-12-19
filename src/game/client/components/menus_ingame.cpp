@@ -752,10 +752,10 @@ void CMenus::RenderGame(CUIRect MainView)
 				s_PreferredTeamInput.SetEmptyText("1-63");
 				Ui()->DoEditBox(&s_PreferredTeamInput, &BoxRect, Px(12.0f));
 
-				static CButtonContainer s_ConfirmPreferredTeamBtn;
-				TClientLiquidGlass::DrawAccent(Graphics(), OkBtn, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, OkBtn.h * 0.5f);
-				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-				Ui()->DoLabel(&OkBtn, TCLocalize("Save"), Px(10.5f), TEXTALIGN_MC);
+					static CButtonContainer s_ConfirmPreferredTeamBtn;
+					TClientLiquidGlass::DrawAccent(Graphics(), OkBtn, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, OkBtn.h * 0.5f);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.98f));
+					Ui()->DoLabel(&OkBtn, TCLocalize("Save"), Px(10.5f), TEXTALIGN_MC);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 				const bool ClickedOk = Ui()->DoButtonLogic(&s_ConfirmPreferredTeamBtn, 0, &OkBtn, BUTTONFLAG_LEFT) != 0;
@@ -2735,11 +2735,11 @@ void CMenus::RenderServerControl(CUIRect MainView)
 		{
 			const bool Hot = HasValidSelection && (Ui()->HotItem() == &s_GlassCallVoteBtn || Ui()->CheckActiveItem(&s_GlassCallVoteBtn));
 			const CUIRect DrawCall = HasValidSelection ? TClientLiquidGlass::ScaleRectCenter(CallBtn, TClientLiquidGlass::SamplePressScale(&s_GlassCallVoteBtn, Ui()->CheckActiveItem(&s_GlassCallVoteBtn), Hot)) : CallBtn;
-			if(HasValidSelection)
-			{
-				TClientLiquidGlass::DrawAccent(Graphics(), DrawCall, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, DrawCall.h * 0.5f);
-				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-			}
+				if(HasValidSelection)
+				{
+					TClientLiquidGlass::DrawAccent(Graphics(), DrawCall, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, DrawCall.h * 0.5f);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.98f));
+				}
 			else
 			{
 				TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawCall,
@@ -3506,17 +3506,18 @@ void CMenus::RenderGhost(CUIRect MainView)
 			FooterLeft.VSplitRight(Px(8.0f), &FooterLeft, nullptr);
 			static CButtonContainer s_GlassGhostActBtn;
 			const char *pActLabel = pGhost->Active() ? Localize("Deactivate") : Localize("Activate");
-			if(pGhost->Active())
-			{
-				const bool Hot = Ui()->HotItem() == &s_GlassGhostActBtn || Ui()->CheckActiveItem(&s_GlassGhostActBtn);
-				TClientLiquidGlass::DrawPillButton(Graphics(), ActBtn, Hot, true, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ActBtn.h * 0.5f);
-			}
-			else
-			{
-				TClientLiquidGlass::DrawAccent(Graphics(), ActBtn, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ActBtn.h * 0.5f);
-			}
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-			Ui()->DoLabel(&ActBtn, pActLabel, Px(12.0f), TEXTALIGN_MC);
+				if(pGhost->Active())
+				{
+					const bool Hot = Ui()->HotItem() == &s_GlassGhostActBtn || Ui()->CheckActiveItem(&s_GlassGhostActBtn);
+					TClientLiquidGlass::DrawPillButton(Graphics(), ActBtn, Hot, true, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ActBtn.h * 0.5f);
+					TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
+				}
+				else
+				{
+					TClientLiquidGlass::DrawAccent(Graphics(), ActBtn, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ActBtn.h * 0.5f);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.98f));
+				}
+				Ui()->DoLabel(&ActBtn, pActLabel, Px(12.0f), TEXTALIGN_MC);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			if(Ui()->DoButtonLogic(&s_GlassGhostActBtn, 0, &ActBtn, BUTTONFLAG_LEFT) || s_GlassGhostListBox.WasItemActivated())
 			{

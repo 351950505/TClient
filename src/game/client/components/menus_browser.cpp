@@ -3339,9 +3339,9 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 
 		const bool HotApply = Ui()->HotItem() == &s_SaveApplyBtn;
 		const CUIRect ApplyDraw = TClientLiquidGlass::ScaleRectCenter(SaveApplyBtn, TClientLiquidGlass::SamplePressScale(&s_SaveApplyBtn, Ui()->CheckActiveItem(&s_SaveApplyBtn), HotApply));
-		TClientLiquidGlass::DrawAccent(Graphics(), ApplyDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ApplyDraw.h * 0.5f);
-		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-		Ui()->DoLabel(&ApplyDraw, TCLocalize("Save & apply"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			TClientLiquidGlass::DrawAccent(Graphics(), ApplyDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ApplyDraw.h * 0.5f);
+			TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+			Ui()->DoLabel(&ApplyDraw, TCLocalize("Save & apply"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		if(Ui()->DoButtonLogic(&s_SaveApplyBtn, 0, &SaveApplyBtn, BUTTONFLAG_LEFT) || Enter)
 			CommitPreset(m_BrowserFilterDraft.m_aId);
@@ -3792,12 +3792,17 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 	}
 	{
 		const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtnRect, TClientLiquidGlass::SamplePressScale(&s_JoinManualBtn, Ui()->CheckActiveItem(&s_JoinManualBtn), Ui()->HotItem() == &s_JoinManualBtn));
-		if(AnyOverlayOpen)
-			TClientLiquidGlass::DrawPillButton(Graphics(), JoinDraw, false, false, g_Config.m_TcUiLiquidGlass);
-		else
-			TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
-		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-		Ui()->DoLabel(&JoinDraw, TCLocalize("Join server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			if(AnyOverlayOpen)
+			{
+				TClientLiquidGlass::DrawPillButton(Graphics(), JoinDraw, false, false, g_Config.m_TcUiLiquidGlass);
+				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+			}
+			else
+			{
+				TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+			}
+			Ui()->DoLabel(&JoinDraw, TCLocalize("Join server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		if(!AnyOverlayOpen && (Ui()->DoButtonLogic(&s_JoinManualBtn, 0, &JoinBtnRect, BUTTONFLAG_LEFT) || WasListboxItemActivated || (!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))))
 			Connect(g_Config.m_UiServerAddress);
@@ -3901,10 +3906,10 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 		EntryR.VSplitRight(TClientLiquidGlass::Px(6.0f), &EntryR, nullptr);
 		m_BrowserCustomCategoryInput.SetEmptyText(Localize("Search"));
 		Ui()->DoEditBox(&m_BrowserCustomCategoryInput, &EntryR, TClientLiquidGlass::Px(12.0f));
-		static CButtonContainer s_ConfirmAddBtn;
-		TClientLiquidGlass::DrawAccent(Graphics(), ConfirmR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ConfirmR.h * 0.5f);
-		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-		Ui()->DoLabel(&ConfirmR, Localize("Add"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			static CButtonContainer s_ConfirmAddBtn;
+			TClientLiquidGlass::DrawAccent(Graphics(), ConfirmR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ConfirmR.h * 0.5f);
+			TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+			Ui()->DoLabel(&ConfirmR, Localize("Add"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		if(Ui()->DoButtonLogic(&s_ConfirmAddBtn, 0, &ConfirmR, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 			AddCustomTab(m_BrowserCustomCategoryInput.GetString());

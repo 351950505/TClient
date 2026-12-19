@@ -1267,22 +1267,25 @@ void CMenus::RenderSettings(CUIRect MainView)
 		}
 		EndSettingsSearchReveal();
 
-		if(NeedRestart)
+			if(NeedRestart)
 
-	{
-		CUIRect RestartWarning, RestartButton;
-		RestartBar.VSplitRight(125.0f, &RestartWarning, &RestartButton);
-		RestartWarning.VSplitRight(10.0f, &RestartWarning, nullptr);
-		if(m_NeedRestartUpdate)
 		{
-			TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
-			Ui()->DoLabel(&RestartWarning, Localize("DDNet Client needs to be restarted to complete update!"), 14.0f, TEXTALIGN_ML);
-			TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
-		}
-		else
-		{
-			Ui()->DoLabel(&RestartWarning, Localize("You must restart the game for all settings to take effect."), 14.0f, TEXTALIGN_ML);
-		}
+			CUIRect RestartWarning, RestartButton;
+			const float RestartBtnW = LiquidGlass ? TClientLiquidGlass::Px(125.0f) : 125.0f;
+			const float RestartGap = LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f;
+			const float RestartFont = LiquidGlass ? TClientLiquidGlass::Px(13.0f) : 14.0f;
+			RestartBar.VSplitRight(RestartBtnW, &RestartWarning, &RestartButton);
+			RestartWarning.VSplitRight(RestartGap, &RestartWarning, nullptr);
+			if(m_NeedRestartUpdate)
+			{
+				TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
+				Ui()->DoLabel(&RestartWarning, TCLocalize("TClient needs to be restarted to complete update!"), RestartFont, TEXTALIGN_ML);
+				TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+			}
+			else
+			{
+				Ui()->DoLabel(&RestartWarning, Localize("You must restart the game for all settings to take effect."), RestartFont, TEXTALIGN_ML);
+			}
 
 		static CButtonContainer s_RestartButton;
 		if(DoButton_Menu(&s_RestartButton, Localize("Restart"), 0, &RestartButton))

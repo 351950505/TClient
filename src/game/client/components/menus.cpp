@@ -930,9 +930,9 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 		{
 			const bool Hot = Ui()->HotItem() == &s_ResumeButton || Ui()->CheckActiveItem(&s_ResumeButton);
 			const CUIRect DrawR = TClientLiquidGlass::ScaleRectCenter(ResumeBtn, TClientLiquidGlass::SamplePressScale(&s_ResumeButton, Ui()->CheckActiveItem(&s_ResumeButton), Hot));
-			TClientLiquidGlass::DrawAccent(Graphics(), DrawR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-			Ui()->DoLabel(&DrawR, pResumeLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+				TClientLiquidGlass::DrawAccent(Graphics(), DrawR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
+				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.98f));
+				Ui()->DoLabel(&DrawR, pResumeLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			if(Ui()->DoButtonLogic(&s_ResumeButton, 0, &ResumeBtn, BUTTONFLAG_LEFT))
 				SetActive(false);
@@ -1125,43 +1125,72 @@ void CMenus::RenderMenubar(CUIRect Box, IClient::EClientState ClientState)
 			}
 			GameClient()->m_Tooltips.DoToolTip(&s_PlayerChip, &NameHit, Localize("Player"));
 
-			// 右上角胶囊：紧凑包住圆形功能图标按钮（回放 / 编辑器 / 退出），好友回归浏览器右侧原位页签
-			const float CircleSide = TClientLiquidGlass::Px(28.0f);
-			const float DockGap = TClientLiquidGlass::Px(5.0f);
-			const float DockPad = TClientLiquidGlass::Px(5.5f);
-			CUIRect Actions, Button;
-			Actions.h = TClientLiquidGlass::Px(39.0f);
-			Actions.w = DockPad * 2.0f + 3.0f * CircleSide + 2.0f * DockGap;
-			Actions.x = Screen.x + Screen.w - Actions.w - TClientLiquidGlass::Px(20.0f);
-			Actions.y = Screen.y + TClientLiquidGlass::Px(14.0f);
-			TClientLiquidGlass::DrawSurface(Graphics(), Actions, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Actions.h / 2.0f);
-			Actions.HMargin(TClientLiquidGlass::Px(5.5f), &Actions);
-			Actions.VMargin(DockPad, &Actions);
+				// 右上角胶囊：紧凑包住圆形功能图标按钮（新闻 / 回放 / 编辑器 / 退出），停留在新闻或回放页时高亮当前位置
+				const float CircleSide = TClientLiquidGlass::Px(28.0f);
+				const float DockGap = TClientLiquidGlass::Px(5.0f);
+				const float DockPad = TClientLiquidGlass::Px(5.5f);
+				CUIRect Actions, Button;
+				Actions.h = TClientLiquidGlass::Px(39.0f);
+				Actions.w = DockPad * 2.0f + 4.0f * CircleSide + 3.0f * DockGap;
+				Actions.x = Screen.x + Screen.w - Actions.w - TClientLiquidGlass::Px(20.0f);
+				Actions.y = Screen.y + TClientLiquidGlass::Px(14.0f);
+				TClientLiquidGlass::DrawSurface(Graphics(), Actions, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, Actions.h / 2.0f);
+				Actions.HMargin(TClientLiquidGlass::Px(5.5f), &Actions);
+				Actions.VMargin(DockPad, &Actions);
 
-		auto DrawCircleIconBtn = [&](CButtonContainer *pId, const char *pIcon, const CUIRect &Rect, bool Danger = false) -> bool {
-			const bool Hot = Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId);
-			const CUIRect DrawR = TClientLiquidGlass::ScaleRectCenter(Rect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot));
-			const ColorRGBA Bg = (Danger && Hot) ? ColorRGBA(1.0f, 0.231f, 0.188f, 0.30f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.18f : 0.09f);
-			DrawR.Draw(Bg, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
-			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
-			TextRender()->TextColor((Danger && Hot) ? ColorRGBA(1.0f, 0.412f, 0.380f, 1.0f) : ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
-			Ui()->DoLabel(&DrawR, pIcon, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-			TextRender()->SetRenderFlags(0);
-			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-			return Ui()->DoButtonLogic(pId, 0, &Rect, BUTTONFLAG_LEFT) != 0;
-		};
+			auto DrawCircleIconBtn = [&](CButtonContainer *pId, const char *pIcon, const CUIRect &Rect, bool Danger = false, bool Selected = false, bool UnreadDot = false) -> bool {
+				const bool Hot = Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId);
+				const CUIRect DrawR = TClientLiquidGlass::ScaleRectCenter(Rect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot));
+				const ColorRGBA AccentCol = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass);
+				const ColorRGBA Bg = Selected
+					? AccentCol.WithAlpha(Hot ? 0.36f : 0.28f)
+					: ((Danger && Hot) ? ColorRGBA(1.0f, 0.231f, 0.188f, 0.30f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.18f : 0.09f));
+				DrawR.Draw(Bg, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
+				if(Selected)
+				{
+					TClientLiquidGlass::DrawRoundedBorder(Graphics(), DrawR,
+						AccentCol.WithAlpha(0.85f),
+						AccentCol.WithAlpha(0.45f),
+						IGraphics::CORNER_ALL, DrawR.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+				}
+				TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+				TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_PIXEL_ALIGNMENT | ETextRenderFlags::TEXT_RENDER_FLAG_NO_OVERSIZE);
+				TextRender()->TextColor((Danger && Hot) ? ColorRGBA(1.0f, 0.412f, 0.380f, 1.0f) : ColorRGBA(1.0f, 1.0f, 1.0f, Selected ? 1.0f : 0.94f));
+				Ui()->DoLabel(&DrawR, pIcon, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				TextRender()->SetRenderFlags(0);
+				TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+				if(UnreadDot)
+				{
+					const float DotSize = TClientLiquidGlass::Px(5.5f);
+					const CUIRect Dot{DrawR.x + DrawR.w - DotSize - TClientLiquidGlass::Px(2.0f), DrawR.y + TClientLiquidGlass::Px(2.0f), DotSize, DotSize};
+					Dot.Draw(ColorRGBA(0.2039f, 0.7804f, 0.3490f, 1.0f), IGraphics::CORNER_ALL, DotSize * 0.5f);
+				}
+				return Ui()->DoButtonLogic(pId, 0, &Rect, BUTTONFLAG_LEFT) != 0;
+			};
 
-		Actions.VSplitLeft(CircleSide, &Button, &Actions);
-		Actions.VSplitLeft(DockGap, nullptr, &Actions);
-		static CButtonContainer s_DemoButton;
-		if(DrawCircleIconBtn(&s_DemoButton, FontIcon::CLAPPERBOARD, Button))
-		{
-			m_ShowStart = false;
-			SetMenuPage(PAGE_DEMOS);
-		}
-		GameClient()->m_Tooltips.DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
+			const bool NewsSelected = !m_ShowStart && m_MenuPage == PAGE_NEWS;
+			const bool DemosSelected = !m_ShowStart && m_MenuPage == PAGE_DEMOS;
+
+			Actions.VSplitLeft(CircleSide, &Button, &Actions);
+			Actions.VSplitLeft(DockGap, nullptr, &Actions);
+			static CButtonContainer s_NewsButton;
+			if(DrawCircleIconBtn(&s_NewsButton, FontIcon::NEWSPAPER, Button, false, NewsSelected, g_Config.m_UiUnreadNews != 0))
+			{
+				m_ShowStart = false;
+				SetMenuPage(PAGE_NEWS);
+			}
+			GameClient()->m_Tooltips.DoToolTip(&s_NewsButton, &Button, Localize("News"));
+
+			Actions.VSplitLeft(CircleSide, &Button, &Actions);
+			Actions.VSplitLeft(DockGap, nullptr, &Actions);
+			static CButtonContainer s_DemoButton;
+			if(DrawCircleIconBtn(&s_DemoButton, FontIcon::CLAPPERBOARD, Button, false, DemosSelected))
+			{
+				m_ShowStart = false;
+				SetMenuPage(PAGE_DEMOS);
+			}
+			GameClient()->m_Tooltips.DoToolTip(&s_DemoButton, &Button, Localize("Demos"));
 
 		Actions.VSplitLeft(CircleSide, &Button, &Actions);
 		Actions.VSplitLeft(DockGap, nullptr, &Actions);
@@ -2050,12 +2079,56 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	CUIRect Box, Part;
 	Box = Screen;
 	const bool GlassPopup = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
-	const bool CompactIosAlert = GlassPopup && (m_Popup == POPUP_MESSAGE || m_Popup == POPUP_CONFIRM || m_Popup == POPUP_QUIT || m_Popup == POPUP_RESTART || m_Popup == POPUP_PASSWORD);
-	if(CompactIosAlert)
+	if(GlassPopup)
 	{
-		const float AlertW = std::min(TClientLiquidGlass::Px(420.0f), Screen.w - TClientLiquidGlass::Px(32.0f));
-		const float AlertH = std::min(TClientLiquidGlass::Px(m_Popup == POPUP_PASSWORD ? 236.0f : 206.0f), Screen.h - TClientLiquidGlass::Px(32.0f));
-		Box = {Screen.x + (Screen.w - AlertW) * 0.5f, Screen.y + (Screen.h - AlertH) * 0.5f, AlertW, AlertH};
+		float ModalCssW = 440.0f;
+		float ModalCssH = 224.0f;
+		if(m_Popup == POPUP_PASSWORD)
+		{
+			ModalCssW = 448.0f;
+			ModalCssH = 288.0f;
+		}
+		else if(m_Popup == POPUP_WARNING)
+		{
+			ModalCssW = 472.0f;
+			ModalCssH = 256.0f;
+		}
+		else if(m_Popup == POPUP_SAVE_SKIN)
+		{
+			ModalCssW = 460.0f;
+			ModalCssH = 256.0f;
+		}
+		else if(m_Popup == POPUP_RENAME_DEMO || m_Popup == POPUP_POINTS || m_Popup == POPUP_JOIN_TUTORIAL)
+		{
+			ModalCssW = 456.0f;
+			ModalCssH = 228.0f;
+		}
+#if defined(CONF_VIDEORECORDER)
+		else if(m_Popup == POPUP_RENDER_DEMO)
+		{
+			ModalCssW = 520.0f;
+			ModalCssH = 336.0f;
+		}
+		else if(m_Popup == POPUP_RENDER_DONE)
+		{
+			ModalCssW = 480.0f;
+			ModalCssH = 264.0f;
+		}
+#endif
+		else if(m_Popup == POPUP_LANGUAGE)
+		{
+			ModalCssW = 560.0f;
+			ModalCssH = 440.0f;
+		}
+		else if(m_Popup == POPUP_FIRST_LAUNCH)
+		{
+			ModalCssW = 620.0f;
+			ModalCssH = 464.0f;
+		}
+		const float Margin = TClientLiquidGlass::Px(32.0f);
+		const float ModalW = std::min(TClientLiquidGlass::Px(ModalCssW), std::max(0.0f, Screen.w - Margin));
+		const float ModalH = std::min(TClientLiquidGlass::Px(ModalCssH), std::max(0.0f, Screen.h - Margin));
+		Box = {Screen.x + (Screen.w - ModalW) * 0.5f, Screen.y + (Screen.h - ModalH) * 0.5f, ModalW, ModalH};
 	}
 	else if(m_Popup != POPUP_FIRST_LAUNCH)
 	{
@@ -2065,50 +2138,113 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	// Background
 	if(GlassPopup)
 	{
-		Screen.Draw(ColorRGBA(0.02f, 0.03f, 0.05f, 0.24f), IGraphics::CORNER_NONE, 0.0f);
+		Screen.Draw(ColorRGBA(0.02f, 0.03f, 0.05f, 0.28f), IGraphics::CORNER_NONE, 0.0f);
+		const float CardRadius = TClientLiquidGlass::Px(24.0f);
 		if(TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
-			TClientLiquidGlass::DrawIngameSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+			TClientLiquidGlass::DrawIngameSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, CardRadius);
 		else
-			TClientLiquidGlass::DrawSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(24.0f));
+			TClientLiquidGlass::DrawSurface(Graphics(), Box, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, CardRadius);
+		if(m_Popup == POPUP_WARNING)
+		{
+			TClientLiquidGlass::DrawRoundedBorder(Graphics(), Box,
+				ColorRGBA(1.0f, 0.27f, 0.23f, 0.78f),
+				ColorRGBA(1.0f, 0.27f, 0.23f, 0.36f),
+				IGraphics::CORNER_ALL, CardRadius, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+		}
 	}
 	else
 		Box.Draw(BgColor, IGraphics::CORNER_ALL, 15.0f);
 
+	auto DoGlassModalPrimaryBtn = [&](CButtonContainer *pId, const char *pLabel, const CUIRect &BtnRect, bool Danger = false, bool Disabled = false) -> bool {
+		const bool Hot = !Disabled && (Ui()->HotItem() == pId || Ui()->CheckActiveItem(pId));
+		const CUIRect DrawR = Disabled ? BtnRect : TClientLiquidGlass::ScaleRectCenter(BtnRect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot));
+		if(Disabled)
+		{
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawR,
+				ColorRGBA(0.502f, 0.525f, 0.588f, 0.14f),
+				ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f),
+				IGraphics::CORNER_ALL, DrawR.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.42f));
+		}
+		else if(Danger)
+		{
+			TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawR,
+				ColorRGBA(0.84f, 0.22f, 0.19f, Hot ? 0.95f : 0.88f),
+				ColorRGBA(1.0f, 0.45f, 0.42f, 0.60f),
+				IGraphics::CORNER_ALL, DrawR.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
+		}
+		else
+		{
+			TClientLiquidGlass::DrawAccent(Graphics(), DrawR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, DrawR.h * 0.5f);
+			if(Hot)
+				DrawR.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, DrawR.h * 0.5f);
+			TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.98f));
+		}
+		Ui()->DoLabel(&DrawR, pLabel, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		return !Disabled && Ui()->DoButtonLogic(pId, 0, &BtnRect, BUTTONFLAG_LEFT) != 0;
+	};
+
 	// Title
 	{
 		CUIRect Title;
-		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(20.0f) : 20.0f, nullptr, &Box);
-		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(24.0f) : 24.0f, &Title, &Box);
-		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(10.0f) : 20.0f, nullptr, &Box);
-		Title.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(20.0f) : 20.0f, &Title);
+		Box.HSplitTop(GlassPopup ? TClientLiquidGlass::Px(20.0f) : 20.0f, nullptr, &Box);
+		Box.HSplitTop(GlassPopup ? TClientLiquidGlass::Px(24.0f) : 24.0f, &Title, &Box);
+		Box.HSplitTop(GlassPopup ? TClientLiquidGlass::Px(10.0f) : 20.0f, nullptr, &Box);
+		Title.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 20.0f, &Title);
 
-		const float TitleFontSize = CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 24.0f;
+		if(GlassPopup && m_Popup == POPUP_WARNING)
+			TextRender()->TextColor(ColorRGBA(1.0f, 0.48f, 0.45f, 1.0f));
+		const float TitleFontSize = GlassPopup ? TClientLiquidGlass::Px(18.0f) : 24.0f;
 		if(TextRender()->TextWidth(TitleFontSize, pTitle) > Title.w)
 			Ui()->DoLabel(&Title, pTitle, TitleFontSize, TEXTALIGN_ML, {.m_MaxWidth = Title.w});
 		else
 			Ui()->DoLabel(&Title, pTitle, TitleFontSize, TEXTALIGN_MC);
+		if(GlassPopup && m_Popup == POPUP_WARNING)
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
 	// Extra text (optional)
 	if(m_Popup != POPUP_JOIN_TUTORIAL)
 	{
 		CUIRect ExtraText;
-		Box.HSplitTop(CompactIosAlert ? TClientLiquidGlass::Px(42.0f) : 24.0f, &ExtraText, &Box);
-		ExtraText.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(22.0f) : 20.0f, &ExtraText);
+		float ExtraH = 24.0f;
+		if(GlassPopup)
+		{
+			if(m_Popup == POPUP_FIRST_LAUNCH)
+				ExtraH = TClientLiquidGlass::Px(196.0f);
+			else if(m_Popup == POPUP_WARNING)
+				ExtraH = TClientLiquidGlass::Px(116.0f);
+			else if(m_Popup == POPUP_MESSAGE || m_Popup == POPUP_CONFIRM || m_Popup == POPUP_DISCONNECTED || m_Popup == POPUP_POINTS)
+				ExtraH = TClientLiquidGlass::Px(84.0f);
+			else if(m_Popup == POPUP_SAVE_SKIN)
+				ExtraH = TClientLiquidGlass::Px(50.0f);
+			else if(m_Popup == POPUP_PASSWORD)
+				ExtraH = TClientLiquidGlass::Px(34.0f);
+			else if(m_Popup == POPUP_QUIT || m_Popup == POPUP_RESTART)
+				ExtraH = TClientLiquidGlass::Px(32.0f);
+			else if(pExtraText[0] == '\0')
+				ExtraH = 0.0f;
+			else
+				ExtraH = TClientLiquidGlass::Px(42.0f);
+		}
+		Box.HSplitTop(ExtraH, &ExtraText, &Box);
+		ExtraText.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 20.0f, &ExtraText);
 		if(pExtraText[0] != '\0')
 		{
-			const float ExtraTextFontSize = CompactIosAlert ? TClientLiquidGlass::Px(13.0f) : (m_Popup == POPUP_FIRST_LAUNCH ? 16.0f : 20.0f);
-			if(CompactIosAlert)
-				TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.80f));
+			const float ExtraTextFontSize = GlassPopup ? TClientLiquidGlass::Px(m_Popup == POPUP_FIRST_LAUNCH ? 12.0f : 13.0f) : (m_Popup == POPUP_FIRST_LAUNCH ? 16.0f : 20.0f);
+			if(GlassPopup)
+				TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.84f));
 
 			if(TopAlign)
 				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, TEXTALIGN_TL, {.m_MaxWidth = ExtraText.w});
 			else if(TextRender()->TextWidth(ExtraTextFontSize, pExtraText) > ExtraText.w)
-				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, CompactIosAlert ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = ExtraText.w});
+				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, GlassPopup ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = ExtraText.w});
 			else
 				Ui()->DoLabel(&ExtraText, pExtraText, ExtraTextFontSize, TEXTALIGN_MC);
 
-			if(CompactIosAlert)
+			if(GlassPopup)
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 	}
@@ -2116,20 +2252,16 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	if(m_Popup == POPUP_MESSAGE || m_Popup == POPUP_CONFIRM)
 	{
 		CUIRect ButtonBar;
-		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
-		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &ButtonBar);
-		ButtonBar.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(22.0f) : 100.0f, &ButtonBar);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &ButtonBar);
+		ButtonBar.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 100.0f, &ButtonBar);
 
 		if(m_Popup == POPUP_MESSAGE)
 		{
 			static CButtonContainer s_ButtonConfirm;
-			if(CompactIosAlert)
+			if(GlassPopup)
 			{
-				TClientLiquidGlass::DrawAccent(Graphics(), ButtonBar, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ButtonBar.h * 0.5f);
-				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-				Ui()->DoLabel(&ButtonBar, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, TClientLiquidGlass::Px(13.0f), TEXTALIGN_MC);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
-				if(Ui()->DoButtonLogic(&s_ButtonConfirm, 0, &ButtonBar, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+				if(DoGlassModalPrimaryBtn(&s_ButtonConfirm, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, ButtonBar) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 				{
 					m_Popup = m_aPopupButtons[BUTTON_CONFIRM].m_NextPopup;
 					(this->*m_aPopupButtons[BUTTON_CONFIRM].m_pfnCallback)();
@@ -2144,7 +2276,7 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		else if(m_Popup == POPUP_CONFIRM)
 		{
 			CUIRect CancelButton, ConfirmButton;
-			ButtonBar.VSplitMid(&CancelButton, &ConfirmButton, CompactIosAlert ? TClientLiquidGlass::Px(12.0f) : 40.0f);
+			ButtonBar.VSplitMid(&CancelButton, &ConfirmButton, GlassPopup ? TClientLiquidGlass::Px(12.0f) : 40.0f);
 
 			static CButtonContainer s_ButtonCancel;
 			if(DoButton_Menu(&s_ButtonCancel, m_aPopupButtons[BUTTON_CANCEL].m_aLabel, 0, &CancelButton) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
@@ -2154,13 +2286,9 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			}
 
 			static CButtonContainer s_ButtonConfirm;
-			if(CompactIosAlert)
+			if(GlassPopup)
 			{
-				TClientLiquidGlass::DrawAccent(Graphics(), ConfirmButton, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ConfirmButton.h * 0.5f);
-				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-				Ui()->DoLabel(&ConfirmButton, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
-				if(Ui()->DoButtonLogic(&s_ButtonConfirm, 0, &ConfirmButton, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+				if(DoGlassModalPrimaryBtn(&s_ButtonConfirm, m_aPopupButtons[BUTTON_CONFIRM].m_aLabel, ConfirmButton) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 				{
 					m_Popup = m_aPopupButtons[BUTTON_CONFIRM].m_NextPopup;
 					(this->*m_aPopupButtons[BUTTON_CONFIRM].m_pfnCallback)();
@@ -2176,25 +2304,25 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	else if(m_Popup == POPUP_QUIT || m_Popup == POPUP_RESTART)
 	{
 		CUIRect Yes, No;
-		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, nullptr);
-		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
 
 		// additional info
-		Box.VMargin(20.f, &Box);
-		const float WarnFont = CompactIosAlert ? TClientLiquidGlass::Px(12.5f) : 20.0f;
+		Box.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 20.f, &Box);
+		const float WarnFont = GlassPopup ? TClientLiquidGlass::Px(12.5f) : 20.0f;
 		if(GameClient()->Editor()->HasUnsavedData())
 		{
 			str_format(aBuf, sizeof(aBuf), "%s\n\n%s", Localize("There's an unsaved map in the editor, you might want to save it."), Localize("Continue anyway?"));
-			Ui()->DoLabel(&Box, aBuf, WarnFont, CompactIosAlert ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = Box.w});
+			Ui()->DoLabel(&Box, aBuf, WarnFont, GlassPopup ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = Box.w});
 		}
 		else if(GameClient()->m_TouchControls.HasEditingChanges() || m_MenusIngameTouchControls.UnsavedChanges())
 		{
 			str_format(aBuf, sizeof(aBuf), "%s\n\n%s", Localize("There's an unsaved change in the touch controls editor, you might want to save it."), Localize("Continue anyway?"));
-			Ui()->DoLabel(&Box, aBuf, WarnFont, CompactIosAlert ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = Box.w});
+			Ui()->DoLabel(&Box, aBuf, WarnFont, GlassPopup ? TEXTALIGN_MC : TEXTALIGN_ML, {.m_MaxWidth = Box.w});
 		}
 
 		// buttons
-		if(CompactIosAlert)
+		if(GlassPopup)
 		{
 			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
 			Part.VSplitMid(&No, &Yes, TClientLiquidGlass::Px(12.0f));
@@ -2213,24 +2341,9 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 
 		static CButtonContainer s_ButtonTryAgain;
 		bool Confirmed = false;
-		if(CompactIosAlert)
+		if(GlassPopup)
 		{
-			const bool Hot = Ui()->HotItem() == &s_ButtonTryAgain || Ui()->CheckActiveItem(&s_ButtonTryAgain);
-			if(m_Popup == POPUP_QUIT)
-			{
-				TClientLiquidGlass::DrawOutlinedPill(Graphics(), Yes,
-					ColorRGBA(1.0f, 0.27f, 0.23f, Hot ? 0.88f : 0.78f),
-					ColorRGBA(1.0f, 0.45f, 0.42f, 0.60f),
-					IGraphics::CORNER_ALL, Yes.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
-			}
-			else
-			{
-				TClientLiquidGlass::DrawAccent(Graphics(), Yes, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Yes.h * 0.5f);
-			}
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f));
-			Ui()->DoLabel(&Yes, Localize("Yes"), TClientLiquidGlass::Px(12.5f), TEXTALIGN_MC);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-			Confirmed = Ui()->DoButtonLogic(&s_ButtonTryAgain, 0, &Yes, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
+			Confirmed = DoGlassModalPrimaryBtn(&s_ButtonTryAgain, Localize("Yes"), Yes, m_Popup == POPUP_QUIT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
 		}
 		else
 		{
@@ -2252,12 +2365,12 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	}
 	else if(m_Popup == POPUP_PASSWORD)
 	{
-		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
-		Box.HSplitBottom(CompactIosAlert ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &Part);
-		Part.VMargin(CompactIosAlert ? TClientLiquidGlass::Px(22.0f) : 100.0f, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &Part);
+		Part.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 100.0f, &Part);
 
 		CUIRect TryAgain, Abort;
-		Part.VSplitMid(&Abort, &TryAgain, CompactIosAlert ? TClientLiquidGlass::Px(12.0f) : 40.0f);
+		Part.VSplitMid(&Abort, &TryAgain, GlassPopup ? TClientLiquidGlass::Px(12.0f) : 40.0f);
 
 		static CButtonContainer s_ButtonAbort;
 		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) ||
@@ -2270,30 +2383,39 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		net_addr_str(&Client()->ServerAddress(), aAddr, sizeof(aAddr), true);
 
 		static CButtonContainer s_ButtonTryAgain;
-		if(DoButton_Menu(&s_ButtonTryAgain, Localize("Try again"), 0, &TryAgain) ||
-			Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool TryAgainClicked = GlassPopup
+			? (DoGlassModalPrimaryBtn(&s_ButtonTryAgain, Localize("Try again"), TryAgain) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+			: (DoButton_Menu(&s_ButtonTryAgain, Localize("Try again"), 0, &TryAgain) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER));
+		if(TryAgainClicked)
 		{
 			Client()->Connect(aAddr, g_Config.m_Password);
 		}
 
-		Box.VMargin(60.0f, &Box);
-		Box.HSplitBottom(32.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
+		const float RowGap = GlassPopup ? TClientLiquidGlass::Px(12.0f) : 32.0f;
+		const float RowH = GlassPopup ? TClientLiquidGlass::Px(28.0f) : 24.0f;
+		const float LabelW = GlassPopup ? TClientLiquidGlass::Px(82.0f) : 100.0f;
+		const float FieldGap = GlassPopup ? TClientLiquidGlass::Px(10.0f) : 20.0f;
+		const float FieldFont = GlassPopup ? TClientLiquidGlass::Px(12.5f) : 18.0f;
+		const float EditFont = GlassPopup ? TClientLiquidGlass::Px(12.0f) : 12.0f;
+
+		Box.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 60.0f, &Box);
+		Box.HSplitBottom(RowGap, &Box, nullptr);
+		Box.HSplitBottom(RowH, &Box, &Part);
 
 		CUIRect Label, TextBox;
-		Part.VSplitLeft(100.0f, &Label, &TextBox);
-		TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
-		Ui()->DoLabel(&Label, Localize("Password"), 18.0f, TEXTALIGN_ML);
-		Ui()->DoClearableEditBox(&m_PasswordInput, &TextBox, 12.0f);
+		Part.VSplitLeft(LabelW, &Label, &TextBox);
+		TextBox.VSplitLeft(FieldGap, nullptr, &TextBox);
+		Ui()->DoLabel(&Label, Localize("Password"), FieldFont, TEXTALIGN_ML);
+		Ui()->DoClearableEditBox(&m_PasswordInput, &TextBox, EditFont);
 
-		Box.HSplitBottom(32.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
+		Box.HSplitBottom(RowGap, &Box, nullptr);
+		Box.HSplitBottom(RowH, &Box, &Part);
 
 		CUIRect Address;
-		Part.VSplitLeft(100.0f, &Label, &Address);
-		Address.VSplitLeft(20.0f, nullptr, &Address);
-		Ui()->DoLabel(&Label, Localize("Address"), 18.0f, TEXTALIGN_ML);
-		Ui()->DoLabel(&Address, aAddr, 18.0f, TEXTALIGN_ML);
+		Part.VSplitLeft(LabelW, &Label, &Address);
+		Address.VSplitLeft(FieldGap, nullptr, &Address);
+		Ui()->DoLabel(&Label, Localize("Address"), FieldFont, TEXTALIGN_ML);
+		Ui()->DoLabel(&Address, aAddr, FieldFont, TEXTALIGN_ML, {.m_MaxWidth = Address.w, .m_EllipsisAtEnd = true});
 
 		const CServerBrowser::CServerEntry *pEntry = ServerBrowser()->Find(Client()->ServerAddress());
 		if(pEntry != nullptr && pEntry->m_GotInfo)
@@ -2301,12 +2423,12 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			const CCommunity *pCommunity = ServerBrowser()->Community(pEntry->m_Info.m_aCommunityId);
 			const CCommunityIcon *pIcon = pCommunity == nullptr ? nullptr : m_CommunityIcons.Find(pCommunity->Id());
 
-			Box.HSplitBottom(32.0f, &Box, nullptr);
-			Box.HSplitBottom(24.0f, &Box, &Part);
+			Box.HSplitBottom(RowGap, &Box, nullptr);
+			Box.HSplitBottom(RowH, &Box, &Part);
 
 			CUIRect Name;
-			Part.VSplitLeft(100.0f, &Label, &Name);
-			Name.VSplitLeft(20.0f, nullptr, &Name);
+			Part.VSplitLeft(LabelW, &Label, &Name);
+			Name.VSplitLeft(FieldGap, nullptr, &Name);
 			if(pIcon != nullptr)
 			{
 				CUIRect Icon;
@@ -2317,45 +2439,58 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 				GameClient()->m_Tooltips.DoToolTip(&s_CommunityTooltipButtonId, &Icon, pCommunity->Name());
 			}
 
-			Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
-			Ui()->DoLabel(&Name, pEntry->m_Info.m_aName, 18.0f, TEXTALIGN_ML);
+			Ui()->DoLabel(&Label, Localize("Name"), FieldFont, TEXTALIGN_ML);
+			Ui()->DoLabel(&Name, pEntry->m_Info.m_aName, FieldFont, TEXTALIGN_ML, {.m_MaxWidth = Name.w, .m_EllipsisAtEnd = true});
 		}
 	}
 	else if(m_Popup == POPUP_LANGUAGE)
 	{
 		CUIRect Button;
-		Screen.Margin(150.0f, &Box);
-		Box.HSplitTop(20.0f, nullptr, &Box);
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Button);
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.VMargin(20.0f, &Box);
+		if(!GlassPopup)
+			Screen.Margin(150.0f, &Box);
+		Box.HSplitTop(GlassPopup ? TClientLiquidGlass::Px(8.0f) : 20.0f, nullptr, &Box);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &Button);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(14.0f) : 20.0f, &Box, nullptr);
+		Box.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 20.0f, &Box);
 		const bool Activated = RenderLanguageSelection(Box);
-		Button.VMargin(120.0f, &Button);
+		Button.VMargin(GlassPopup ? TClientLiquidGlass::Px(90.0f) : 120.0f, &Button);
 
 		static CButtonContainer s_Button;
-		if(DoButton_Menu(&s_Button, Localize("Ok"), 0, &Button) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || Activated)
+		const bool OkClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_Button, Localize("Ok"), Button)
+			: DoButton_Menu(&s_Button, Localize("Ok"), 0, &Button) != 0;
+		if(OkClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || Activated)
 			m_Popup = POPUP_FIRST_LAUNCH;
 	}
 	else if(m_Popup == POPUP_RENAME_DEMO)
 	{
 		CUIRect Label, TextBox, Ok, Abort;
 
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(80.0f, &Part);
-
-		Part.VSplitMid(&Abort, &Ok);
-
-		Ok.VMargin(20.0f, &Ok);
-		Abort.VMargin(20.0f, &Abort);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		if(GlassPopup)
+		{
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+			Part.VSplitMid(&Abort, &Ok, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Part.VMargin(80.0f, &Part);
+			Part.VSplitMid(&Abort, &Ok);
+			Ok.VMargin(20.0f, &Ok);
+			Abort.VMargin(20.0f, &Abort);
+		}
 
 		static CButtonContainer s_ButtonAbort;
 		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 			m_Popup = POPUP_NONE;
 
 		static CButtonContainer s_ButtonOk;
-		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool OkClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_ButtonOk, Localize("Ok"), Ok)
+			: DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) != 0;
+		if(OkClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			m_Popup = POPUP_NONE;
 			// rename demo
@@ -2397,26 +2532,46 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			}
 		}
 
-		Box.HSplitBottom(60.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
+		if(GlassPopup)
+		{
+			Box.VMargin(TClientLiquidGlass::Px(22.0f), &Box);
+			Box.HSplitTop(TClientLiquidGlass::Px(14.0f), nullptr, &Box);
+			Box.HSplitTop(TClientLiquidGlass::Px(30.0f), &Part, &Box);
+			Part.VSplitLeft(TClientLiquidGlass::Px(96.0f), &Label, &TextBox);
+			TextBox.VSplitLeft(TClientLiquidGlass::Px(10.0f), nullptr, &TextBox);
+			Ui()->DoLabel(&Label, Localize("New name:"), TClientLiquidGlass::Px(12.5f), TEXTALIGN_ML);
+			Ui()->DoEditBox(&m_DemoRenameInput, &TextBox, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Box.HSplitBottom(60.f, &Box, &Part);
+			Box.HSplitBottom(24.f, &Box, &Part);
 
-		Part.VSplitLeft(60.0f, nullptr, &Label);
-		Label.VSplitLeft(120.0f, nullptr, &TextBox);
-		TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
-		TextBox.VSplitRight(60.0f, &TextBox, nullptr);
-		Ui()->DoLabel(&Label, Localize("New name:"), 18.0f, TEXTALIGN_ML);
-		Ui()->DoEditBox(&m_DemoRenameInput, &TextBox, 12.0f);
+			Part.VSplitLeft(60.0f, nullptr, &Label);
+			Label.VSplitLeft(120.0f, nullptr, &TextBox);
+			TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
+			TextBox.VSplitRight(60.0f, &TextBox, nullptr);
+			Ui()->DoLabel(&Label, Localize("New name:"), 18.0f, TEXTALIGN_ML);
+			Ui()->DoEditBox(&m_DemoRenameInput, &TextBox, 12.0f);
+		}
 	}
 #if defined(CONF_VIDEORECORDER)
 	else if(m_Popup == POPUP_RENDER_DEMO)
 	{
 		CUIRect Row, Ok, Abort;
-		Box.VMargin(60.0f, &Box);
-		Box.HMargin(20.0f, &Box);
-		Box.HSplitBottom(24.0f, &Box, &Row);
-		Box.HSplitBottom(40.0f, &Box, nullptr);
-		Row.VMargin(40.0f, &Row);
-		Row.VSplitMid(&Abort, &Ok, 40.0f);
+		Box.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 60.0f, &Box);
+		Box.HMargin(GlassPopup ? TClientLiquidGlass::Px(12.0f) : 20.0f, &Box);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &Row);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(16.0f) : 40.0f, &Box, nullptr);
+		if(GlassPopup)
+		{
+			Row.VSplitMid(&Abort, &Ok, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Row.VMargin(40.0f, &Row);
+			Row.VSplitMid(&Abort, &Ok, 40.0f);
+		}
 
 		static CButtonContainer s_ButtonAbort;
 		if(DoButton_Menu(&s_ButtonAbort, Localize("Abort"), 0, &Abort) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
@@ -2426,7 +2581,10 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		}
 
 		static CButtonContainer s_ButtonOk;
-		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool OkClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_ButtonOk, Localize("Ok"), Ok)
+			: DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) != 0;
+		if(OkClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			m_Popup = POPUP_NONE;
 			// render video
@@ -2455,10 +2613,17 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			}
 		}
 
+		const float CheckRowH = GlassPopup ? TClientLiquidGlass::Px(24.0f) : 20.0f;
+		const float CheckGap = GlassPopup ? TClientLiquidGlass::Px(10.0f) : 10.0f;
+		const float ColGap = GlassPopup ? TClientLiquidGlass::Px(14.0f) : 20.0f;
+		const float IconSide = GlassPopup ? TClientLiquidGlass::Px(22.0f) : 20.0f;
+		const float IconGap = GlassPopup ? TClientLiquidGlass::Px(6.0f) : 5.0f;
+		const float TextFont = GlassPopup ? TClientLiquidGlass::Px(12.0f) : 12.8f;
+
 		CUIRect ShowChatCheckbox, UseSoundsCheckbox;
-		Box.HSplitBottom(20.0f, &Box, &Row);
-		Box.HSplitBottom(10.0f, &Box, nullptr);
-		Row.VSplitMid(&ShowChatCheckbox, &UseSoundsCheckbox, 20.0f);
+		Box.HSplitBottom(CheckRowH, &Box, &Row);
+		Box.HSplitBottom(CheckGap, &Box, nullptr);
+		Row.VSplitMid(&ShowChatCheckbox, &UseSoundsCheckbox, ColGap);
 
 		if(DoButton_CheckBox(&g_Config.m_ClVideoShowChat, Localize("Show chat"), g_Config.m_ClVideoShowChat, &ShowChatCheckbox))
 			g_Config.m_ClVideoShowChat ^= 1;
@@ -2467,32 +2632,32 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			g_Config.m_ClVideoSndEnable ^= 1;
 
 		CUIRect ShowHudButton;
-		Box.HSplitBottom(20.0f, &Box, &Row);
-		Row.VSplitMid(&Row, &ShowHudButton, 20.0f);
+		Box.HSplitBottom(CheckRowH, &Box, &Row);
+		Row.VSplitMid(&Row, &ShowHudButton, ColGap);
 
 		if(DoButton_CheckBox(&g_Config.m_ClVideoShowhud, Localize("Show ingame HUD"), g_Config.m_ClVideoShowhud, &ShowHudButton))
 			g_Config.m_ClVideoShowhud ^= 1;
 
 		// slowdown
 		CUIRect SlowDownButton;
-		Row.VSplitLeft(20.0f, &SlowDownButton, &Row);
-		Row.VSplitLeft(5.0f, nullptr, &Row);
+		Row.VSplitLeft(IconSide, &SlowDownButton, &Row);
+		Row.VSplitLeft(IconGap, nullptr, &Row);
 		static CButtonContainer s_SlowDownButton;
 		if(Ui()->DoButton_FontIcon(&s_SlowDownButton, FontIcon::BACKWARD, 0, &SlowDownButton, BUTTONFLAG_LEFT))
 			m_Speed = std::clamp(m_Speed - 1, 0, (int)(std::size(DEMO_SPEEDS) - 1));
 
 		// paused
 		CUIRect PausedButton;
-		Row.VSplitLeft(20.0f, &PausedButton, &Row);
-		Row.VSplitLeft(5.0f, nullptr, &Row);
+		Row.VSplitLeft(IconSide, &PausedButton, &Row);
+		Row.VSplitLeft(IconGap, nullptr, &Row);
 		static CButtonContainer s_PausedButton;
 		if(Ui()->DoButton_FontIcon(&s_PausedButton, FontIcon::PAUSE, 0, &PausedButton, BUTTONFLAG_LEFT))
 			m_StartPaused ^= 1;
 
 		// fastforward
 		CUIRect FastForwardButton;
-		Row.VSplitLeft(20.0f, &FastForwardButton, &Row);
-		Row.VSplitLeft(8.0f, nullptr, &Row);
+		Row.VSplitLeft(IconSide, &FastForwardButton, &Row);
+		Row.VSplitLeft(GlassPopup ? TClientLiquidGlass::Px(8.0f) : 8.0f, nullptr, &Row);
 		static CButtonContainer s_FastForwardButton;
 		if(Ui()->DoButton_FontIcon(&s_FastForwardButton, FontIcon::FORWARD, 0, &FastForwardButton, BUTTONFLAG_LEFT))
 			m_Speed = std::clamp(m_Speed + 1, 0, (int)(std::size(DEMO_SPEEDS) - 1));
@@ -2501,24 +2666,24 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		char aBuffer[128];
 		const char *pPaused = m_StartPaused ? Localize("(paused)") : "";
 		str_format(aBuffer, sizeof(aBuffer), "%s: ×%g %s", Localize("Speed"), DEMO_SPEEDS[m_Speed], pPaused);
-		Ui()->DoLabel(&Row, aBuffer, 12.8f, TEXTALIGN_ML);
-		Box.HSplitBottom(16.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Row);
+		Ui()->DoLabel(&Row, aBuffer, TextFont, TEXTALIGN_ML);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(14.0f) : 16.0f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(28.0f) : 24.0f, &Box, &Row);
 
 		CUIRect Label, TextBox;
-		Row.VSplitLeft(110.0f, &Label, &TextBox);
-		TextBox.VSplitLeft(10.0f, nullptr, &TextBox);
-		Ui()->DoLabel(&Label, Localize("Video name:"), 12.8f, TEXTALIGN_ML);
-		Ui()->DoEditBox(&m_DemoRenderInput, &TextBox, 12.8f);
+		Row.VSplitLeft(GlassPopup ? TClientLiquidGlass::Px(96.0f) : 110.0f, &Label, &TextBox);
+		TextBox.VSplitLeft(GlassPopup ? TClientLiquidGlass::Px(10.0f) : 10.0f, nullptr, &TextBox);
+		Ui()->DoLabel(&Label, Localize("Video name:"), TextFont, TEXTALIGN_ML);
+		Ui()->DoEditBox(&m_DemoRenderInput, &TextBox, TextFont);
 
 		// Warn about disconnect if online
 		if(Client()->State() == IClient::STATE_ONLINE)
 		{
-			Box.HSplitBottom(10.0f, &Box, nullptr);
-			Box.HSplitBottom(20.0f, &Box, &Row);
+			Box.HSplitBottom(CheckGap, &Box, nullptr);
+			Box.HSplitBottom(CheckRowH, &Box, &Row);
 			SLabelProperties LabelProperties;
-			LabelProperties.SetColor(ColorRGBA(1.0f, 0.0f, 0.0f));
-			Ui()->DoLabel(&Row, Localize("You will be disconnected from the server."), 12.8f, TEXTALIGN_MC, LabelProperties);
+			LabelProperties.SetColor(ColorRGBA(1.0f, 0.42f, 0.38f, 1.0f));
+			Ui()->DoLabel(&Row, Localize("You will be disconnected from the server."), TextFont, TEXTALIGN_MC, LabelProperties);
 		}
 	}
 	else if(m_Popup == POPUP_RENDER_DONE)
@@ -2530,14 +2695,20 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		Storage()->GetCompletePath(IStorage::TYPE_SAVE, "videos", aSaveFolder, sizeof(aSaveFolder));
 		str_format(aFilePath, sizeof(aFilePath), "%s/%s.mp4", aSaveFolder, m_DemoRenderInput.GetString());
 
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(80.0f, &Part);
-
-		Part.VSplitMid(&OpenFolder, &Ok);
-
-		Ok.VMargin(20.0f, &Ok);
-		OpenFolder.VMargin(20.0f, &OpenFolder);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		if(GlassPopup)
+		{
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+			Part.VSplitMid(&OpenFolder, &Ok, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Part.VMargin(80.0f, &Part);
+			Part.VSplitMid(&OpenFolder, &Ok);
+			Ok.VMargin(20.0f, &Ok);
+			OpenFolder.VMargin(20.0f, &OpenFolder);
+		}
 
 		static CButtonContainer s_ButtonOpenFolder;
 		if(DoButton_Menu(&s_ButtonOpenFolder, Localize("Videos directory"), 0, &OpenFolder))
@@ -2546,35 +2717,62 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		}
 
 		static CButtonContainer s_ButtonOk;
-		if(DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool OkClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_ButtonOk, Localize("Ok"), Ok)
+			: DoButton_Menu(&s_ButtonOk, Localize("Ok"), 0, &Ok) != 0;
+		if(OkClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			m_Popup = POPUP_NONE;
 			m_DemoRenderInput.Clear();
 		}
 
-		Box.HSplitBottom(160.f, &Box, &Part);
-		Part.VMargin(20.0f, &Part);
+		if(GlassPopup)
+		{
+			Box.VMargin(TClientLiquidGlass::Px(22.0f), &Box);
+			Box.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &Box);
+			Part = Box;
+		}
+		else
+		{
+			Box.HSplitBottom(160.f, &Box, &Part);
+			Part.VMargin(20.0f, &Part);
+		}
 
 		str_format(aBuf, sizeof(aBuf), Localize("Video was saved to '%s'"), aFilePath);
 
 		SLabelProperties MessageProps;
 		MessageProps.m_MaxWidth = (int)Part.w;
-		Ui()->DoLabel(&Part, aBuf, 18.0f, TEXTALIGN_TL, MessageProps);
+		if(GlassPopup)
+			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.84f));
+		Ui()->DoLabel(&Part, aBuf, GlassPopup ? TClientLiquidGlass::Px(12.5f) : 18.0f, TEXTALIGN_TL, MessageProps);
+		if(GlassPopup)
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 #endif
 	else if(m_Popup == POPUP_FIRST_LAUNCH)
 	{
 		CUIRect Label, TextBox, Skip, Join;
 
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(80.0f, &Part);
-		Part.VSplitMid(&Skip, &Join);
-		Skip.VMargin(20.0f, &Skip);
-		Join.VMargin(20.0f, &Join);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		if(GlassPopup)
+		{
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+			Part.VSplitMid(&Skip, &Join, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Part.VMargin(80.0f, &Part);
+			Part.VSplitMid(&Skip, &Join);
+			Skip.VMargin(20.0f, &Skip);
+			Join.VMargin(20.0f, &Join);
+		}
 
 		static CButtonContainer s_JoinTutorialButton;
-		if(DoButton_Menu(&s_JoinTutorialButton, Localize("Join Tutorial Server"), 0, &Join) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool JoinClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_JoinTutorialButton, Localize("Join Tutorial Server"), Join)
+			: DoButton_Menu(&s_JoinTutorialButton, Localize("Join Tutorial Server"), 0, &Join) != 0;
+		if(JoinClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			Client()->RequestDDNetInfo();
 			m_Popup = g_Config.m_BrIndicateFinished ? POPUP_POINTS : POPUP_NONE;
@@ -2589,10 +2787,13 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			m_Popup = g_Config.m_BrIndicateFinished ? POPUP_POINTS : POPUP_NONE;
 		}
 
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(14.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(38.0f) : 24.f, &Box, &Part);
 
-		Part.VSplitLeft(30.0f, nullptr, &Part);
+		if(GlassPopup)
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+		else
+			Part.VSplitLeft(30.0f, nullptr, &Part);
 		str_format(aBuf, sizeof(aBuf), "%s\n(%s)",
 			Localize("Show DDNet map finishes in server browser"),
 			Localize("transmits your player name to info.ddnet.org"));
@@ -2600,28 +2801,37 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 		if(DoButton_CheckBox(&g_Config.m_BrIndicateFinished, aBuf, g_Config.m_BrIndicateFinished, &Part))
 			g_Config.m_BrIndicateFinished ^= 1;
 
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(12.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(28.0f) : 24.f, &Box, &Part);
 
-		Part.VSplitLeft(60.0f, nullptr, &Label);
-		Label.VSplitLeft(100.0f, nullptr, &TextBox);
-		TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
-		TextBox.VSplitRight(60.0f, &TextBox, nullptr);
-		Ui()->DoLabel(&Label, Localize("Nickname"), 16.0f, TEXTALIGN_ML);
+		if(GlassPopup)
+		{
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+			Part.VSplitLeft(TClientLiquidGlass::Px(92.0f), &Label, &TextBox);
+			TextBox.VSplitLeft(TClientLiquidGlass::Px(10.0f), nullptr, &TextBox);
+		}
+		else
+		{
+			Part.VSplitLeft(60.0f, nullptr, &Label);
+			Label.VSplitLeft(100.0f, nullptr, &TextBox);
+			TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
+			TextBox.VSplitRight(60.0f, &TextBox, nullptr);
+		}
+		Ui()->DoLabel(&Label, Localize("Nickname"), GlassPopup ? TClientLiquidGlass::Px(12.5f) : 16.0f, TEXTALIGN_ML);
 		static CLineInput s_PlayerNameInput(g_Config.m_PlayerName, sizeof(g_Config.m_PlayerName));
 		s_PlayerNameInput.SetEmptyText(Client()->PlayerName());
-		Ui()->DoEditBox(&s_PlayerNameInput, &TextBox, 12.0f);
+		Ui()->DoEditBox(&s_PlayerNameInput, &TextBox, GlassPopup ? TClientLiquidGlass::Px(12.0f) : 12.0f);
 	}
 	else if(m_Popup == POPUP_JOIN_TUTORIAL)
 	{
 		CUIRect ButtonBar, StatusLabel, ProgressLabel, ProgressIndicator;
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &ButtonBar);
-		ButtonBar.VMargin(120.0f, &ButtonBar);
-		Box.HSplitBottom(20.0f, &StatusLabel, nullptr);
-		StatusLabel.VMargin(20.0f, &StatusLabel);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &ButtonBar);
+		ButtonBar.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 120.0f, &ButtonBar);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(14.0f) : 20.0f, &StatusLabel, nullptr);
+		StatusLabel.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 20.0f, &StatusLabel);
 		StatusLabel.HSplitMid(&StatusLabel, &ProgressLabel);
-		ProgressLabel.VSplitLeft(50.0f, &ProgressIndicator, &ProgressLabel);
+		ProgressLabel.VSplitLeft(GlassPopup ? TClientLiquidGlass::Px(36.0f) : 50.0f, &ProgressIndicator, &ProgressLabel);
 
 		if(m_JoinTutorial.m_Status == CJoinTutorial::EStatus::REFRESHING)
 		{
@@ -2662,9 +2872,10 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			pStatusLabel = Localize("There are no Tutorial servers available");
 			break;
 		}
+		const float TutFont = GlassPopup ? TClientLiquidGlass::Px(13.0f) : 20.0f;
 		if(pStatusLabel != nullptr)
 		{
-			Ui()->DoLabel(&StatusLabel, pStatusLabel, 20.0f, TEXTALIGN_ML);
+			Ui()->DoLabel(&StatusLabel, pStatusLabel, TutFont, TEXTALIGN_ML, {.m_MaxWidth = StatusLabel.w});
 		}
 
 		const char *pProgressLabel = nullptr;
@@ -2787,8 +2998,8 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 
 		if(pProgressLabel != nullptr)
 		{
-			Ui()->RenderProgressSpinner(ProgressIndicator.Center(), 12.0f, {.m_Progress = ProgressDeterminate ? (LastStateChangeSeconds / RefreshDelay) : -1.0f});
-			Ui()->DoLabel(&ProgressLabel, pProgressLabel, 20.0f, TEXTALIGN_ML);
+			Ui()->RenderProgressSpinner(ProgressIndicator.Center(), GlassPopup ? TClientLiquidGlass::Px(10.0f) : 12.0f, {.m_Progress = ProgressDeterminate ? (LastStateChangeSeconds / RefreshDelay) : -1.0f});
+			Ui()->DoLabel(&ProgressLabel, pProgressLabel, TutFont, TEXTALIGN_ML, {.m_MaxWidth = ProgressLabel.w});
 		}
 
 		static CButtonContainer s_Button;
@@ -2801,14 +3012,14 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	}
 	else if(m_Popup == POPUP_POINTS)
 	{
-		Box.HSplitBottom(20.0f, &Box, nullptr);
-		Box.HSplitBottom(24.0f, &Box, &Part);
-		Part.VMargin(120.0f, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.0f, &Box, nullptr);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.0f, &Box, &Part);
+		Part.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 120.0f, &Part);
 
 		if(Client()->InfoState() == IClient::EInfoState::SUCCESS && Client()->Points() > 50)
 		{
 			CUIRect Yes, No;
-			Part.VSplitMid(&No, &Yes, 40.0f);
+			Part.VSplitMid(&No, &Yes, GlassPopup ? TClientLiquidGlass::Px(12.0f) : 40.0f);
 			static CButtonContainer s_ButtonNo;
 			if(DoButton_Menu(&s_ButtonNo, Localize("No"), 0, &No) ||
 				Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
@@ -2817,8 +3028,10 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			}
 
 			static CButtonContainer s_ButtonYes;
-			if(DoButton_Menu(&s_ButtonYes, Localize("Yes"), 0, &Yes) ||
-				Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+			const bool YesClicked = GlassPopup
+				? DoGlassModalPrimaryBtn(&s_ButtonYes, Localize("Yes"), Yes)
+				: DoButton_Menu(&s_ButtonYes, Localize("Yes"), 0, &Yes) != 0;
+			if(YesClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 			{
 				m_Popup = POPUP_NONE;
 			}
@@ -2841,12 +3054,15 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	}
 	else if(m_Popup == POPUP_WARNING)
 	{
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(120.0f, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		Part.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 120.0f, &Part);
 
 		static CButtonContainer s_Button;
-		if(DoButton_Menu(&s_Button, pButtonText, 0, &Part) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || (m_PopupWarningDuration > 0s && time_get_nanoseconds() - m_PopupWarningLastTime >= m_PopupWarningDuration))
+		const bool AckClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_Button, pButtonText, Part, true)
+			: DoButton_Menu(&s_Button, pButtonText, 0, &Part) != 0;
+		if(AckClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || (m_PopupWarningDuration > 0s && time_get_nanoseconds() - m_PopupWarningLastTime >= m_PopupWarningDuration))
 		{
 			m_Popup = POPUP_NONE;
 			SetActive(false);
@@ -2856,21 +3072,30 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 	{
 		CUIRect Label, TextBox, Yes, No;
 
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(80.0f, &Part);
-
-		Part.VSplitMid(&No, &Yes);
-
-		Yes.VMargin(20.0f, &Yes);
-		No.VMargin(20.0f, &No);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		if(GlassPopup)
+		{
+			Part.VMargin(TClientLiquidGlass::Px(22.0f), &Part);
+			Part.VSplitMid(&No, &Yes, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Part.VMargin(80.0f, &Part);
+			Part.VSplitMid(&No, &Yes);
+			Yes.VMargin(20.0f, &Yes);
+			No.VMargin(20.0f, &No);
+		}
 
 		static CButtonContainer s_ButtonNo;
 		if(DoButton_Menu(&s_ButtonNo, Localize("No"), 0, &No) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
 			m_Popup = POPUP_NONE;
 
 		static CButtonContainer s_ButtonYes;
-		if(DoButton_Menu(&s_ButtonYes, Localize("Yes"), m_SkinNameInput.IsEmpty() ? 1 : 0, &Yes) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool YesClicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_ButtonYes, Localize("Yes"), Yes, false, m_SkinNameInput.IsEmpty())
+			: DoButton_Menu(&s_ButtonYes, Localize("Yes"), m_SkinNameInput.IsEmpty() ? 1 : 0, &Yes) != 0;
+		if(YesClicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			if(!str_valid_filename(m_SkinNameInput.GetString()))
 			{
@@ -2891,23 +3116,39 @@ void CMenus::RenderPopupFullscreen(CUIRect Screen)
 			}
 		}
 
-		Box.HSplitBottom(60.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
+		if(GlassPopup)
+		{
+			Box.VMargin(TClientLiquidGlass::Px(22.0f), &Box);
+			Box.HSplitTop(TClientLiquidGlass::Px(10.0f), nullptr, &Box);
+			Box.HSplitTop(TClientLiquidGlass::Px(30.0f), &Part, &Box);
+			Part.VSplitLeft(TClientLiquidGlass::Px(76.0f), &Label, &TextBox);
+			TextBox.VSplitLeft(TClientLiquidGlass::Px(10.0f), nullptr, &TextBox);
+			Ui()->DoLabel(&Label, Localize("Name"), TClientLiquidGlass::Px(12.5f), TEXTALIGN_ML);
+			Ui()->DoClearableEditBox(&m_SkinNameInput, &TextBox, TClientLiquidGlass::Px(12.0f));
+		}
+		else
+		{
+			Box.HSplitBottom(60.f, &Box, &Part);
+			Box.HSplitBottom(24.f, &Box, &Part);
 
-		Part.VMargin(60.0f, &Label);
-		Label.VSplitLeft(100.0f, &Label, &TextBox);
-		TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
-		Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
-		Ui()->DoClearableEditBox(&m_SkinNameInput, &TextBox, 12.0f);
+			Part.VMargin(60.0f, &Label);
+			Label.VSplitLeft(100.0f, &Label, &TextBox);
+			TextBox.VSplitLeft(20.0f, nullptr, &TextBox);
+			Ui()->DoLabel(&Label, Localize("Name"), 18.0f, TEXTALIGN_ML);
+			Ui()->DoClearableEditBox(&m_SkinNameInput, &TextBox, 12.0f);
+		}
 	}
 	else
 	{
-		Box.HSplitBottom(20.f, &Box, &Part);
-		Box.HSplitBottom(24.f, &Box, &Part);
-		Part.VMargin(120.0f, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(18.0f) : 20.f, &Box, &Part);
+		Box.HSplitBottom(GlassPopup ? TClientLiquidGlass::Px(34.0f) : 24.f, &Box, &Part);
+		Part.VMargin(GlassPopup ? TClientLiquidGlass::Px(22.0f) : 120.0f, &Part);
 
 		static CButtonContainer s_Button;
-		if(DoButton_Menu(&s_Button, pButtonText, 0, &Part) || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+		const bool Clicked = GlassPopup
+			? DoGlassModalPrimaryBtn(&s_Button, pButtonText, Part, m_Popup == POPUP_DISCONNECTED && Client()->ReconnectTime() > 0)
+			: DoButton_Menu(&s_Button, pButtonText, 0, &Part) != 0;
+		if(Clicked || Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
 		{
 			if(m_Popup == POPUP_DISCONNECTED && Client()->ReconnectTime() > 0)
 				Client()->SetReconnectTime(0);

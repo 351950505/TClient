@@ -3487,6 +3487,12 @@ Confirm replacement
 Save failed. Check folder permissions and free space, then retry.
 == 保存失败，请检查目录写入权限和剩余空间后重试。
 
+TClient updated!
+== TClient 更新成功！
+
+TClient needs to be restarted to complete update!
+== TClient 需要重新启动以完成更新！
+
 Show details
 == 展开详情
 

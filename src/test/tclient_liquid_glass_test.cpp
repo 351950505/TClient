@@ -128,7 +128,69 @@ TEST(TClientLiquidGlass, AdaptiveBackdropShiftsHueAndCapsGlare)
 	EXPECT_GT(SkyGlass.b, SkyGlass.r);
 	EXPECT_GT(SunsetGlass.r, SunsetGlass.b);
 	const float SnowLum = 0.2126f * SnowGlass.r + 0.7152f * SnowGlass.g + 0.0722f * SnowGlass.b;
-	EXPECT_LT(SnowLum, 0.42f);
+	EXPECT_LT(SnowLum, 0.24f);
+}
+
+TEST(TClientLiquidGlass, DefaultCoralAccentPassesWcagAAAndAutoTextSwitches)
+{
+	const ColorRGBA White(1.0f, 1.0f, 1.0f, 1.0f);
+	const ColorRGBA CoralBottom = TClientLiquidGlass::Accent(TClientLiquidGlass::EAccentMode::ORIGINAL_CORAL);
+	const ColorRGBA CoralTop = TClientLiquidGlass::AccentSecondary(TClientLiquidGlass::EAccentMode::ORIGINAL_CORAL);
+	EXPECT_GE(TClientLiquidGlass::ContrastRatio(White, CoralBottom), 4.5f);
+	EXPECT_GE(TClientLiquidGlass::ContrastRatio(White, CoralTop), 4.5f);
+
+	const ColorRGBA OnCoral = TClientLiquidGlass::TextColorOnAccent(1, 0.90f);
+	EXPECT_GT(OnCoral.r, 0.95f);
+	EXPECT_NEAR(OnCoral.a, 0.90f, 1e-4f);
+
+	// 浅色强调色（如亮黄/亮青/纯白）自动切深炭字色；深色强调色保持白字。
+	const ColorRGBA OnLightYellow = TClientLiquidGlass::TextColorOnAccent(ColorRGBA(0.98f, 0.92f, 0.35f, 1.0f), ColorRGBA(0.95f, 0.85f, 0.25f, 1.0f), 0.85f);
+	EXPECT_LT(OnLightYellow.r, 0.15f);
+	EXPECT_LT(OnLightYellow.g, 0.15f);
+	EXPECT_NEAR(OnLightYellow.a, 0.85f, 1e-4f);
+
+	const ColorRGBA OnDarkBlue = TClientLiquidGlass::TextColorOnAccent(ColorRGBA(0.10f, 0.24f, 0.62f, 1.0f), ColorRGBA(0.08f, 0.18f, 0.50f, 1.0f), 1.0f);
+	EXPECT_GT(OnDarkBlue.r, 0.95f);
+
+	// 跟随界面强调色模式（ConfigMode=2）在浅色自定义单色强调下切为深炭字。
+	const int PrevMode = g_Config.m_TcUiAccentMode;
+	const unsigned PrevAccent = g_Config.m_TcUiAccent;
+	g_Config.m_TcUiAccentMode = 0;
+	g_Config.m_TcUiAccent = ColorHSLA(0.16f, 0.90f, 0.82f, 1.0f).Pack();
+	const ColorRGBA OnCustomLight = TClientLiquidGlass::TextColorOnAccent(2, 1.0f);
+	g_Config.m_TcUiAccentMode = PrevMode;
+	g_Config.m_TcUiAccent = PrevAccent;
+	EXPECT_LT(OnCustomLight.r, 0.15f);
+}
+
+TEST(TClientLiquidGlass, SurfaceColorsPreserveContrastOverWhiteAndUniformTopLift)
+{
+	auto &State = TClientLiquidGlass::FrameRenderState();
+	const ColorRGBA SavedTop = State.m_CurrentTop;
+	const ColorRGBA SavedBottom = State.m_CurrentBottom;
+
+	// 1. 纯白雪地背景：高不透明托底 + 明度封顶保证合成后主文仍 >= 7:1（AAA）。
+	State.m_CurrentTop = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
+	State.m_CurrentBottom = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
+	const auto SnowPanel = TClientLiquidGlass::SurfaceColors(TClientLiquidGlass::ESurface::PANEL, 80);
+	EXPECT_GE(SnowPanel.m_Top.a, 0.90f);
+	EXPECT_GE(SnowPanel.m_Bottom.a, 0.90f);
+	const ColorRGBA OverWhite(
+		SnowPanel.m_Top.r * SnowPanel.m_Top.a + (1.0f - SnowPanel.m_Top.a),
+		SnowPanel.m_Top.g * SnowPanel.m_Top.a + (1.0f - SnowPanel.m_Top.a),
+		SnowPanel.m_Top.b * SnowPanel.m_Top.a + (1.0f - SnowPanel.m_Top.a),
+		1.0f);
+	EXPECT_GE(TClientLiquidGlass::ContrastRatio(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f), OverWhite), 7.0f);
+
+	// 2. 异构暗红顶 / 亮绿底：相对亮度必须满足顶亮底暗，且等幅 RGB 抬升不会把顶色推成偏蓝。
+	State.m_CurrentTop = ColorRGBA(0.20f, 0.03f, 0.02f, 1.0f);
+	State.m_CurrentBottom = ColorRGBA(0.25f, 0.95f, 0.15f, 1.0f);
+	const auto AsymPanel = TClientLiquidGlass::SurfaceColors(TClientLiquidGlass::ESurface::PANEL, 80);
+	EXPECT_GT(TClientLiquidGlass::RelativeLuminance(AsymPanel.m_Top), TClientLiquidGlass::RelativeLuminance(AsymPanel.m_Bottom));
+	EXPECT_GE(AsymPanel.m_Top.r, AsymPanel.m_Top.b);
+
+	State.m_CurrentTop = SavedTop;
+	State.m_CurrentBottom = SavedBottom;
 }
 
 TEST(TClientLiquidGlass, RoundedOutlineStaysInsidePill)

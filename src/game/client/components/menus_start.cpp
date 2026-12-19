@@ -269,11 +269,11 @@ void CMenusStart::RenderStartMenu(CUIRect MainView)
 		str_copy(aBuf, Localize("Update failed! Check log…"));
 		TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
 	}
-	else if(State == IUpdater::NEED_RESTART)
-	{
-		str_copy(aBuf, Localize("DDNet Client updated!"));
-		TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
-	}
+		else if(State == IUpdater::NEED_RESTART)
+		{
+			str_copy(aBuf, TCLocalize("TClient updated!"));
+			TextRender()->TextColor(1.0f, 0.4f, 0.4f, 1.0f);
+		}
 	Ui()->DoLabel(&VersionUpdate, aBuf, 14.0f, TEXTALIGN_ML);
 	TextRender()->TextColor(TextRender()->DefaultTextColor());
 #elif defined(CONF_INFORM_UPDATE)
@@ -503,42 +503,42 @@ void CMenusStart::RenderLiquidGlassStartMenu(CUIRect MainView)
 				static CButtonContainer s_Reconnect;
 				const bool ReconnectHot = Ui()->HotItem() == &s_Reconnect;
 				const CUIRect ReconnectDraw = TClientLiquidGlass::ScaleRectCenter(ReconnectPill, TClientLiquidGlass::SamplePressScale(&s_Reconnect, Ui()->CheckActiveItem(&s_Reconnect), ReconnectHot));
-				TClientLiquidGlass::DrawAccent(Graphics(), ReconnectDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
-				if(ReconnectHot)
-					ReconnectDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
-				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-				Ui()->DoLabel(&ReconnectDraw, TCLocalize("Reconnect"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
-			if(Ui()->DoButtonLogic(&s_Reconnect, 0, &ReconnectPill, BUTTONFLAG_LEFT))
-				Client()->Connect(g_Config.m_UiServerAddress);
-			Card.HSplitTop(Gap, nullptr, &Card);
-		}
+					TClientLiquidGlass::DrawAccent(Graphics(), ReconnectDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
+					if(ReconnectHot)
+						ReconnectDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+					Ui()->DoLabel(&ReconnectDraw, TCLocalize("Reconnect"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_Reconnect, 0, &ReconnectPill, BUTTONFLAG_LEFT))
+					Client()->Connect(g_Config.m_UiServerAddress);
+				Card.HSplitTop(Gap, nullptr, &Card);
+			}
 
-		// 主按钮：cta-primary 46px 高、16px 圆角、135° 渐变
-		Card.HSplitTop(CTAHeight, &Button, &Card);
-		static CButtonContainer s_Play;
-		const bool PlayHot = Ui()->HotItem() == &s_Play;
-		const CUIRect PlayDraw = TClientLiquidGlass::ScaleRectCenter(Button, TClientLiquidGlass::SamplePressScale(&s_Play, Ui()->CheckActiveItem(&s_Play), PlayHot));
-		TClientLiquidGlass::DrawAccent(Graphics(), PlayDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
-		if(PlayHot)
-			PlayDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
-		{
-			CUIRect Label = PlayDraw;
-			Label.VMargin(TClientLiquidGlass::Px(18.0f), &Label);
-			CUIRect Right;
-			Label.VSplitRight(TClientLiquidGlass::Px(150.0f), &Label, &Right);
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-			Ui()->DoLabel(&Label, TCLocalize("Browse servers"), TClientLiquidGlass::Px(14.0f), TEXTALIGN_ML);
-			const int NumServers = ServerBrowser()->NumSortedServers();
-			char aRight[64];
-			if(NumServers > 0)
-				str_format(aRight, sizeof(aRight), "%s %d →", TCLocalize("Loaded"), NumServers);
-			else
-				str_copy(aRight, "→");
-			TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.92f));
-			Ui()->DoLabel(&Right, aRight, TClientLiquidGlass::Px(11.5f), TEXTALIGN_MR);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-		}
+			// 主按钮：cta-primary 46px 高、16px 圆角、135° 渐变
+			Card.HSplitTop(CTAHeight, &Button, &Card);
+			static CButtonContainer s_Play;
+			const bool PlayHot = Ui()->HotItem() == &s_Play;
+			const CUIRect PlayDraw = TClientLiquidGlass::ScaleRectCenter(Button, TClientLiquidGlass::SamplePressScale(&s_Play, Ui()->CheckActiveItem(&s_Play), PlayHot));
+			TClientLiquidGlass::DrawAccent(Graphics(), PlayDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
+			if(PlayHot)
+				PlayDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
+			{
+				CUIRect Label = PlayDraw;
+				Label.VMargin(TClientLiquidGlass::Px(18.0f), &Label);
+				CUIRect Right;
+				Label.VSplitRight(TClientLiquidGlass::Px(150.0f), &Label, &Right);
+				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+				Ui()->DoLabel(&Label, TCLocalize("Browse servers"), TClientLiquidGlass::Px(14.0f), TEXTALIGN_ML);
+				const int NumServers = ServerBrowser()->NumSortedServers();
+				char aRight[64];
+				if(NumServers > 0)
+					str_format(aRight, sizeof(aRight), "%s %d →", TCLocalize("Loaded"), NumServers);
+				else
+					str_copy(aRight, "→");
+				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.90f));
+				Ui()->DoLabel(&Right, aRight, TClientLiquidGlass::Px(11.5f), TEXTALIGN_MR);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+			}
 		if(Ui()->DoButtonLogic(&s_Play, 0, &Button, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || CheckHotKey(KEY_P))
 		{
 			const int Page = g_Config.m_UiPage >= CMenus::PAGE_INTERNET && g_Config.m_UiPage <= CMenus::PAGE_FAVORITE_COMMUNITY_5 ? g_Config.m_UiPage : CMenus::PAGE_INTERNET;
@@ -646,21 +646,21 @@ void CMenusStart::RenderLiquidGlassStartMenu(CUIRect MainView)
 		{
 			Card.HSplitTop(UpdateRowGap, nullptr, &Card);
 			Card.HSplitTop(UpdateRowHeight, &Row, &Card);
-			CUIRect UpdateText, UpdateButton;
-				Row.VSplitRight(TClientLiquidGlass::Px(92.0f), &UpdateText, &UpdateButton);
-				Row.VSplitRight(TClientLiquidGlass::Px(8.0f), &UpdateText, nullptr);
-				if(UpdateState == IUpdater::CLEAN && NeedUpdate)
-				{
-					char aUpdate[96];
-					str_format(aUpdate, sizeof(aUpdate), Localize("TClient %s is out!"), GameClient()->m_TClient.m_aVersionStr);
-					Ui()->DoLabel(&UpdateText, aUpdate, TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
-					static CButtonContainer s_Update;
-					if(GameClient()->m_Menus.DoButton_Menu(&s_Update, Localize("Update now"), 0, &UpdateButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(13.0f)))
-						Updater()->InitiateUpdate();
-				}
-				else if(UpdateState == IUpdater::NEED_RESTART)
-				{
-					Ui()->DoLabel(&UpdateText, Localize("DDNet Client updated!"), TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
+				CUIRect UpdateText, UpdateButton;
+					Row.VSplitRight(TClientLiquidGlass::Px(92.0f), &UpdateText, &UpdateButton);
+					UpdateText.VSplitRight(TClientLiquidGlass::Px(8.0f), &UpdateText, nullptr);
+					if(UpdateState == IUpdater::CLEAN && NeedUpdate)
+					{
+						char aUpdate[96];
+						str_format(aUpdate, sizeof(aUpdate), Localize("TClient %s is out!"), GameClient()->m_TClient.m_aVersionStr);
+						Ui()->DoLabel(&UpdateText, aUpdate, TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
+						static CButtonContainer s_Update;
+						if(GameClient()->m_Menus.DoButton_Menu(&s_Update, Localize("Update now"), 0, &UpdateButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(13.0f)))
+							Updater()->InitiateUpdate();
+					}
+					else if(UpdateState == IUpdater::NEED_RESTART)
+					{
+						Ui()->DoLabel(&UpdateText, TCLocalize("TClient updated!"), TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
 					static CButtonContainer s_Restart;
 					if(GameClient()->m_Menus.DoButton_Menu(&s_Restart, Localize("Restart"), 0, &UpdateButton, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(13.0f)))
 						Client()->Restart();

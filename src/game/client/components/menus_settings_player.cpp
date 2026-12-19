@@ -94,15 +94,30 @@ void CMenus::RenderSettingsPlayer(CUIRect MainView)
 			s_ClanInput.SetBuffer(g_Config.m_ClDummyClan, sizeof(g_Config.m_ClDummyClan));
 		}
 
-		// player name
+		// player name & clan
 		const float FieldRowH = LiquidGlass ? TClientLiquidGlass::Px(28.0f) : 20.0f;
 		const float FieldLabelW = LiquidGlass ? TClientLiquidGlass::Px(84.0f) : 80.0f;
-		const float FieldBoxW = LiquidGlass ? TClientLiquidGlass::Px(200.0f) : 150.0f;
+		const float FieldBoxW = LiquidGlass ? TClientLiquidGlass::Px(220.0f) : 150.0f;
 		const float FieldFont = LiquidGlass ? TClientLiquidGlass::Px(12.5f) : 14.0f;
-		CUIRect Button, Label;
-		MainView.HSplitTop(FieldRowH, &Button, &MainView);
+		CUIRect Button, Label, ProfileArea;
+		if(LiquidGlass)
+		{
+			const float PadX = TClientLiquidGlass::Px(12.0f);
+			const float PadY = TClientLiquidGlass::Px(10.0f);
+			MainView.HSplitTop(2.0f * FieldRowH + TClientLiquidGlass::Px(8.0f) + 2.0f * PadY, &ProfileArea, &MainView);
+			TClientLiquidGlass::DrawIosGroupCard(Graphics(), ProfileArea);
+			ProfileArea.VMargin(PadX, &ProfileArea);
+			ProfileArea.HMargin(PadY, &ProfileArea);
+		}
+		else
+		{
+			ProfileArea = MainView;
+		}
+		CUIRect &ProfileHost = LiquidGlass ? ProfileArea : MainView;
+
+		ProfileHost.HSplitTop(FieldRowH, &Button, &ProfileHost);
 		Button.VSplitLeft(FieldLabelW, &Label, &Button);
-		Button.VSplitLeft(FieldBoxW, &Button, nullptr);
+		Button.VSplitLeft(std::min(FieldBoxW, Button.w), &Button, nullptr);
 		char aBuf[128];
 		str_format(aBuf, sizeof(aBuf), "%s:", Localize("Name"));
 		Ui()->DoLabel(&Label, aBuf, FieldFont, TEXTALIGN_ML);
@@ -112,10 +127,10 @@ void CMenus::RenderSettingsPlayer(CUIRect MainView)
 		}
 
 		// player clan
-		MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f, nullptr, &MainView);
-		MainView.HSplitTop(FieldRowH, &Button, &MainView);
+		ProfileHost.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(8.0f) : 5.0f, nullptr, &ProfileHost);
+		ProfileHost.HSplitTop(FieldRowH, &Button, &ProfileHost);
 		Button.VSplitLeft(FieldLabelW, &Label, &Button);
-		Button.VSplitLeft(FieldBoxW, &Button, nullptr);
+		Button.VSplitLeft(std::min(FieldBoxW, Button.w), &Button, nullptr);
 		str_format(aBuf, sizeof(aBuf), "%s:", Localize("Clan"));
 		Ui()->DoLabel(&Label, aBuf, FieldFont, TEXTALIGN_ML);
 		if(Ui()->DoEditBox(&s_ClanInput, &Button, FieldFont))
@@ -151,10 +166,15 @@ void CMenus::RenderSettingsPlayer(CUIRect MainView)
 		}
 	}
 
-	MainView.HSplitTop(10.0f, nullptr, &MainView);
-	MainView.HSplitBottom(20.0f, &MainView, &QuickSearch);
-	MainView.HSplitBottom(5.0f, &MainView, nullptr);
-	QuickSearch.VSplitLeft(220.0f, &QuickSearch, nullptr);
+	MainView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 10.0f, nullptr, &MainView);
+	if(LiquidGlass)
+	{
+		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
+		MainView.Margin(TClientLiquidGlass::Px(10.0f), &MainView);
+	}
+	MainView.HSplitBottom(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 20.0f, &MainView, &QuickSearch);
+	MainView.HSplitBottom(LiquidGlass ? TClientLiquidGlass::Px(6.0f) : 5.0f, &MainView, nullptr);
+	QuickSearch.VSplitLeft(LiquidGlass ? TClientLiquidGlass::Px(220.0f) : 220.0f, &QuickSearch, nullptr);
 
 	int OldSelected = -1;
 	static CListBox s_ListBox;

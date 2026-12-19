@@ -4,6 +4,7 @@
 #include <base/dbg.h>
 #include <base/sphore.h>
 
+#include <engine/client/graphics_threaded_vertex_buffer.h>
 #include <engine/graphics.h>
 #include <engine/shared/config.h>
 
@@ -998,95 +999,60 @@ public:
 
 	void QuadsDraw(CQuadItem *pArray, int Num) override;
 
-	template<typename TName>
-	void QuadsDrawTLImpl(TName *pVertices, const CQuadItem *pArray, int Num)
+	template<typename TName, typename TFlush, typename TPostProcess>
+	void QuadsDrawTLImpl(TName *pVertices, const CQuadItem *pArray, int Num, TFlush &&Flush, TPostProcess &&PostProcess)
 	{
-		CCommandBuffer::SPoint Center;
-
 		dbg_assert(m_Drawing == EDrawing::QUADS, "called Graphics()->QuadsDrawTL without begin");
+		if(Num <= 0)
+			return;
 
-		if(g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad)
-		{
-			for(int i = 0; i < Num; ++i)
+		const bool UseTriangles = g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad;
+		const int VerticesPerPrimitive = UseTriangles ? 6 : 4;
+		auto DrawQuad = [this, pVertices, &PostProcess, UseTriangles, VerticesPerPrimitive](int VertexOffset, const CQuadItem &Quad) {
+			auto SetVertex = [this, pVertices, VertexOffset](int Index, int TextureIndex, float X, float Y) {
+				pVertices[VertexOffset + Index].m_Pos.x = X;
+				pVertices[VertexOffset + Index].m_Pos.y = Y;
+				pVertices[VertexOffset + Index].m_Tex = m_aTexture[TextureIndex];
+				pVertices[VertexOffset + Index].m_Color = m_aColor[TextureIndex];
+			};
+
+			if(UseTriangles)
 			{
-				// first triangle
-				pVertices[m_NumVertices + 6 * i].m_Pos.x = pArray[i].m_X;
-				pVertices[m_NumVertices + 6 * i].m_Pos.y = pArray[i].m_Y;
-				pVertices[m_NumVertices + 6 * i].m_Tex = m_aTexture[0];
-				pVertices[m_NumVertices + 6 * i].m_Color = m_aColor[0];
-
-				pVertices[m_NumVertices + 6 * i + 1].m_Pos.x = pArray[i].m_X + pArray[i].m_Width;
-				pVertices[m_NumVertices + 6 * i + 1].m_Pos.y = pArray[i].m_Y;
-				pVertices[m_NumVertices + 6 * i + 1].m_Tex = m_aTexture[1];
-				pVertices[m_NumVertices + 6 * i + 1].m_Color = m_aColor[1];
-
-				pVertices[m_NumVertices + 6 * i + 2].m_Pos.x = pArray[i].m_X + pArray[i].m_Width;
-				pVertices[m_NumVertices + 6 * i + 2].m_Pos.y = pArray[i].m_Y + pArray[i].m_Height;
-				pVertices[m_NumVertices + 6 * i + 2].m_Tex = m_aTexture[2];
-				pVertices[m_NumVertices + 6 * i + 2].m_Color = m_aColor[2];
-
-				// second triangle
-				pVertices[m_NumVertices + 6 * i + 3].m_Pos.x = pArray[i].m_X;
-				pVertices[m_NumVertices + 6 * i + 3].m_Pos.y = pArray[i].m_Y;
-				pVertices[m_NumVertices + 6 * i + 3].m_Tex = m_aTexture[0];
-				pVertices[m_NumVertices + 6 * i + 3].m_Color = m_aColor[0];
-
-				pVertices[m_NumVertices + 6 * i + 4].m_Pos.x = pArray[i].m_X + pArray[i].m_Width;
-				pVertices[m_NumVertices + 6 * i + 4].m_Pos.y = pArray[i].m_Y + pArray[i].m_Height;
-				pVertices[m_NumVertices + 6 * i + 4].m_Tex = m_aTexture[2];
-				pVertices[m_NumVertices + 6 * i + 4].m_Color = m_aColor[2];
-
-				pVertices[m_NumVertices + 6 * i + 5].m_Pos.x = pArray[i].m_X;
-				pVertices[m_NumVertices + 6 * i + 5].m_Pos.y = pArray[i].m_Y + pArray[i].m_Height;
-				pVertices[m_NumVertices + 6 * i + 5].m_Tex = m_aTexture[3];
-				pVertices[m_NumVertices + 6 * i + 5].m_Color = m_aColor[3];
-
-				if(m_Rotation != 0)
-				{
-					Center.x = pArray[i].m_X + pArray[i].m_Width / 2;
-					Center.y = pArray[i].m_Y + pArray[i].m_Height / 2;
-
-					Rotate(Center, &pVertices[m_NumVertices + 6 * i], 6);
-				}
+				SetVertex(0, 0, Quad.m_X, Quad.m_Y);
+				SetVertex(1, 1, Quad.m_X + Quad.m_Width, Quad.m_Y);
+				SetVertex(2, 2, Quad.m_X + Quad.m_Width, Quad.m_Y + Quad.m_Height);
+				SetVertex(3, 0, Quad.m_X, Quad.m_Y);
+				SetVertex(4, 2, Quad.m_X + Quad.m_Width, Quad.m_Y + Quad.m_Height);
+				SetVertex(5, 3, Quad.m_X, Quad.m_Y + Quad.m_Height);
+			}
+			else
+			{
+				SetVertex(0, 0, Quad.m_X, Quad.m_Y);
+				SetVertex(1, 1, Quad.m_X + Quad.m_Width, Quad.m_Y);
+				SetVertex(2, 2, Quad.m_X + Quad.m_Width, Quad.m_Y + Quad.m_Height);
+				SetVertex(3, 3, Quad.m_X, Quad.m_Y + Quad.m_Height);
 			}
 
-			AddVertices(3 * 2 * Num, pVertices);
-		}
-		else
-		{
-			for(int i = 0; i < Num; ++i)
+			if(m_Rotation != 0)
 			{
-				pVertices[m_NumVertices + 4 * i].m_Pos.x = pArray[i].m_X;
-				pVertices[m_NumVertices + 4 * i].m_Pos.y = pArray[i].m_Y;
-				pVertices[m_NumVertices + 4 * i].m_Tex = m_aTexture[0];
-				pVertices[m_NumVertices + 4 * i].m_Color = m_aColor[0];
-
-				pVertices[m_NumVertices + 4 * i + 1].m_Pos.x = pArray[i].m_X + pArray[i].m_Width;
-				pVertices[m_NumVertices + 4 * i + 1].m_Pos.y = pArray[i].m_Y;
-				pVertices[m_NumVertices + 4 * i + 1].m_Tex = m_aTexture[1];
-				pVertices[m_NumVertices + 4 * i + 1].m_Color = m_aColor[1];
-
-				pVertices[m_NumVertices + 4 * i + 2].m_Pos.x = pArray[i].m_X + pArray[i].m_Width;
-				pVertices[m_NumVertices + 4 * i + 2].m_Pos.y = pArray[i].m_Y + pArray[i].m_Height;
-				pVertices[m_NumVertices + 4 * i + 2].m_Tex = m_aTexture[2];
-				pVertices[m_NumVertices + 4 * i + 2].m_Color = m_aColor[2];
-
-				pVertices[m_NumVertices + 4 * i + 3].m_Pos.x = pArray[i].m_X;
-				pVertices[m_NumVertices + 4 * i + 3].m_Pos.y = pArray[i].m_Y + pArray[i].m_Height;
-				pVertices[m_NumVertices + 4 * i + 3].m_Tex = m_aTexture[3];
-				pVertices[m_NumVertices + 4 * i + 3].m_Color = m_aColor[3];
-
-				if(m_Rotation != 0)
-				{
-					Center.x = pArray[i].m_X + pArray[i].m_Width / 2;
-					Center.y = pArray[i].m_Y + pArray[i].m_Height / 2;
-
-					Rotate(Center, &pVertices[m_NumVertices + 4 * i], 4);
-				}
+				CCommandBuffer::SPoint Center;
+				Center.x = Quad.m_X + Quad.m_Width / 2;
+				Center.y = Quad.m_Y + Quad.m_Height / 2;
+				Rotate(Center, &pVertices[VertexOffset], VerticesPerPrimitive);
 			}
 
-			AddVertices(4 * Num, pVertices);
-		}
+			PostProcess(&pVertices[VertexOffset], VerticesPerPrimitive);
+		};
+
+		const bool Valid = graphics_threaded::ForEachVertexBatch(
+			m_NumVertices, (size_t)Num, VerticesPerPrimitive, CCommandBuffer::MAX_VERTICES,
+			[&Flush] { Flush(); },
+			[&DrawQuad, pArray, VerticesPerPrimitive](int VertexOffset, size_t PrimitiveOffset, size_t PrimitiveCount) {
+				for(size_t i = 0; i < PrimitiveCount; ++i)
+					DrawQuad(VertexOffset + (int)i * VerticesPerPrimitive, pArray[PrimitiveOffset + i]);
+			},
+			[this, pVertices](int Count) { AddVertices(Count, pVertices); });
+		dbg_assert(Valid, "invalid vertex batch for quad draw");
 	}
 
 	void QuadsDrawTL(const CQuadItem *pArray, int Num) override;

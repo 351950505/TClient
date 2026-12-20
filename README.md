@@ -128,6 +128,7 @@ Tater、Tater+、Meow、Meow+、Snow、Next、Salatik、Ancient、F、Best、Sai
 
 - **[DDNet](https://github.com/ddnet/ddnet)** — 整个游戏本体、物理、网络协议与地图格式的基础。
 - **[TaterClient / TClient](https://github.com/TaterClient/TClient)** — 直接上游分支,本仓库在它的基础上做定制。
+- **[QmClient](https://github.com/wxj881027/QmClient)** — 部分功能设计、界面交互和实现思路的参考来源。此前的直接移植方案已取消，但仍感谢其为本项目提供的参考与启发。
 - **MeowClient (MeowClient-Next)** — 快速输入的 Meow / Next / Snow 等模式对齐它的预测路径与钩锁逻辑。
 - **[BestClient-Light](https://github.com/BestProjectTeam/BestClient-Light)** — 快速输入重叠模式的行为权威来源。Tater/F/Best/Saiko/Delta/Cloud/Light/Azure/BCL Ancient 的算法与预测时间线固定对照该项目提交 `c56daba94b2b0ff7b5590a16ca463d9ff5182b98`,并保留 TClient 必需的双号与独有模式兼容层。
 - **[BestClient](https://github.com/BestProjectTeam/BestClient)** — 名称/战队/皮肤/全局文字渐变功能整体移植自它的 `bc_nameplate_gradient` 系列实现(保持 MIT 声明),并补齐了它对 0.7/Sixup 皮肤不生效的缺口。

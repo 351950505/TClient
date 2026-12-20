@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.23",
+  "version": "1.7.9.24",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17791034,
-  "sha256": "803d7dcfc8d53b36c80bf7fcba25828effdaad67721883fb89653d8680e0f503",
-  "notes": "# TClient 1.7.9.23\n\n## 改进\n\n- 优化 Liquid Glass 游戏外界面，包括主导航、服务器浏览器、设置页卡片布局及多类弹窗；改善不同强调色下的文字对比度。\n- 更新客户端版本及相关更新提示文案。\n\n## 修复\n\n- 加固图形顶点批次处理：在容量边界前刷新或分批，覆盖线段、四边形、自由形状和四边形容器绘制，避免顶点缓冲区越界写入。\n- 修复无有效本地客户端时钩线碰撞显示与落点预测的索引边界，避免使用无效客户端索引。\n\n**完整变更：** https://github.com/351950505/TClient/compare/v1.7.9.22...v1.7.9.23",
+  "size": 17791029,
+  "sha256": "0d33de7b8f4baf2f8fab7f7e2d914cde012ac05f3afec6568415cfddb53fded1",
+  "notes": "# TClient 1.7.9.24\n\n## 文档与说明\n\n- 重写并扩充 README 功能说明：网络链路与抗抖、20 种快速输入模式、冻结与钩子提示、Gores 统计与终点进度、灵动岛、Ping 轮盘、现代 HUD、游戏外界面、服务器列表、主播隐私与更新保护等。\n- 纠正过时说明：快速输入有效模式为 20 种（编号 4 为保留空位）；取消隐藏 Steam 状态会立即尝试重连；区分探针往返未确认率、下行快照缺口与服务器确认丢包。\n- 更新客户端版本号至 1.7.9.24。\n\n**完整变更：** https://github.com/351950505/TClient/compare/v1.7.9.23...v1.7.9.24",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

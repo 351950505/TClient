@@ -47,7 +47,7 @@ SUITES = [
         "requires_build_dir": True,
         "contract": "marker", "marker": r"^cases=([1-9][0-9]*) failures=0$", "marker_count_group": 1,
         "groups": ["native", "runtime"], "quick": False,
-        "evidence": "实际 RenderTelemap 绘制矩形与现场叠层夹具（无 GPU、编号叠加或客户端实机）", "timeout": 90,
+		"evidence": "实际 RenderTilemap 冻结层裁切/UV、RenderTelemap 整格兼容路径、Tele 静态缓冲路由与 QuadsDrawTLImpl 顶点顺序/容量夹具（无 GPU 或客户端实机）", "timeout": 90,
     },
     {
         "id": "log-retention-runtime", "type": "python", "path": "tclient_scripts/test_log_retention_runtime.py",

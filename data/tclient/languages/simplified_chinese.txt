@@ -237,8 +237,11 @@ Only show outlines in entities
 Cut out freeze borders
 == 冻结边带镂空
 
-Cut the freeze or tele texture beneath exposed outline-width strips so the layer beneath shows through. Frozen tiles still freeze your Tee; teleporters still teleport.
-== 只挖空外侧冻结或传送边带，露出下面的内容；冻结与传送判定保持不变。
+Cut the outline band out of freeze entity textures; does not affect gameplay
+== 挖空冻结实体贴图的轮廓边带；不影响游戏玩法。
+
+Cut the freeze texture beneath exposed outline-width strips so the layer beneath shows through. Frozen tiles still freeze your Tee.
+== 只挖空外侧冻结边带，露出下面的内容；不影响冻结判定。
 
 Outline freeze & deep
 == 冻结 & 深度冻结轮廓

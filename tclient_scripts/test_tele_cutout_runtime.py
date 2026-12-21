@@ -1,29 +1,116 @@
 #!/usr/bin/env python3
-"""执行实际 RenderTelemap 函数，记录绘制矩形；不启动客户端，不替代 GPU 实机验收。"""
+"""隔离执行实际实体瓦片、RenderTelemap 与 QuadsDrawTLImpl；不启动客户端，不替代 GPU 实机验收。"""
 import argparse
 import os
 from pathlib import Path
 import re
+import subprocess
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
+BENCHMARK_BASELINE = "511769f17b3558fb85e0c08a6b4b6bc130be836a"
 sys.path.insert(0, str(ROOT / "tclient_scripts"))
 from test_low_risk_render import extract
 from verify_tclient import read_cache, run_command
 
 
-def fixture(render_source=None):
+def fixture(render_source=None, graphics_source=None, baseline_source=None):
     if render_source is None:
         render_source = (ROOT / "src/game/map/render_map.cpp").read_text(encoding="utf-8")
-    method = extract(render_source, "void CRenderMap::RenderTelemap(")
+    if graphics_source is None:
+        graphics_source = (ROOT / "src/engine/client/graphics_threaded.h").read_text(encoding="utf-8")
+    tile_method = extract(render_source, "void CRenderMap::RenderTilemap(")
+    tele_method = extract(render_source, "void CRenderMap::RenderTelemap(")
+    quad_method = extract(graphics_source, "void QuadsDrawTLImpl(")
     header = (ROOT / "src/game/map/render_map.h").read_text(encoding="utf-8")
     flags = re.search(r"enum\s*\{\s*LAYERRENDERFLAG_OPAQUE[\s\S]*?\};", header).group(0)
-    declaration = method[:method.index("\n{")].replace("CRenderMap::", "") + ";"
+    tile_declaration = tile_method[:tile_method.index("\n{")].replace("CRenderMap::", "") + ";"
+    tele_declaration = tele_method[:tele_method.index("\n{")].replace("CRenderMap::", "") + ";"
+    quad_method = "template<typename TName, typename TFlush, typename TPostProcess>\n" + quad_method
+    pre_fast_method = ""
+    benchmark_code = ""
+    benchmark_switch = ""
+    if baseline_source is not None:
+        pre_fast_method = extract(baseline_source, "void QuadsDrawTLImpl(")
+        pre_fast_method = pre_fast_method.replace("void QuadsDrawTLImpl(", "void QuadsDrawTLImplBeforeFastPath(", 1)
+        if "TName *pVertices" not in pre_fast_method:
+            raise RuntimeError("could not adapt pre-fast-path production quad method")
+        pre_fast_method = "template<typename TName, typename TFlush, typename TPostProcess>\n" + pre_fast_method
+        benchmark_code = r'''
+static double Median(std::vector<double> Values)
+{
+    std::sort(Values.begin(), Values.end());
+    return Values[Values.size() / 2];
+}
+
+static double s_BenchmarkChecksum = 0;
+static double BenchQuadWriter(bool UseCurrent)
+{
+    constexpr int NUM_CALLS = 500000;
+    CGraphicsBatchFixture<CCommandBuffer::SVertex> Renderer;
+    Renderer.m_Collect = false;
+    IGraphics::CQuadItem Quad(0, 3, 7, 11);
+    int Completed = 0;
+    double ElapsedNs = 0;
+    while(Completed < NUM_CALLS)
+    {
+        const int BatchCalls = std::min(CCommandBuffer::MAX_VERTICES / 4 - 1, NUM_CALLS - Completed);
+        const auto Start = std::chrono::steady_clock::now();
+        for(int i = 0; i < BatchCalls; ++i)
+        {
+            Quad.m_X = (float)((Completed + i) & 255);
+            if(UseCurrent)
+                Renderer.DrawCurrent(&Quad, 1, false, false, false);
+            else
+                Renderer.QuadsDrawTLImplBeforeFastPath(Renderer.m_aVertices.data(), &Quad, 1,
+                    [&Renderer] { Renderer.FlushVertices(); }, [](CCommandBuffer::SVertex *, int) {});
+        }
+        const auto End = std::chrono::steady_clock::now();
+        ElapsedNs += std::chrono::duration<double, std::nano>(End - Start).count();
+        Renderer.FlushVertices();
+        Completed += BatchCalls;
+    }
+    s_BenchmarkChecksum += Renderer.m_Checksum;
+    return ElapsedNs / NUM_CALLS;
+}
+
+static int RunBenchmark()
+{
+    std::vector<double> Legacy, Current;
+    for(int Sample = 0; Sample < 7; ++Sample)
+    {
+        if(Sample & 1)
+        {
+            Current.push_back(BenchQuadWriter(true));
+            Legacy.push_back(BenchQuadWriter(false));
+        }
+        else
+        {
+            Legacy.push_back(BenchQuadWriter(false));
+            Current.push_back(BenchQuadWriter(true));
+        }
+    }
+    const double LegacyNs = Median(Legacy);
+    const double CurrentNs = Median(Current);
+    std::printf("bench_calls=500000 samples=7 pre_fast_path_ns_per_call=%.2f current_ns_per_call=%.2f ratio=%.3f checksum=%.2f\n",
+        LegacyNs, CurrentNs, CurrentNs / LegacyNs, s_BenchmarkChecksum);
+    return 0;
+}
+'''
+        benchmark_switch = '    if(argc == 2 && std::strcmp(argv[1], "--benchmark") == 0)\n        return RunBenchmark();\n'
     return r'''
+#include <engine/client/graphics_threaded_vertex_buffer.h>
 #include <game/map/freeze_outline_geometry.h>
 #include <game/mapitems.h>
+#include <algorithm>
+#include <array>
+#include <cassert>
+#include <chrono>
+#include <cmath>
 #include <cstdio>
+#include <cstring>
+#include <type_traits>
 #include <vector>
 
 @FLAGS@
@@ -44,9 +131,18 @@ struct IGraphics
         CQuadItem(float X, float Y, float Width, float Height) :
             m_X(X), m_Y(Y), m_Width(Width), m_Height(Height) {}
     };
+    struct SRecordedQuad
+    {
+        CQuadItem m_Quad;
+        std::array<float, 8> m_aUv{};
+        int m_TextureIndex = -1;
+    };
     bool m_TextureArrays = false;
     int m_ArrayDraws = 0, m_AtlasDraws = 0;
-    std::vector<CQuadItem> m_vQuads;
+    int m_ArrayCalls = 0, m_AtlasCalls = 0;
+    std::array<float, 8> m_aCurrentUv{};
+    int m_CurrentTextureIndex = -1;
+    std::vector<SRecordedQuad> m_vQuads;
     CScreenRect GetScreen() const { return {}; }
     int ScreenWidth() const { return 96; }
     bool HasTextureArraysSupport() const { return m_TextureArrays; }
@@ -56,22 +152,36 @@ struct IGraphics
     void QuadsEnd() {}
     void SetColor(ColorRGBA) {}
     void MapScreen(CScreenRect) {}
-    template<typename... T> void QuadsSetSubsetFree(T...) {}
+    template<typename... T> void QuadsSetSubsetFree(T... Values)
+    {
+        static_assert(sizeof...(Values) == 8 || sizeof...(Values) == 9);
+        const std::array<double, sizeof...(Values)> aValues{static_cast<double>(Values)...};
+        for(size_t i = 0; i < m_aCurrentUv.size(); ++i)
+            m_aCurrentUv[i] = static_cast<float>(aValues[i]);
+        m_CurrentTextureIndex = sizeof...(Values) == 9 ? static_cast<int>(aValues[8]) : -1;
+    }
+    void Record(const CQuadItem *pQuads, int Num)
+    {
+        for(int i = 0; i < Num; ++i)
+            m_vQuads.push_back({pQuads[i], m_aCurrentUv, m_CurrentTextureIndex});
+    }
     void QuadsTex3DDrawTL(const CQuadItem *pQuads, int Num)
     {
+        ++m_ArrayCalls;
         m_ArrayDraws += Num;
-        m_vQuads.insert(m_vQuads.end(), pQuads, pQuads + Num);
+        Record(pQuads, Num);
     }
     void QuadsDrawTL(const CQuadItem *pQuads, int Num)
     {
+        ++m_AtlasCalls;
         m_AtlasDraws += Num;
-        m_vQuads.insert(m_vQuads.end(), pQuads, pQuads + Num);
+        Record(pQuads, Num);
     }
     bool Covered(float X, float Y) const
     {
         for(const auto &Quad : m_vQuads)
-            if(X >= Quad.m_X && X < Quad.m_X + Quad.m_Width &&
-                Y >= Quad.m_Y && Y < Quad.m_Y + Quad.m_Height)
+            if(X >= Quad.m_Quad.m_X && X < Quad.m_Quad.m_X + Quad.m_Quad.m_Width &&
+                Y >= Quad.m_Quad.m_Y && Y < Quad.m_Quad.m_Y + Quad.m_Quad.m_Height)
                 return true;
         return false;
     }
@@ -81,10 +191,162 @@ struct CRenderMap
 {
     IGraphics m_Graphics;
     IGraphics *Graphics() { return &m_Graphics; }
-    @DECLARATION@
+    @TILE_DECLARATION@
+    @TELE_DECLARATION@
 };
 
-@METHOD@
+@TILE_METHOD@
+@TELE_METHOD@
+
+struct CCommandBuffer
+{
+    static constexpr int MAX_VERTICES = 32 * 1024;
+    struct SPoint { float x = 0, y = 0; bool operator==(const SPoint &) const = default; };
+    using STexCoord = SPoint;
+    struct STexCoord3D
+    {
+        float u = 0, v = 0, w = 0;
+        STexCoord3D &operator=(const STexCoord &Other) { u = Other.x; v = Other.y; return *this; }
+        bool operator==(const STexCoord3D &) const = default;
+    };
+    struct SColor
+    {
+        unsigned char r = 0, g = 0, b = 0, a = 0;
+        bool operator==(const SColor &) const = default;
+    };
+    struct SVertex
+    {
+        SPoint m_Pos;
+        STexCoord m_Tex;
+        SColor m_Color;
+        bool operator==(const SVertex &) const = default;
+    };
+    struct SVertexTex3DStream
+    {
+        SPoint m_Pos;
+        SColor m_Color;
+        STexCoord3D m_Tex;
+        bool operator==(const SVertexTex3DStream &) const = default;
+    };
+};
+
+struct SGraphicsConfig { bool m_GfxQuadAsTriangle = false; };
+static SGraphicsConfig g_Config;
+#define dbg_assert(Condition, ...) assert(Condition)
+
+template<typename TVertex>
+class CGraphicsBatchFixture
+{
+public:
+    enum class EDrawing { QUADS };
+    using CQuadItem = IGraphics::CQuadItem;
+    int m_NumVertices = 0;
+    int m_Rotation = 0;
+    bool m_GLUseTrianglesAsQuad = false;
+    EDrawing m_Drawing = EDrawing::QUADS;
+    std::vector<TVertex> m_aVertices = std::vector<TVertex>(CCommandBuffer::MAX_VERTICES);
+    std::array<CCommandBuffer::STexCoord, 4> m_aTexture{{{0.1f, 0.2f}, {0.3f, 0.4f}, {0.5f, 0.6f}, {0.7f, 0.8f}}};
+    std::array<CCommandBuffer::SColor, 4> m_aColor{{{11, 21, 31, 41}, {12, 22, 32, 42}, {13, 23, 33, 43}, {14, 24, 34, 44}}};
+    std::vector<TVertex> m_vRendered;
+    TVertex *m_pFlushBase = nullptr;
+    int m_LastWrittenIndex = 0;
+    bool m_Collect = true;
+    int m_FlushCount = 0;
+    double m_Checksum = 0;
+
+    void Rotate(CCommandBuffer::SPoint, TVertex *, int) {}
+    double ConsumeVertices(const TVertex *pVertices, int NumVertices) const
+    {
+        double Checksum = 0;
+        for(int i = 0; i < NumVertices; ++i)
+        {
+            Checksum += pVertices[i].m_Pos.x + pVertices[i].m_Pos.y;
+            if constexpr (std::is_same_v<TVertex, CCommandBuffer::SVertex>)
+                Checksum += pVertices[i].m_Tex.x + pVertices[i].m_Tex.y;
+            else
+                Checksum += pVertices[i].m_Tex.u + pVertices[i].m_Tex.v + pVertices[i].m_Tex.w;
+            Checksum += pVertices[i].m_Color.r + pVertices[i].m_Color.g + pVertices[i].m_Color.b + pVertices[i].m_Color.a;
+        }
+        return Checksum;
+    }
+    void FlushVertices()
+    {
+        if(m_pFlushBase)
+        {
+            if(m_Collect)
+                m_vRendered.insert(m_vRendered.end(), m_pFlushBase, m_pFlushBase + m_NumVertices);
+            else
+                m_Checksum += ConsumeVertices(m_pFlushBase, m_NumVertices);
+        }
+        m_NumVertices = 0;
+        ++m_FlushCount;
+    }
+    void AddVertices(int Count, TVertex *pVertices)
+    {
+        m_pFlushBase = pVertices;
+        m_LastWrittenIndex = m_NumVertices + Count - 1;
+        m_NumVertices += Count;
+        if(m_NumVertices >= CCommandBuffer::MAX_VERTICES)
+            FlushVertices();
+    }
+
+    @PRE_FAST_QUAD_METHOD@
+
+    @QUAD_METHOD@
+
+    void DrawCurrent(const CQuadItem *pQuads, int Num, bool Triangles, bool Tex3D = false, bool Finish = true)
+    {
+        g_Config.m_GfxQuadAsTriangle = Triangles;
+        m_Drawing = EDrawing::QUADS;
+        QuadsDrawTLImpl(m_aVertices.data(), pQuads, Num,
+            [this] { FlushVertices(); },
+            [Tex3D](TVertex *pVertices, int NumVertices) {
+                if constexpr (std::is_same_v<TVertex, CCommandBuffer::SVertexTex3DStream>)
+                    if(Tex3D)
+                        for(int i = 0; i < NumVertices; ++i)
+                            pVertices[i].m_Tex.w = 0.375f;
+            });
+        if(Finish)
+            FlushVertices();
+    }
+
+    void DrawLegacy(const CQuadItem *pQuads, int Num, bool Triangles, bool Tex3D = false, bool Finish = true)
+    {
+        g_Config.m_GfxQuadAsTriangle = Triangles;
+        m_Drawing = EDrawing::QUADS;
+        const bool UseTriangles = g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad;
+        const int VerticesPerPrimitive = UseTriangles ? 6 : 4;
+        if constexpr (std::is_same_v<TVertex, CCommandBuffer::SVertexTex3DStream>)
+            if(Tex3D)
+                for(int i = 0; i < Num * VerticesPerPrimitive; ++i)
+                    m_aVertices[m_NumVertices + i].m_Tex.w = 0.375f;
+        for(int i = 0; i < Num; ++i)
+        {
+            const CQuadItem &Quad = pQuads[i];
+            const int Index = m_NumVertices + i * VerticesPerPrimitive;
+            auto SetVertex = [this, Index](int Offset, int TextureIndex, float X, float Y) {
+                m_aVertices[Index + Offset].m_Pos.x = X;
+                m_aVertices[Index + Offset].m_Pos.y = Y;
+                m_aVertices[Index + Offset].m_Tex = m_aTexture[TextureIndex];
+                m_aVertices[Index + Offset].m_Color = m_aColor[TextureIndex];
+            };
+            SetVertex(0, 0, Quad.m_X, Quad.m_Y);
+            SetVertex(1, 1, Quad.m_X + Quad.m_Width, Quad.m_Y);
+            SetVertex(2, 2, Quad.m_X + Quad.m_Width, Quad.m_Y + Quad.m_Height);
+            if(UseTriangles)
+            {
+                SetVertex(3, 0, Quad.m_X, Quad.m_Y);
+                SetVertex(4, 2, Quad.m_X + Quad.m_Width, Quad.m_Y + Quad.m_Height);
+                SetVertex(5, 3, Quad.m_X, Quad.m_Y + Quad.m_Height);
+            }
+            else
+                SetVertex(3, 3, Quad.m_X, Quad.m_Y + Quad.m_Height);
+        }
+        AddVertices(Num * VerticesPerPrimitive, m_aVertices.data());
+        if(Finish)
+            FlushVertices();
+    }
+};
 
 static int s_Cases = 0, s_Failures = 0;
 static void Check(bool Result, const char *pMessage, int CenterType, bool Arrays, int Width)
@@ -97,110 +359,179 @@ static void Check(bool Result, const char *pMessage, int CenterType, bool Arrays
     }
 }
 
-int main()
+static void TestTilemap(bool Arrays)
 {
+    {
+        CTile aTiles[9]{};
+        aTiles[4] = {TILE_FREEZE, 0, 0, 0};
+        CRenderMap Renderer;
+        Renderer.m_Graphics.m_TextureArrays = Arrays;
+        Renderer.RenderTilemap(aTiles, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, nullptr, 0, false);
+        const auto &Gfx = Renderer.m_Graphics;
+        Check(Gfx.m_vQuads.size() == 1, "tilemap draws one visible tile", 0, Arrays, 0);
+        if(!Gfx.m_vQuads.empty())
+        {
+            const auto &Quad = Gfx.m_vQuads[0];
+            const std::array<float, 8> ExpectedArrayUv{0, 0, 1, 0, 1, 1, 0, 1};
+            const std::array<float, 8> ExpectedAtlasUv{
+                577.75f / 1024, 1.75f / 1024, 638.25f / 1024, 1.75f / 1024,
+                638.25f / 1024, 62.25f / 1024, 577.75f / 1024, 62.25f / 1024};
+            bool UvCorrect = true;
+            for(size_t i = 0; i < Quad.m_aUv.size(); ++i)
+            {
+                const float Expected = Arrays ? ExpectedArrayUv[i] : ExpectedAtlasUv[i];
+                UvCorrect &= std::fabs(Quad.m_aUv[i] - Expected) < 0.000001f;
+            }
+            Check(Quad.m_Quad.m_X == 32 && Quad.m_Quad.m_Y == 32 && Quad.m_Quad.m_Width == 32 && Quad.m_Quad.m_Height == 32,
+                "tilemap preserves tile draw rectangle", 0, Arrays, 0);
+            Check(UvCorrect && Quad.m_TextureIndex == (Arrays ? TILE_FREEZE : -1),
+                "tilemap preserves atlas UV or array layer", 0, Arrays, 0);
+        }
+    }
+    {
+        CTile aTiles[9]{};
+        aTiles[0] = {TILE_FREEZE, 0, 0, 0};
+        aTiles[1] = {TILE_FREEZE, 0, 0, 0};
+        aTiles[2] = {TILE_FREEZE, 0, 0, 0};
+        CRenderMap Renderer;
+        Renderer.m_Graphics.m_TextureArrays = Arrays;
+        Renderer.RenderTilemap(aTiles, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, nullptr, 0, false);
+        Check(!Arrays || Renderer.m_Graphics.m_ArrayCalls == 1, "same array tile run is submitted as one draw call", 0, Arrays, 0);
+        Check(Renderer.m_Graphics.m_ArrayDraws == (Arrays ? 3 : 0), "same array tile run preserves draw count", 0, Arrays, 0);
+    }
+    {
+        CTile aTiles[9]{};
+        aTiles[4] = {TILE_FREEZE, 0, 0, 0};
+        int aTypes[9]{};
+        aTypes[4] = FREEZE_OUTLINE_FREEZE;
+        aTypes[1] = FREEZE_OUTLINE_SOLID;
+        const CFreezeOutlineMapView Map{aTypes, 3, 3};
+        CRenderMap Renderer;
+        Renderer.m_Graphics.m_TextureArrays = Arrays;
+        Renderer.RenderTilemap(aTiles, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 13, false);
+        const auto &Gfx = Renderer.m_Graphics;
+        Check(!Gfx.m_vQuads.empty(), "freeze tile emits production cutout interior", 0, Arrays, 13);
+        Check(Gfx.Covered(48.5f, 38.5f), "freeze texture remains on solid-facing edge", 0, Arrays, 13);
+        Check(Gfx.Covered(48.5f, 50.5f), "freeze texture remains before exposed band", 0, Arrays, 13);
+        Check(!Gfx.Covered(48.5f, 57.5f), "exposed freeze band stays cut out", 0, Arrays, 13);
+    }
+    {
+        CTile aTiles[9]{};
+        aTiles[4] = {TILE_FREEZE, 0, 0, 0};
+        aTiles[5] = {TILE_FREEZE, 0, 0, 0};
+        int aTypes[9];
+        std::fill(std::begin(aTypes), std::end(aTypes), FREEZE_OUTLINE_FREEZE);
+        const CFreezeOutlineMapView Map{aTypes, 3, 3};
+        CRenderMap Renderer;
+        Renderer.m_Graphics.m_TextureArrays = Arrays;
+        Renderer.RenderTilemap(aTiles, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 13, false);
+        Check(Renderer.m_Graphics.m_vQuads.size() == 2, "adjacent freeze tiles render once each", 0, Arrays, 13);
+        Check(Renderer.m_Graphics.Covered(63.5f, 48.5f) && Renderer.m_Graphics.Covered(64.5f, 48.5f),
+            "adjacent freeze tiles keep their shared seam filled", 0, Arrays, 13);
+    }
+}
+
+template<typename TVertex>
+static void TestQuadBatchOutputTyped(bool Triangles, bool Tex3D)
+{
+    using CQuadItem = IGraphics::CQuadItem;
+    const CQuadItem aQuads[] = {CQuadItem(10, 20, 30, 40), CQuadItem(-5, 7, 8, 9)};
+    CGraphicsBatchFixture<TVertex> Current;
+    CGraphicsBatchFixture<TVertex> Legacy;
+    Current.DrawCurrent(aQuads, 2, Triangles, Tex3D);
+    Legacy.DrawLegacy(aQuads, 2, Triangles, Tex3D);
+    Check(Current.m_vRendered == Legacy.m_vRendered, "production quad batch output matches direct vertex layout reference", Triangles, Tex3D, 0);
+}
+
+static void TestQuadBatchOutput(bool Triangles, bool Tex3D)
+{
+    if(Tex3D)
+        TestQuadBatchOutputTyped<CCommandBuffer::SVertexTex3DStream>(Triangles, true);
+    else
+        TestQuadBatchOutputTyped<CCommandBuffer::SVertex>(Triangles, false);
+}
+
+static void TestSingleQuadFlushBoundary(bool Triangles)
+{
+    using CQuadItem = IGraphics::CQuadItem;
+    const int VerticesPerQuad = Triangles ? 6 : 4;
+    const CQuadItem Quad(17, 19, 23, 29);
+    CGraphicsBatchFixture<CCommandBuffer::SVertex> Renderer;
+    Renderer.m_NumVertices = CCommandBuffer::MAX_VERTICES - 2;
+    Renderer.m_pFlushBase = Renderer.m_aVertices.data();
+    Renderer.DrawCurrent(&Quad, 1, Triangles);
+    const size_t ExpectedCount = (size_t)CCommandBuffer::MAX_VERTICES - 2 + VerticesPerQuad;
+    bool Correct = Renderer.m_vRendered.size() == ExpectedCount;
+    if(Correct)
+        Correct &= Renderer.m_vRendered[ExpectedCount - VerticesPerQuad].m_Pos.x == Quad.m_X;
+    Check(Correct, "single quad flushes safely when the remaining capacity is too small", Triangles, false, 0);
+}
+
+static void TestQuadBatchCapacity(bool Triangles)
+{
+    using CQuadItem = IGraphics::CQuadItem;
+    const int VerticesPerQuad = Triangles ? 6 : 4;
+    const int NumQuads = CCommandBuffer::MAX_VERTICES / VerticesPerQuad + 3;
+    std::vector<CQuadItem> aQuads;
+    aQuads.reserve(NumQuads);
+    for(int i = 0; i < NumQuads; ++i)
+        aQuads.emplace_back((float)i, (float)(i % 7), 32, 32);
+    CGraphicsBatchFixture<CCommandBuffer::SVertex> Current;
+    Current.DrawCurrent(aQuads.data(), NumQuads, Triangles);
+    bool Ordered = Current.m_vRendered.size() == (size_t)NumQuads * VerticesPerQuad;
+    if(Ordered)
+        for(int i = 0; i < NumQuads; ++i)
+            Ordered &= Current.m_vRendered[(size_t)i * VerticesPerQuad].m_Pos.x == aQuads[i].m_X;
+    Check(Ordered, "production quad batch preserves order across capacity flush", Triangles, false, 0);
+}
+
+@BENCHMARK_CODE@
+
+int main(int argc, char **argv)
+{
+@BENCHMARK_SWITCH@    for(bool Triangles : {false, true})
+        for(bool Tex3D : {false, true})
+            TestQuadBatchOutput(Triangles, Tex3D);
+    TestSingleQuadFlushBoundary(false);
+    TestSingleQuadFlushBoundary(true);
+    TestQuadBatchCapacity(false);
+    TestQuadBatchCapacity(true);
+    for(bool Arrays : {false, true})
+        TestTilemap(Arrays);
     for(bool Arrays : {false, true})
     {
-        for(int Center : {FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_FREEZE, FREEZE_OUTLINE_SOLID})
-        {
-            for(int Width : {1, 9, 16})
-            {
-                CTeleTile aTele[9]{};
-                aTele[4] = {1, TILE_TELEINHOOK};
-                int aTypes[9] = {
-                    FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE,
-                    FREEZE_OUTLINE_SOLID, Center, FREEZE_OUTLINE_NONE,
-                    FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE};
-                const CFreezeOutlineMapView Map{aTypes, 3, 3};
-                CRenderMap Renderer;
-                Renderer.m_Graphics.m_TextureArrays = Arrays;
-                Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, Width);
-                const auto &Gfx = Renderer.m_Graphics;
-                Check(!Gfx.Covered(63.5f, 48.5f), "exposed tele edge must be empty even over freeze", Center, Arrays, Width);
-                Check(Gfx.Covered(63.5f - Width, 48.5f), "interior before configured band must remain", Center, Arrays, Width);
-                Check(!Gfx.Covered(64.5f - Width, 48.5f), "configured width must be cut", Center, Arrays, Width);
-                Check(Gfx.Covered(32.5f, 48.5f), "solid-facing side must retain existing coverage", Center, Arrays, Width);
-                Check(Arrays ? Gfx.m_ArrayDraws > 0 && Gfx.m_AtlasDraws == 0 : Gfx.m_AtlasDraws > 0 && Gfx.m_ArrayDraws == 0,
-                    "use matching texture backend", Center, Arrays, Width);
-            }
-        }
-        // CTF_Gores：中心(187,3)，三格编号1传送叠冻结，上方实心、下方空气。
-        {
-            CTeleTile aTele[9]{};
-            for(int X = 0; X < 3; ++X)
-                aTele[3 + X] = {1, TILE_TELEINEVIL};
-            int aTypes[9] = {
-                FREEZE_OUTLINE_SOLID, FREEZE_OUTLINE_SOLID, FREEZE_OUTLINE_SOLID,
-                FREEZE_OUTLINE_FREEZE, FREEZE_OUTLINE_FREEZE, FREEZE_OUTLINE_FREEZE,
-                FREEZE_OUTLINE_NONE, FREEZE_OUTLINE_NONE, FREEZE_OUTLINE_NONE};
-            const CFreezeOutlineMapView Map{aTypes, 3, 3};
-            CRenderMap Renderer;
-            Renderer.m_Graphics.m_TextureArrays = Arrays;
-            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 9);
-            const auto &Gfx = Renderer.m_Graphics;
-            Check(!Gfx.Covered(48.5f, 63.5f), "map fixture exposed bottom must be empty", 2, Arrays, 9);
-            Check(Gfx.Covered(32.5f, 48.5f), "adjacent tele over freeze must not create a left seam", 2, Arrays, 9);
-            Check(Gfx.Covered(63.5f, 48.5f), "adjacent tele over freeze must not create a right seam", 2, Arrays, 9);
-            Check(Gfx.Covered(48.5f, 32.5f), "map fixture solid-facing top remains filled", 2, Arrays, 9);
-            Check(Gfx.Covered(48.5f, 54.5f), "map fixture interior remains filled", 2, Arrays, 9);
-        }
-        // 截图红框中心(186,19)：纵向传送叠冻结，左侧墙体、右侧空气。
-        {
-            CTeleTile aTele[9]{};
-            for(int Y = 0; Y < 3; ++Y)
-                aTele[Y * 3 + 1] = {1, TILE_TELEINEVIL};
-            int aTypes[9] = {
-                FREEZE_OUTLINE_SOLID, FREEZE_OUTLINE_FREEZE, FREEZE_OUTLINE_NONE,
-                FREEZE_OUTLINE_SOLID, FREEZE_OUTLINE_FREEZE, FREEZE_OUTLINE_NONE,
-                FREEZE_OUTLINE_SOLID, FREEZE_OUTLINE_FREEZE, FREEZE_OUTLINE_NONE};
-            const CFreezeOutlineMapView Map{aTypes, 3, 3};
-            CRenderMap Renderer;
-            Renderer.m_Graphics.m_TextureArrays = Arrays;
-            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 9);
-            const auto &Gfx = Renderer.m_Graphics;
-            Check(!Gfx.Covered(63.5f, 48.5f), "screenshot exposed right edge must be empty", 2, Arrays, 9);
-            Check(Gfx.Covered(48.5f, 32.5f), "screenshot vertical strip must not have a top seam", 2, Arrays, 9);
-            Check(Gfx.Covered(48.5f, 63.5f), "screenshot vertical strip must not have a bottom seam", 2, Arrays, 9);
-            Check(Gfx.Covered(32.5f, 48.5f), "screenshot wall-facing left remains filled", 2, Arrays, 9);
-            Check(Gfx.Covered(54.5f, 48.5f), "screenshot band uses width nine", 2, Arrays, 9);
-        }
-        {
-            CTeleTile aTele[9]{};
-            aTele[4] = {0, TILE_TELEINHOOK};
-            int aTypes[9]{};
-            const CFreezeOutlineMapView Map{aTypes, 3, 3};
-            CRenderMap Renderer;
-            Renderer.m_Graphics.m_TextureArrays = Arrays;
-            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 9);
-            Check(Renderer.m_Graphics.Covered(63.5f, 48.5f), "unnumbered tele must keep existing no-outline behavior", 0, Arrays, 9);
-        }
-        for(int Mode = 0; Mode < 3; ++Mode)
-        {
-            CTeleTile aTele[9]{};
-            aTele[4] = {1, TILE_TELEINHOOK};
-            int aTypes[9] = {
-                FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE,
-                FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE,
-                FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE, FREEZE_OUTLINE_TELE};
-            const CFreezeOutlineMapView Map{aTypes, 3, 3};
-            CRenderMap Renderer;
-            Renderer.m_Graphics.m_TextureArrays = Arrays;
-            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT,
-                Mode == 0 ? nullptr : &Map, Mode == 1 ? 0 : 9);
-            bool Full = true;
-            for(int Y = 32; Y < 64; ++Y)
-                for(int X = 32; X < 64; ++X)
-                    Full &= Renderer.m_Graphics.Covered(X + 0.5f, Y + 0.5f);
-            Check(Full, "disabled, zero width or covered neighbors must keep full tile", Mode, Arrays, 9);
-        }
+        CTeleTile aTele[9]{};
+        aTele[4] = {1, TILE_TELEINHOOK};
+        CRenderMap Renderer;
+        Renderer.m_Graphics.m_TextureArrays = Arrays;
+        Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT);
+        const auto &Gfx = Renderer.m_Graphics;
+        Check(Gfx.m_vQuads.size() == 1, "tele layer renders the numbered tile once", 1, Arrays, 0);
+        bool Full = true;
+        for(int Y = 32; Y < 64; ++Y)
+            for(int X = 32; X < 64; ++X)
+                Full &= Gfx.Covered(X + 0.5f, Y + 0.5f);
+        Check(Full, "tele tile keeps full legacy texture coverage", 1, Arrays, 0);
+        Check(Arrays ? Gfx.m_ArrayDraws == 1 && Gfx.m_AtlasDraws == 0 : Gfx.m_AtlasDraws == 1 && Gfx.m_ArrayDraws == 0,
+            "tele tile uses the matching texture backend", 1, Arrays, 0);
     }
     std::printf("cases=%d failures=%d\n", s_Cases, s_Failures);
     return s_Failures ? 1 : 0;
 }
-'''.replace("@FLAGS@", flags).replace("@DECLARATION@", declaration).replace("@METHOD@", method)
+'''.replace("@FLAGS@", flags).replace("@TILE_DECLARATION@", tile_declaration).replace("@TELE_DECLARATION@", tele_declaration).replace("@TILE_METHOD@", tile_method).replace("@TELE_METHOD@", tele_method).replace("@PRE_FAST_QUAD_METHOD@", pre_fast_method).replace("@QUAD_METHOD@", quad_method).replace("@BENCHMARK_CODE@", benchmark_code).replace("@BENCHMARK_SWITCH@", benchmark_switch)
 
 
-def run_fixture(build_dir, work, render_source=None):
+def assert_tele_layer_uses_buffered_path(layer_source=None):
+    if layer_source is None:
+        layer_source = (ROOT / "src/game/map/render_layer.cpp").read_text(encoding="utf-8")
+    method = extract(layer_source, "void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(")
+    if "RenderTileLayer(Color, Params);" not in method or "ShouldCutoutTeleOutlines" in method or "RenderTelemap" in method:
+        raise RuntimeError("tele entity tile-buffer path must keep using the prebuilt full-tile buffer")
+
+
+def run_fixture(build_dir, work, render_source=None, graphics_source=None, benchmark=False):
+    assert_tele_layer_uses_buffered_path()
+    print("tele_layer_buffer_path=PASS", flush=True)
     cache = read_cache(build_dir)
     if Path(cache.get("CMAKE_HOME_DIRECTORY", "")).resolve() != ROOT.resolve():
         raise RuntimeError("build directory does not belong to this source tree")
@@ -217,17 +548,31 @@ def run_fixture(build_dir, work, render_source=None):
     env["INCLUDE"] = os.pathsep.join(map(str, [msvc / "include", kits / "Include" / sdk / "ucrt", kits / "Include" / sdk / "shared", kits / "Include" / sdk / "um"]))
     env["LIB"] = os.pathsep.join(map(str, [msvc / "lib/x64", kits / "Lib" / sdk / "ucrt/x64", kits / "Lib" / sdk / "um/x64"]))
     env["PATH"] = str(compiler.parent) + os.pathsep + env["PATH"]
+    baseline_source = None
+    if benchmark:
+        baseline = subprocess.run(
+            ["git", "show", f"{BENCHMARK_BASELINE}:src/engine/client/graphics_threaded.h"],
+            cwd=ROOT, capture_output=True, text=True, encoding="utf-8")
+        if baseline.returncode != 0:
+            print(f"benchmark baseline unavailable: {baseline.stderr.strip()}")
+            return 2
+        baseline_source = baseline.stdout
     cpp, exe = work / "tele_cutout_fixture.cpp", work / "tele_cutout_fixture.exe"
-    cpp.write_text(fixture(render_source), encoding="utf-8")
-    command = [str(compiler), "/nologo", "/std:c++20", "/EHsc", "/utf-8", "/MP1", "/Od", "/I" + str(ROOT / "src"), str(cpp), "/Fe:" + str(exe)]
+    cpp.write_text(fixture(render_source, graphics_source, baseline_source), encoding="utf-8")
+    optimization = "/O2" if benchmark else "/Od"
+    command = [str(compiler), "/nologo", "/std:c++20", "/EHsc", "/utf-8", "/MP1", optimization, "/I" + str(ROOT / "src"), str(cpp), "/Fe:" + str(exe)]
     built = run_command(command, work, work / "compile.log", timeout=60, env=env, allow_msvc_vctip=True)
     print("evidence=" + str(work), flush=True)
     if built["status"] != "PASS":
         print((work / "compile.log").read_text(encoding="utf-8", errors="replace"))
         return 2
-    result = run_command([str(exe)], work, work / "runtime.log", timeout=30, env=env)
+    run_argv = [str(exe), "--benchmark"] if benchmark else [str(exe)]
+    result = run_command(run_argv, work, work / "runtime.log", timeout=30, env=env)
     print((work / "runtime.log").read_text(encoding="utf-8", errors="replace"), end="")
-    print("LIMIT: actual RenderTelemap with recorded draw rectangles; no GPU, overlays or live client.")
+    print("fixture_status=%s returncode=%s reason=%s" % (result["status"], result["returncode"], result["reason"]))
+    print("LIMIT: extracted production map/quad paths with a recorded backend; no GPU, overlays or live client.")
+    if benchmark:
+        print(f"BENCHMARK: pre-fast-path writer from {BENCHMARK_BASELINE}; timed batches avoid full-buffer flush; full vertex checksum is consumed between timed batches.")
     return 0 if result["status"] == "PASS" else 1
 
 
@@ -235,11 +580,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--build-dir", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--benchmark", action="store_true", help="compare production single-quad and pre-fast-path writers")
     args = parser.parse_args()
     work = args.output_dir or Path(tempfile.mkdtemp(prefix="tclient-tele-cutout-"))
     if args.output_dir:
         work.mkdir(parents=True, exist_ok=False)
-    return run_fixture(args.build_dir, work)
+    return run_fixture(args.build_dir, work, benchmark=args.benchmark)
 
 
 if __name__ == "__main__":

@@ -90,7 +90,7 @@ def _path_impact(path):
                 "src/test/tclient_fast_practice_input_test.cpp"):
         return {"native", "build", "runtime", "input"}, "本地快速练习门碰撞与输入生产helper原生回归。"
     if path == "tclient_scripts/test_tele_cutout_runtime.py":
-        return {"native", "build", "runtime"}, "传送绘制夹具需用同树编译器：选择相关 native/build/runtime 测试。"
+        return {"native", "build", "runtime"}, "实体瓦片/冻结裁切、Tele 静态缓冲兼容与四边形批次生产夹具需用同树编译器：选择相关 native/build/runtime 测试。"
     if path == "tclient_scripts/test_log_retention_runtime.py":
         return {"native", "build", "runtime"}, "日志持久化真实调用链夹具需用同树编译器：选择相关 native/build/runtime 测试。"
     if path in _FOCUSED_NATIVE_PATHS:

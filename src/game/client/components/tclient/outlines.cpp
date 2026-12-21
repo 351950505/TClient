@@ -176,8 +176,9 @@ void COutlines::OnRender()
 			const int Type = OutlineMap.TypeAt(x, y);
 			if(Type == OUTLINE_NONE)
 				continue;
-			// Transparent mode hides freeze and tele borders; map tiles and other outlines stay unchanged.
-			if(g_Config.m_TcOutlineTransparent && (Type == OUTLINE_FREEZE || Type == OUTLINE_TELE))
+				// Transparent mode hides only freeze borders; map tiles and other outlines stay unchanged.
+				if(g_Config.m_TcOutlineTransparent && Type == OUTLINE_FREEZE)
+
 				continue;
 			class COutlineConfig
 			{

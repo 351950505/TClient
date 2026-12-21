@@ -1008,6 +1008,86 @@ public:
 
 		const bool UseTriangles = g_Config.m_GfxQuadAsTriangle && !m_GLUseTrianglesAsQuad;
 		const int VerticesPerPrimitive = UseTriangles ? 6 : 4;
+
+		if(m_NumVertices < 0 || m_NumVertices > CCommandBuffer::MAX_VERTICES)
+		{
+			dbg_assert(false, "invalid vertex count before quad draw");
+			return;
+		}
+		if(Num == 1)
+		{
+			if(CCommandBuffer::MAX_VERTICES - m_NumVertices < VerticesPerPrimitive)
+			{
+				Flush();
+				if(m_NumVertices < 0 || m_NumVertices > CCommandBuffer::MAX_VERTICES - VerticesPerPrimitive)
+				{
+					dbg_assert(false, "failed to flush vertex buffer before quad draw");
+					return;
+				}
+			}
+
+			const int VertexOffset = m_NumVertices;
+			const CQuadItem &Quad = pArray[0];
+			if(UseTriangles)
+			{
+				pVertices[VertexOffset].m_Pos.x = Quad.m_X;
+				pVertices[VertexOffset].m_Pos.y = Quad.m_Y;
+				pVertices[VertexOffset].m_Tex = m_aTexture[0];
+				pVertices[VertexOffset].m_Color = m_aColor[0];
+				pVertices[VertexOffset + 1].m_Pos.x = Quad.m_X + Quad.m_Width;
+				pVertices[VertexOffset + 1].m_Pos.y = Quad.m_Y;
+				pVertices[VertexOffset + 1].m_Tex = m_aTexture[1];
+				pVertices[VertexOffset + 1].m_Color = m_aColor[1];
+				pVertices[VertexOffset + 2].m_Pos.x = Quad.m_X + Quad.m_Width;
+				pVertices[VertexOffset + 2].m_Pos.y = Quad.m_Y + Quad.m_Height;
+				pVertices[VertexOffset + 2].m_Tex = m_aTexture[2];
+				pVertices[VertexOffset + 2].m_Color = m_aColor[2];
+				pVertices[VertexOffset + 3].m_Pos.x = Quad.m_X;
+				pVertices[VertexOffset + 3].m_Pos.y = Quad.m_Y;
+				pVertices[VertexOffset + 3].m_Tex = m_aTexture[0];
+				pVertices[VertexOffset + 3].m_Color = m_aColor[0];
+				pVertices[VertexOffset + 4].m_Pos.x = Quad.m_X + Quad.m_Width;
+				pVertices[VertexOffset + 4].m_Pos.y = Quad.m_Y + Quad.m_Height;
+				pVertices[VertexOffset + 4].m_Tex = m_aTexture[2];
+				pVertices[VertexOffset + 4].m_Color = m_aColor[2];
+				pVertices[VertexOffset + 5].m_Pos.x = Quad.m_X;
+				pVertices[VertexOffset + 5].m_Pos.y = Quad.m_Y + Quad.m_Height;
+				pVertices[VertexOffset + 5].m_Tex = m_aTexture[3];
+				pVertices[VertexOffset + 5].m_Color = m_aColor[3];
+			}
+			else
+			{
+				pVertices[VertexOffset].m_Pos.x = Quad.m_X;
+				pVertices[VertexOffset].m_Pos.y = Quad.m_Y;
+				pVertices[VertexOffset].m_Tex = m_aTexture[0];
+				pVertices[VertexOffset].m_Color = m_aColor[0];
+				pVertices[VertexOffset + 1].m_Pos.x = Quad.m_X + Quad.m_Width;
+				pVertices[VertexOffset + 1].m_Pos.y = Quad.m_Y;
+				pVertices[VertexOffset + 1].m_Tex = m_aTexture[1];
+				pVertices[VertexOffset + 1].m_Color = m_aColor[1];
+				pVertices[VertexOffset + 2].m_Pos.x = Quad.m_X + Quad.m_Width;
+				pVertices[VertexOffset + 2].m_Pos.y = Quad.m_Y + Quad.m_Height;
+				pVertices[VertexOffset + 2].m_Tex = m_aTexture[2];
+				pVertices[VertexOffset + 2].m_Color = m_aColor[2];
+				pVertices[VertexOffset + 3].m_Pos.x = Quad.m_X;
+				pVertices[VertexOffset + 3].m_Pos.y = Quad.m_Y + Quad.m_Height;
+				pVertices[VertexOffset + 3].m_Tex = m_aTexture[3];
+				pVertices[VertexOffset + 3].m_Color = m_aColor[3];
+			}
+
+			if(m_Rotation != 0)
+			{
+				CCommandBuffer::SPoint Center;
+				Center.x = Quad.m_X + Quad.m_Width / 2;
+				Center.y = Quad.m_Y + Quad.m_Height / 2;
+				Rotate(Center, &pVertices[VertexOffset], VerticesPerPrimitive);
+			}
+
+			PostProcess(&pVertices[VertexOffset], VerticesPerPrimitive);
+			AddVertices(VerticesPerPrimitive, pVertices);
+			return;
+		}
+
 		auto DrawQuad = [this, pVertices, &PostProcess, UseTriangles, VerticesPerPrimitive](int VertexOffset, const CQuadItem &Quad) {
 			auto SetVertex = [this, pVertices, VertexOffset](int Index, int TextureIndex, float X, float Y) {
 				pVertices[VertexOffset + Index].m_Pos.x = X;

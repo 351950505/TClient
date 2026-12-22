@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.24",
+  "version": "1.7.9.25",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17791029,
-  "sha256": "0d33de7b8f4baf2f8fab7f7e2d914cde012ac05f3afec6568415cfddb53fded1",
-  "notes": "# TClient 1.7.9.24\n\n## 文档与说明\n\n- 重写并扩充 README 功能说明：网络链路与抗抖、20 种快速输入模式、冻结与钩子提示、Gores 统计与终点进度、灵动岛、Ping 轮盘、现代 HUD、游戏外界面、服务器列表、主播隐私与更新保护等。\n- 纠正过时说明：快速输入有效模式为 20 种（编号 4 为保留空位）；取消隐藏 Steam 状态会立即尝试重连；区分探针往返未确认率、下行快照缺口与服务器确认丢包。\n- 更新客户端版本号至 1.7.9.24。\n\n**完整变更：** https://github.com/351950505/TClient/compare/v1.7.9.23...v1.7.9.24",
+  "size": 17791119,
+  "sha256": "8e0fa9162a7fb73de3a5a7ca28b22dcf86603e53af6b5c6e51e39e2f325dffa4",
+  "notes": "# TClient 1.7.9.25\n\n## 修复与性能\n\n- 修复 `tc_outline_transparent` 对 Tele 实体层的错误影响：Tele 恢复整格纹理与静态 tile buffer 路径，冻结层透明裁切保持不变。\n- 优化 texture-array 地图瓦片绘制：连续同纹理、同方向的可见瓦片合并为批次提交，减少远视角下逐瓦片 API 调用。\n- 保留四边形批处理容量边界保护，并补充生产形状回归夹具，避免冻结裁切与绘制顺序回归。\n\n## 验证边界\n\n- 正式发布门禁包含 full、镜像测速、testrunner、stage、Ed25519 更新清单签名、六项附件摘要校验与公开整包恢复校验。\n- 远视角 FPS 与实体像素效果仍需用户在同地图、同分辨率、同图形后端下人工复测；发布说明不宣称已经恢复到某个固定 FPS。\n\n**完整变更：** https://github.com/351950505/TClient/compare/v1.7.9.24...v1.7.9.25",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

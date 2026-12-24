@@ -8,6 +8,7 @@
 #include <game/client/gameclient.h>
 #include <game/client/render.h>
 #include <game/client/ui.h>
+#include <game/localization.h>
 
 CBindWheel::CBindWheel()
 {
@@ -311,7 +312,7 @@ void CBindWheel::OnRender()
 		const char *pName = Bind.m_aName;
 		if(pName[0] == '\0')
 		{
-			pName = "Empty";
+			pName = TCLocalize("Empty");
 			TextRender()->TextColor(0.7f, 0.7f, 0.7f, aAnimationPhase[1]);
 		}
 		else
@@ -320,9 +321,13 @@ void CBindWheel::OnRender()
 		}
 		const vec2 Pos = vec2(Screen.x, Screen.y) + vec2(Screen.w, Screen.h) / 2.0f + direction(Angle) * s_OuterItemRadius * aAnimationPhase[1];
 		const CUIRect Rect = CUIRect{Pos.x - 50.0f, Pos.y - 50.0f, 100.0f, 100.0f};
-		Ui()->DoLabel(&Rect, pName, FontSize, TEXTALIGN_MC);
+		SLabelProperties Props;
+		Props.m_MaxWidth = Rect.w;
+		Props.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&Rect, pName, FontSize, TEXTALIGN_MC, Props);
 	}
-	TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 	Graphics()->WrapNormal();
 
 	// For future middle circle usage

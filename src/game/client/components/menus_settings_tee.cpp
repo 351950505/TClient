@@ -384,8 +384,9 @@ void CMenus::RenderSettingsTee(CUIRect MainView)
 				Eyes.HSplitTop(EyeButtonSize, &EyesRow, &Eyes);
 			}
 
-			const ColorRGBA EyeButtonColor = ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f + (*pEmote == CurrentEyeEmote ? 0.25f : 0.0f));
-			if(DoButton_Menu(&s_aEyeButtons[CurrentEyeEmote], "", 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, EyeButtonColor))
+				const bool EyeSelected = *pEmote == CurrentEyeEmote;
+				const ColorRGBA EyeButtonColor = ColorRGBA(1.0f, 1.0f, 1.0f, 0.25f + (EyeSelected ? 0.25f : 0.0f));
+				if(DoButton_Menu(&s_aEyeButtons[CurrentEyeEmote], "", EyeSelected ? 1 : 0, &Button, BUTTONFLAG_LEFT, nullptr, IGraphics::CORNER_ALL, 5.0f, 0.0f, EyeButtonColor))
 			{
 				*pEmote = CurrentEyeEmote;
 				if((int)m_Dummy == g_Config.m_ClDummy)

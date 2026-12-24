@@ -114,11 +114,16 @@ struct IGraphics {enum {CORNER_ALL=15};};
 struct FakeGraphics : IGraphics {};
 int outlines=0; CUIRect lastOutline; float lastAlpha=0;
 namespace TClientLiquidGlass {
+enum class ESurface { PANEL, PANEL_DEEP, POPOVER, CARD, DOCK };
+struct SPanelSurfaceSpec { ColorRGBA m_TopColor{0.055f,0.068f,0.095f,0.92f}; };
+inline SPanelSurfaceSpec PanelSurfaceSpec(ESurface) {return {};}
+inline uint64_t ConsumeRowFrameId(const void *) {static uint64_t s_Id=0;return ++s_Id;}
 float Px(float value) {return value;}
 bool IsAnyActive(int,int,bool) {return true;}
 @CURVES@
 ColorRGBA Accent(int) {return {0.1f,0.5f,1,1};}
 void DrawRoundedBorder(IGraphics *,const CUIRect &r,ColorRGBA c,ColorRGBA,int,float,float) {++outlines;lastOutline=r;lastAlpha=c.a;}
+void DrawScrollEdgeFade(IGraphics *,const CUIRect &,float,float,float=18.0f,float=0.72f,ESurface=ESurface::PANEL) {}
 }
 class CScrollRegion;
 struct CUIElement {struct RectData {std::string m_Text;}; RectData data; bool valid=false; RectData *Rect(int) {return &data;}};
@@ -168,7 +173,8 @@ struct CUi {
     bool MouseHovered(const CUIRect *) const {return false;}
 } g_Ui;
 Protocol g_Client;
-struct CUIElementBase {CUi *Ui() const {return &g_Ui;} Protocol *Client() const {return &g_Client;} FakeInput *Input() const {return &g_Input;}};
+FakeGraphics g_Graphics;
+struct CUIElementBase {CUi *Ui() const {return &g_Ui;} Protocol *Client() const {return &g_Client;} FakeInput *Input() const {return &g_Input;} IGraphics *Graphics() const {return &g_Graphics;}};
 @SCROLL_PARAMS@
 @SCROLL_CLASS@;
 CScrollRegion::CScrollRegion() {Reset();}

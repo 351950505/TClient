@@ -237,11 +237,11 @@ Only show outlines in entities
 Cut out freeze borders
 == 冻结边带镂空
 
-Cut the outline band out of freeze entity textures; does not affect gameplay
-== 挖空冻结实体贴图的轮廓边带；不影响游戏玩法。
+Cut the outline band out of freeze and tele entity textures; does not affect gameplay
+== 挖空冻结和传送实体贴图的轮廓边带；不影响游戏玩法。
 
-Cut the freeze texture beneath exposed outline-width strips so the layer beneath shows through. Frozen tiles still freeze your Tee.
-== 只挖空外侧冻结边带，露出下面的内容；不影响冻结判定。
+Cut the freeze or tele texture beneath exposed outline-width strips so the layer beneath shows through. Frozen tiles still freeze your Tee; teleporters still teleport.
+== 只挖空外侧冻结或传送边带，露出下面的内容；冻结与传送判定保持不变。
 
 Outline freeze & deep
 == 冻结 & 深度冻结轮廓
@@ -2836,6 +2836,15 @@ Append seconds to the status bar clock.
 Stack Tee
 == 叠 Tee
 
+Diff:
+== 差:
+
+L %.2f
+== 左 %.2f
+
+R %.2f
+== 右 %.2f
+
 Stack Tee hint toggle key
 == 叠 Tee 提示按键
 
@@ -5213,3 +5222,50 @@ Run a console command before connect
 == 连接前运行控制台命令
 Run a console command on join
 == 加入时运行控制台命令
+
+Update available
+== 有可用更新
+
+[TClient settings]
+Ping
+== 信号
+
+[Outlines]
+Width
+== 宽度
+
+Always predict frozen players
+== 始终预测冻结玩家
+
+[AntiPing: predict other players]
+Off
+== 关闭
+
+[AntiPing: predict other players]
+Interact
+== 仅交互时
+
+[AntiPing: predict other players]
+All
+== 全部
+
+No other players
+== 暂无其他玩家
+
+Time limit
+== 时间限制
+
+Round
+== 回合
+
+Friend
+== 好友
+
+Empty
+== 空
+
+manual
+== 手动
+
+Relay disconnected (retrying automatically), ping shown locally only
+== 信令未连接（自动重试中），信号仅本地显示

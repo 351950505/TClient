@@ -151,7 +151,7 @@ void CStatusBar::RaceTimeRender()
 		TextRender()->TextColor(1.0f, 0.25f, 0.25f, Alpha);
 	}
 	TextRender()->Text(m_CursorX, m_CursorY, m_FontSize, aTimeBuf);
-	TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcStatusBarTextColor)));
+	TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcStatusBarTextColor)).WithAlpha(g_Config.m_TcStatusBarTextAlpha / 100.0f));
 }
 
 float CStatusBar::FPSWidth()
@@ -310,6 +310,7 @@ void CStatusBar::OnRender()
 
 	UpdateStatusBarSize();
 
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 	Graphics()->MapScreen({0.0f, 0.0f, m_Width, m_Height});
 	Graphics()->DrawRect(m_BarX, m_BarY, m_Width, m_BarHeight, color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcStatusBarColor)).WithAlpha(g_Config.m_TcStatusBarAlpha / 100.0f), 0, 0);
 	TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcStatusBarTextColor)).WithAlpha(g_Config.m_TcStatusBarTextAlpha / 100.0f));
@@ -335,11 +336,9 @@ void CStatusBar::OnRender()
 	UsedWidth += m_Margin * (ItemCount + 1);
 	AvailableWidth -= UsedWidth;
 	// AvailableWidth can be negative so might as well not make it even worse
-	float SpaceWidth = std::max((AvailableWidth) / (float)SpaceCount, 0.0f);
+	float SpaceWidth = SpaceCount > 0 ? std::max(AvailableWidth / (float)SpaceCount, 0.0f) : 0.0f;
 
-	float SpaceBetweenItems = std::max(AvailableWidth / (float)(ItemCount - 1), 0.0f);
-	if(SpaceCount > 0)
-		SpaceBetweenItems = 0;
+	float SpaceBetweenItems = (SpaceCount == 0 && ItemCount > 1) ? std::max(AvailableWidth / (float)(ItemCount - 1), 0.0f) : 0.0f;
 
 	m_CursorY = m_BarY + (m_BarHeight - m_FontSize) / 2;
 
@@ -366,4 +365,6 @@ void CStatusBar::OnRender()
 
 		m_CursorX += SpaceBetweenItems;
 	}
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	Graphics()->MapScreen(PrevScreen);
 }

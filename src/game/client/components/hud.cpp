@@ -33,6 +33,7 @@
 
 CHud::CHud()
 {
+	m_HudQuadContainerIndex = -1;
 	m_FPSTextContainerIndex.Reset();
 	m_DDRaceEffectsTextContainerIndex.Reset();
 	m_PlayerAngleTextContainerIndex.Reset();
@@ -57,6 +58,8 @@ void CHud::ResetHudContainers()
 	m_MapProgressHudFontScale = -1;
 	m_MapProgressHudReadoutScale = -1.0f;
 	m_MapProgressHudTenths = -2;
+	m_DrownBoardCache.Reset(TextRender());
+	m_StackTeeHudCache.Reset(TextRender());
 	for(auto &ScoreInfo : m_aScoreInfo)
 	{
 		TextRender()->DeleteTextContainer(ScoreInfo.m_OptionalNameTextContainerIndex);
@@ -69,6 +72,7 @@ void CHud::ResetHudContainers()
 
 	TextRender()->DeleteTextContainer(m_FPSTextContainerIndex);
 	TextRender()->DeleteTextContainer(m_DDRaceEffectsTextContainerIndex);
+	m_DDRaceEffectsCache = SDDRaceEffectsCache{};
 	TextRender()->DeleteTextContainer(m_PlayerAngleTextContainerIndex);
 	m_PlayerPrevAngle = -INFINITY;
 	for(int i = 0; i < 2; i++)
@@ -134,6 +138,18 @@ void CHud::OnInit()
 	PreparePlayerStateQuads();
 
 	Graphics()->QuadContainerUpload(m_HudQuadContainerIndex);
+}
+
+void CHud::OnShutdown()
+{
+	ResetHudContainers();
+	for(auto &Entry : m_aCapsuleMaskCache)
+	{
+		if(Entry.second.m_Tex.IsValid())
+			Graphics()->UnloadTexture(&Entry.second.m_Tex);
+	}
+	m_aCapsuleMaskCache.clear();
+	Graphics()->DeleteQuadContainer(m_HudQuadContainerIndex);
 }
 
 void CHud::RenderGameTimer()
@@ -254,8 +270,14 @@ void CHud::RenderScoreHud()
 				}
 			}
 
-			static float s_TextWidth100 = TextRender()->TextWidth(14.0f, "100", -1, -1.0f);
-			float ScoreWidthMax = std::max({m_aScoreInfo[0].m_ScoreTextWidth, m_aScoreInfo[1].m_ScoreTextWidth, s_TextWidth100});
+				static int s_ScoreWidthFontSize = -1;
+				static float s_TextWidth100 = 0.0f;
+				if(s_ScoreWidthFontSize != g_Config.m_TcFontSize)
+				{
+					s_ScoreWidthFontSize = g_Config.m_TcFontSize;
+					s_TextWidth100 = TextRender()->TextWidth(14.0f, "100", -1, -1.0f);
+				}
+				float ScoreWidthMax = std::max({m_aScoreInfo[0].m_ScoreTextWidth, m_aScoreInfo[1].m_ScoreTextWidth, s_TextWidth100});
 			float Split = 3.0f;
 			float ImageSize = (GameClient()->m_Snap.m_pGameInfoObj->m_GameFlags & GAMEFLAG_FLAGS) ? 16.0f : Split;
 				for(int t = 0; t < 2; t++)
@@ -579,12 +601,17 @@ void CHud::RenderTextInfo()
 		const int FramesPerSecond = round_to_int(1.0f / Client()->FrameTimeAverage());
 		str_format(aBuf, sizeof(aBuf), "%d", FramesPerSecond);
 
-		static float s_TextWidth0 = TextRender()->TextWidth(12.f, "0", -1, -1.0f);
-		static float s_TextWidth00 = TextRender()->TextWidth(12.f, "00", -1, -1.0f);
-		static float s_TextWidth000 = TextRender()->TextWidth(12.f, "000", -1, -1.0f);
-		static float s_TextWidth0000 = TextRender()->TextWidth(12.f, "0000", -1, -1.0f);
-		static float s_TextWidth00000 = TextRender()->TextWidth(12.f, "00000", -1, -1.0f);
-		static const float s_aTextWidth[5] = {s_TextWidth0, s_TextWidth00, s_TextWidth000, s_TextWidth0000, s_TextWidth00000};
+			static int s_FpsWidthFontSize = -1;
+			static float s_aTextWidth[5] = {};
+			if(s_FpsWidthFontSize != g_Config.m_TcFontSize)
+			{
+				s_FpsWidthFontSize = g_Config.m_TcFontSize;
+				s_aTextWidth[0] = TextRender()->TextWidth(12.f, "0", -1, -1.0f);
+				s_aTextWidth[1] = TextRender()->TextWidth(12.f, "00", -1, -1.0f);
+				s_aTextWidth[2] = TextRender()->TextWidth(12.f, "000", -1, -1.0f);
+				s_aTextWidth[3] = TextRender()->TextWidth(12.f, "0000", -1, -1.0f);
+				s_aTextWidth[4] = TextRender()->TextWidth(12.f, "00000", -1, -1.0f);
+			}
 
 		int DigitIndex = GetDigitsIndex(FramesPerSecond, 4);
 
@@ -674,6 +701,7 @@ void CHud::RenderTextInfo()
 		Graphics()->SetColor(1.f, 1.f, 1.f, g_Config.m_TcRenderCursorSpecAlpha / 100.0f);
 		Graphics()->TextureSet(GameClient()->m_GameSkin.m_aSpriteWeaponCursors[CurWeapon]);
 		Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_aCursorOffset[CurWeapon], m_Width / 2.0f, m_Height / 2.0f, 0.36f, 0.36f);
+		Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 	}
 	// render team in freeze text and last notify
 	const bool ShowFrozenHud = g_Config.m_TcShowFrozenHud > 0;
@@ -702,8 +730,10 @@ void CHud::RenderTextInfo()
 			{
 				TextRender()->TextColor(color_cast<ColorRGBA>(ColorHSLA(g_Config.m_TcNotifyWhenLastColor)));
 				float FontSize = g_Config.m_TcNotifyWhenLastSize;
-				float XPos = std::clamp((g_Config.m_TcNotifyWhenLastX / 100.0f) * m_Width, 1.0f, m_Width - FontSize);
-				float YPos = std::clamp((g_Config.m_TcNotifyWhenLastY / 100.0f) * m_Height, 1.0f, m_Height - FontSize);
+				const float NotifyW = TextRender()->TextWidth(FontSize, g_Config.m_TcNotifyWhenLastText, -1, -1.0f);
+				const float NotifyH = FontSize * std::clamp(g_Config.m_TcFontSize / 100.0f, 0.5f, 2.0f);
+				float XPos = std::clamp((g_Config.m_TcNotifyWhenLastX / 100.0f) * m_Width, 1.0f, std::max(1.0f, m_Width - NotifyW - 1.0f));
+				float YPos = std::clamp((g_Config.m_TcNotifyWhenLastY / 100.0f) * m_Height, 1.0f, std::max(1.0f, m_Height - NotifyH - 1.0f));
 
 				TextRender()->Text(XPos, YPos, FontSize, g_Config.m_TcNotifyWhenLastText, -1.0f);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
@@ -1190,6 +1220,17 @@ void CHud::RenderCursor()
 	float Alpha = 1.0f;
 
 	const vec2 Center = GameClient()->m_Camera.m_Center;
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
+	struct SRestoreCursorScreen
+	{
+		IGraphics *m_pGraphics;
+		CScreenRect m_PrevScreen;
+		~SRestoreCursorScreen()
+		{
+			m_pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+			m_pGraphics->MapScreen(m_PrevScreen);
+		}
+	} RestoreGuard{Graphics(), PrevScreen};
 	CScreenRect ScreenRect = Graphics()->MapScreenToWorld(Center.x, Center.y, 100.0f, 100.0f, 100.0f, 0, 0, Graphics()->ScreenAspect(), 1.0f);
 	Graphics()->MapScreen(ScreenRect);
 
@@ -1222,38 +1263,39 @@ void CHud::RenderCursor()
 			float PointerAlpha = 1.0f;
 			if(Idle > 5.0f)
 				PointerAlpha = std::max(0.0f, 1.0f - (Idle - 5.0f) * 2.5f);
-			if(PointerAlpha > 0.0f)
-			{
-				const CUIRect *pUiScreen = Ui()->Screen();
-				const vec2 Fraction = (UiMouse - vec2(pUiScreen->x, pUiScreen->y)) / vec2(pUiScreen->w, pUiScreen->h);
-				TargetPos = Center + (Fraction - vec2(0.5f, 0.5f)) * (ScreenRect.m_BottomRight - ScreenRect.m_TopLeft) * GameClient()->m_Camera.m_Zoom;
-				CurWeapon = 0;
-				Alpha = 0.85f * PointerAlpha;
-			}
-			return;
+			if(PointerAlpha <= 0.0f)
+				return;
+
+			const CUIRect *pUiScreen = Ui()->Screen();
+			const vec2 Fraction = (UiMouse - vec2(pUiScreen->x, pUiScreen->y)) / vec2(pUiScreen->w, pUiScreen->h);
+			TargetPos = ScreenRect.m_TopLeft + Fraction * (ScreenRect.m_BottomRight - ScreenRect.m_TopLeft);
+			CurWeapon = 0;
+			Alpha = 0.85f * PointerAlpha;
 		}
+		else
+		{
+			if(!GameClient()->m_CursorInfo.IsAvailable())
+				return;
 
-		if(!GameClient()->m_CursorInfo.IsAvailable())
-			return;
+			bool RenderSpecCursor = (GameClient()->m_Snap.m_SpecInfo.m_Active && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW) || Client()->State() == IClient::STATE_DEMOPLAYBACK;
 
-		bool RenderSpecCursor = (GameClient()->m_Snap.m_SpecInfo.m_Active && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId != SPEC_FREEVIEW) || Client()->State() == IClient::STATE_DEMOPLAYBACK;
+			if(!RenderSpecCursor)
+				return;
 
-		if(!RenderSpecCursor)
-			return;
+			// Calculate factor to keep cursor on screen
+			const vec2 HalfSize = Center - ScreenRect.m_TopLeft;
+			const vec2 ScreenPos = (GameClient()->m_CursorInfo.WorldTarget() - Center) / GameClient()->m_Camera.m_Zoom;
+			const float ClampFactor = std::max({
+				1.0f,
+				absolute(ScreenPos.x / HalfSize.x),
+				absolute(ScreenPos.y / HalfSize.y),
+			});
 
-		// Calculate factor to keep cursor on screen
-		const vec2 HalfSize = Center - ScreenRect.m_TopLeft;
-		const vec2 ScreenPos = (GameClient()->m_CursorInfo.WorldTarget() - Center) / GameClient()->m_Camera.m_Zoom;
-		const float ClampFactor = std::max({
-			1.0f,
-			absolute(ScreenPos.x / HalfSize.x),
-			absolute(ScreenPos.y / HalfSize.y),
-		});
-
-		CurWeapon = std::max(0, GameClient()->m_CursorInfo.Weapon() % NUM_WEAPONS);
-		TargetPos = ScreenPos / ClampFactor + Center;
-		if(ClampFactor != 1.0f)
-			Alpha /= 2.0f;
+			CurWeapon = std::max(0, GameClient()->m_CursorInfo.Weapon() % NUM_WEAPONS);
+			TargetPos = ScreenPos / ClampFactor + Center;
+			if(ClampFactor != 1.0f)
+				Alpha /= 2.0f;
+		}
 	}
 
 	Graphics()->SetColor(1.0f, 1.0f, 1.0f, Alpha);
@@ -2158,8 +2200,11 @@ void CHud::RenderSpectatorCount(float RightHudTop)
 	str_format(aBuf, sizeof(aBuf), "%d", Count);
 
 	const float Fontsize = 6.0f;
-	const float LineHeight = Fontsize + 1.0f;
+	const float FontScale = std::clamp(g_Config.m_TcFontSize / 100.0f, 0.5f, 2.0f);
+	const float LineHeight = Fontsize * FontScale + 1.5f;
+	const float HeaderHeight = std::max(14.0f, Fontsize * FontScale + 6.0f);
 
+	char aaNameBufs[5][MAX_NAME_LENGTH] = {};
 	const char *apNameLines[6] = {};
 	int NumNameLines = 0;
 	char aRemaining[16] = {};
@@ -2167,10 +2212,11 @@ void CHud::RenderSpectatorCount(float RightHudTop)
 	{
 		for(int i = 0; i < NumSpectatorIds && NumNameLines < 5; i++)
 		{
-			const char *pName = GameClient()->m_aClients[aSpectatorIds[i]].m_aName;
-			if(pName[0] == '\0')
+			GameClient()->StreamerName(aSpectatorIds[i], aaNameBufs[NumNameLines], sizeof(aaNameBufs[NumNameLines]));
+			if(aaNameBufs[NumNameLines][0] == '\0')
 				continue;
-			apNameLines[NumNameLines++] = pName;
+			apNameLines[NumNameLines] = aaNameBufs[NumNameLines];
+			NumNameLines++;
 		}
 
 		if(Count > NumNameLines)
@@ -2184,8 +2230,12 @@ void CHud::RenderSpectatorCount(float RightHudTop)
 	for(int i = 0; i < NumNameLines; i++)
 		MaxNameWidth = std::max(MaxNameWidth, TextRender()->TextWidth(Fontsize, apNameLines[i]));
 
-	const float BoxWidth = std::max(13.0f + TextRender()->TextWidth(Fontsize, aBuf), MaxNameWidth + 4.0f);
-	const float BoxHeight = 14.0f + NumNameLines * LineHeight;
+	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+	const float EyeWidth = TextRender()->TextWidth(Fontsize, FontIcon::EYE);
+	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+
+	const float BoxWidth = std::max(4.0f + EyeWidth + 3.0f + TextRender()->TextWidth(Fontsize, aBuf), MaxNameWidth + 4.0f);
+	const float BoxHeight = HeaderHeight + NumNameLines * LineHeight;
 
 	const float StartX = m_Width - BoxWidth;
 	float StartY = RightHudTop - BoxHeight;
@@ -2204,9 +2254,9 @@ void CHud::RenderSpectatorCount(float RightHudTop)
 	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 	TextRender()->Text(x, y, Fontsize, FontIcon::EYE, -1.0f);
 	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	TextRender()->Text(x + Fontsize + 3.f, y, Fontsize, aBuf, -1.0f);
+	TextRender()->Text(x + EyeWidth + 3.f, y, Fontsize, aBuf, -1.0f);
 
-	float NameY = StartY + 14.0f + 1.0f;
+	float NameY = StartY + HeaderHeight + 1.0f;
 	for(int i = 0; i < NumNameLines; i++)
 	{
 		TextRender()->Text(x, NameY, Fontsize, apNameLines[i], -1.0f);
@@ -2244,6 +2294,7 @@ void CHud::RenderDummyActions(float RightHudTop)
 	}
 	Graphics()->TextureSet(GameClient()->m_HudSkin.m_SpriteHudDummyCopy);
 	Graphics()->RenderQuadContainerAsSprite(m_HudQuadContainerIndex, m_DummyCopyOffset, x, y);
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 }
 
 inline int CHud::GetDigitsIndex(int Value, int Max)
@@ -2525,15 +2576,181 @@ void CHud::RenderMovementInformation(float &RightHudTop)
 		RenderMovementInformationTextContainer(m_PlayerAngleTextContainerIndex, TextRender()->DefaultTextColor(), RightX, y);
 		y += MOVEMENT_INFORMATION_LINE_HEIGHT;
 
-		if(ShowDummyAngle)
-		{
-			char aBuf[32];
+			if(ShowDummyAngle)
+			{
+				char aBuf[32];
 
-			TextRender()->Text(LeftX, y, Fontsize, "DA:", -1.0f);
-			str_format(aBuf, sizeof(aBuf), "%.2f", DummyInfo.m_Angle);
-			TextRender()->Text(RightX - TextRender()->TextWidth(Fontsize, aBuf), y, Fontsize, aBuf, -1.0f);
+				TextRender()->Text(LeftX, y, Fontsize, "DA:", -1.0f);
+				str_format(aBuf, sizeof(aBuf), "%.2f", DummyInfo.m_Angle);
+				TextRender()->Text(RightX - TextRender()->TextWidth(Fontsize, aBuf), y, Fontsize, aBuf, -1.0f);
+			}
 		}
 	}
+
+void CHud::RenderStackTeeHud(float &RightHudTop)
+{
+	if(g_Config.m_MeStackTeeHint == 0)
+		return;
+
+	std::vector<tclient_stack_tee::SStackTeeTarget> vTargets;
+	bool HasAligned = false;
+	if(!GameClient()->m_PlayerStatus.CollectStackTeeTargets(vTargets, HasAligned) || vTargets.empty())
+		return;
+
+	const int TotalTargets = (int)vTargets.size();
+	const int RowCount = std::min({TotalTargets, tclient_stack_tee::MAX_DISPLAY_TARGETS, SStackTeeHudCache::MAX_ROWS});
+	const bool HasMoreRows = TotalTargets > RowCount;
+	const int MoreCount = HasMoreRows ? (TotalTargets - RowCount) : 0;
+
+	// 与右侧 Position / 落水榜无框悬浮列保持同一套 Apple HIG 眉标/数据字号、对齐导轨与柔和光学描边
+	constexpr float HeaderFontSize = 5.4f;
+	constexpr float Fontsize = 6.0f;
+	constexpr float MoreFontSize = 5.4f;
+	constexpr float LineSpacer = 1.0f;
+	constexpr float GroupGap = 1.5f;
+	const int TotalLines = 1 + RowCount * 2 + (HasMoreRows ? 1 : 0);
+	const float ExtraGroupGap = RowCount > 1 ? (RowCount - 1) * GroupGap : 0.0f;
+	const float BoxHeight = TotalLines * MOVEMENT_INFORMATION_LINE_HEIGHT + ExtraGroupGap + 2.0f;
+	const float StartX = m_Width - TClientHudMapProgress::MOVEMENT_INFORMATION_BOX_WIDTH;
+	const float StartY = RightHudTop - BoxHeight;
+	if(StartY < 28.0f)
+		return;
+
+	RightHudTop = StartY - 4.0f;
+
+	const float LeftX = StartX + TClientHudMapProgress::MOVEMENT_INFORMATION_TEXT_INSET;
+	const float RightX = m_Width - TClientHudMapProgress::MOVEMENT_INFORMATION_TEXT_INSET;
+
+	char aHeader[64];
+	str_format(aHeader, sizeof(aHeader), "%s:", TCLocalize("Stack Tee"));
+	const char *pDiffLabel = TCLocalize("Diff:");
+	char aaXLabels[SStackTeeHudCache::MAX_ROWS][16];
+	char aaCoords[SStackTeeHudCache::MAX_ROWS][32];
+	char aaDeltas[SStackTeeHudCache::MAX_ROWS][32];
+	for(int i = 0; i < RowCount; ++i)
+	{
+		const auto &Target = vTargets[i];
+		if(RowCount > 1)
+			str_format(aaXLabels[i], sizeof(aaXLabels[i]), "X%d:", i + 1);
+		else
+			str_copy(aaXLabels[i], "X:");
+		str_format(aaCoords[i], sizeof(aaCoords[i]), "%.2f", Target.m_TileX);
+		if(Target.m_Aligned || Target.m_DeltaWorldX == 0)
+			str_copy(aaDeltas[i], "0.00");
+		else if(Target.m_DeltaWorldX < 0)
+			str_format(aaDeltas[i], sizeof(aaDeltas[i]), TCLocalize("L %.2f"), std::fabs(Target.m_DeltaXTiles));
+		else
+			str_format(aaDeltas[i], sizeof(aaDeltas[i]), TCLocalize("R %.2f"), std::fabs(Target.m_DeltaXTiles));
+	}
+
+	bool CacheHit = m_StackTeeHudCache.m_Valid &&
+		std::fabs(m_StackTeeHudCache.m_ScreenWidth - m_Width) < 0.001f &&
+		std::fabs(m_StackTeeHudCache.m_StartY - StartY) < 0.001f &&
+		m_StackTeeHudCache.m_FontSizeConfig == g_Config.m_TcFontSize &&
+		m_StackTeeHudCache.m_RowCount == RowCount &&
+		m_StackTeeHudCache.m_MoreCount == MoreCount &&
+		str_comp(m_StackTeeHudCache.m_aHeader, aHeader) == 0 &&
+		str_comp(m_StackTeeHudCache.m_aDiffLabel, pDiffLabel) == 0;
+	for(int i = 0; CacheHit && i < RowCount; ++i)
+	{
+		CacheHit = str_comp(m_StackTeeHudCache.m_aaXLabels[i], aaXLabels[i]) == 0 &&
+			str_comp(m_StackTeeHudCache.m_aaCoords[i], aaCoords[i]) == 0 &&
+			str_comp(m_StackTeeHudCache.m_aaDeltas[i], aaDeltas[i]) == 0;
+	}
+
+	if(!CacheHit)
+	{
+		const ColorRGBA PrevColor = TextRender()->GetTextColor();
+		const ColorRGBA PrevOutline = TextRender()->GetTextOutlineColor();
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+
+		const auto RebuildText = [&](STextContainerIndex &Container, float X, float Y, float Size, const char *pText) {
+			CTextCursor Cursor;
+			Cursor.SetPosition(vec2(X, Y));
+			Cursor.m_FontSize = Size;
+			Cursor.m_LineWidth = -1.0f;
+			TextRender()->RecreateTextContainer(Container, &Cursor, pText);
+		};
+
+		float y = StartY + LineSpacer * 2.0f;
+		RebuildText(m_StackTeeHudCache.m_HeaderContainer, LeftX, y + (MOVEMENT_INFORMATION_LINE_HEIGHT - HeaderFontSize) * 0.5f, HeaderFontSize, aHeader);
+		y += MOVEMENT_INFORMATION_LINE_HEIGHT;
+
+		for(int i = 0; i < RowCount; ++i)
+		{
+			RebuildText(m_StackTeeHudCache.m_aXLabelContainers[i], LeftX, y, Fontsize, aaXLabels[i]);
+			RebuildText(m_StackTeeHudCache.m_aCoordContainers[i], RightX - TextRender()->TextWidth(Fontsize, aaCoords[i]), y, Fontsize, aaCoords[i]);
+			y += MOVEMENT_INFORMATION_LINE_HEIGHT;
+
+			RebuildText(m_StackTeeHudCache.m_aDiffLabelContainers[i], LeftX, y, Fontsize, pDiffLabel);
+			RebuildText(m_StackTeeHudCache.m_aDeltaContainers[i], RightX - TextRender()->TextWidth(Fontsize, aaDeltas[i]), y, Fontsize, aaDeltas[i]);
+			y += MOVEMENT_INFORMATION_LINE_HEIGHT;
+
+			if(i + 1 < RowCount)
+				y += GroupGap;
+		}
+		for(int i = RowCount; i < SStackTeeHudCache::MAX_ROWS; ++i)
+		{
+			TextRender()->DeleteTextContainer(m_StackTeeHudCache.m_aXLabelContainers[i]);
+			TextRender()->DeleteTextContainer(m_StackTeeHudCache.m_aCoordContainers[i]);
+			TextRender()->DeleteTextContainer(m_StackTeeHudCache.m_aDiffLabelContainers[i]);
+			TextRender()->DeleteTextContainer(m_StackTeeHudCache.m_aDeltaContainers[i]);
+		}
+
+		if(HasMoreRows)
+		{
+			char aMore[16];
+			str_format(aMore, sizeof(aMore), "+%d", MoreCount);
+			RebuildText(m_StackTeeHudCache.m_MoreContainer, RightX - TextRender()->TextWidth(MoreFontSize, aMore), y, MoreFontSize, aMore);
+		}
+		else
+		{
+			TextRender()->DeleteTextContainer(m_StackTeeHudCache.m_MoreContainer);
+		}
+
+		TextRender()->TextColor(PrevColor);
+		TextRender()->TextOutlineColor(PrevOutline);
+
+		m_StackTeeHudCache.m_Valid = true;
+		m_StackTeeHudCache.m_ScreenWidth = m_Width;
+		m_StackTeeHudCache.m_StartY = StartY;
+		m_StackTeeHudCache.m_FontSizeConfig = g_Config.m_TcFontSize;
+		m_StackTeeHudCache.m_RowCount = RowCount;
+		m_StackTeeHudCache.m_MoreCount = MoreCount;
+		str_copy(m_StackTeeHudCache.m_aHeader, aHeader, sizeof(m_StackTeeHudCache.m_aHeader));
+		str_copy(m_StackTeeHudCache.m_aDiffLabel, pDiffLabel, sizeof(m_StackTeeHudCache.m_aDiffLabel));
+		for(int i = 0; i < RowCount; ++i)
+		{
+			str_copy(m_StackTeeHudCache.m_aaXLabels[i], aaXLabels[i], sizeof(m_StackTeeHudCache.m_aaXLabels[i]));
+			str_copy(m_StackTeeHudCache.m_aaCoords[i], aaCoords[i], sizeof(m_StackTeeHudCache.m_aaCoords[i]));
+			str_copy(m_StackTeeHudCache.m_aaDeltas[i], aaDeltas[i], sizeof(m_StackTeeHudCache.m_aaDeltas[i]));
+		}
+	}
+
+	const ColorRGBA OutlineColor = TextRender()->DefaultTextOutlineColor();
+	const ColorRGBA CaptionColor(0.94f, 0.95f, 0.98f, 0.72f);
+	const ColorRGBA AlignedGreen(0.290f, 0.871f, 0.502f, 1.0f); // Apple HIG HUD vibrant green (#4ADE80)
+	const ColorRGBA ValuePrimary(0.98f, 0.99f, 1.0f, 0.96f);
+
+	if(m_StackTeeHudCache.m_HeaderContainer.Valid())
+		TextRender()->RenderTextContainer(m_StackTeeHudCache.m_HeaderContainer, CaptionColor, OutlineColor);
+	for(int i = 0; i < RowCount; ++i)
+	{
+		const bool Aligned = vTargets[i].m_Aligned;
+		const ColorRGBA RowLabelColor = Aligned ? AlignedGreen : CaptionColor;
+		const ColorRGBA RowValueColor = Aligned ? AlignedGreen : ValuePrimary;
+		if(m_StackTeeHudCache.m_aXLabelContainers[i].Valid())
+			TextRender()->RenderTextContainer(m_StackTeeHudCache.m_aXLabelContainers[i], RowLabelColor, OutlineColor);
+		if(m_StackTeeHudCache.m_aCoordContainers[i].Valid())
+			TextRender()->RenderTextContainer(m_StackTeeHudCache.m_aCoordContainers[i], RowValueColor, OutlineColor);
+		if(m_StackTeeHudCache.m_aDiffLabelContainers[i].Valid())
+			TextRender()->RenderTextContainer(m_StackTeeHudCache.m_aDiffLabelContainers[i], RowLabelColor, OutlineColor);
+		if(m_StackTeeHudCache.m_aDeltaContainers[i].Valid())
+			TextRender()->RenderTextContainer(m_StackTeeHudCache.m_aDeltaContainers[i], RowValueColor, OutlineColor);
+	}
+	if(HasMoreRows && m_StackTeeHudCache.m_MoreContainer.Valid())
+		TextRender()->RenderTextContainer(m_StackTeeHudCache.m_MoreContainer, CaptionColor, OutlineColor);
 }
 
 void CHud::RenderSpectatorHud()
@@ -2691,6 +2908,11 @@ void CHud::OnRender()
 	m_Width = 300.0f * Graphics()->ScreenAspect();
 	m_Height = 300.0f;
 	Graphics()->MapScreenToSize(m_Width, m_Height);
+	if(m_LastTcFontSize != g_Config.m_TcFontSize)
+	{
+		m_LastTcFontSize = g_Config.m_TcFontSize;
+		ResetHudContainers();
+	}
 
 #if defined(CONF_VIDEORECORDER)
 	if((IVideo::Current() && g_Config.m_ClVideoShowhud) || (!IVideo::Current() && g_Config.m_ClShowhud))
@@ -2709,8 +2931,9 @@ void CHud::OnRender()
 			{
 				RenderPlayerState(GameClient()->m_Snap.m_LocalClientId);
 			}
-			RenderMovementInformation(RightHudTop);
-			RenderSpectatorCount(RightHudTop);
+				RenderMovementInformation(RightHudTop);
+				RenderStackTeeHud(RightHudTop);
+				RenderSpectatorCount(RightHudTop);
 			RenderDDRaceEffects();
 		}
 		else if(GameClient()->m_Snap.m_SpecInfo.m_Active)
@@ -2811,9 +3034,6 @@ void CHud::RenderDDRaceEffects()
 		char aTime[32];
 		if(m_ShowFinishTime && m_FinishTimeLastReceivedTick + Client()->GameTickSpeed() * 6 > Client()->GameTick(g_Config.m_ClDummy))
 		{
-			str_time(m_DDRaceTime, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
-			str_format(aBuf, sizeof(aBuf), "Finish time: %s", aTime);
-
 			// calculate alpha (4 sec 1 than get lower the next 2 sec)
 			float Alpha = 1.0f;
 			if(m_FinishTimeLastReceivedTick + Client()->GameTickSpeed() * 4 < Client()->GameTick(g_Config.m_ClDummy) && m_FinishTimeLastReceivedTick + Client()->GameTickSpeed() * 6 > Client()->GameTick(g_Config.m_ClDummy))
@@ -2822,51 +3042,53 @@ void CHud::RenderDDRaceEffects()
 				Alpha = ((float)(m_FinishTimeLastReceivedTick + Client()->GameTickSpeed() * 6) - (float)Client()->GameTick(g_Config.m_ClDummy)) / (float)(Client()->GameTickSpeed() * 2);
 			}
 
-			TextRender()->TextColor(1, 1, 1, Alpha);
-			CTextCursor Cursor;
-			Cursor.SetPosition(vec2(150 * Graphics()->ScreenAspect() - TextRender()->TextWidth(12, aBuf) / 2, 20));
-			Cursor.m_FontSize = 12.0f;
-			TextRender()->RecreateTextContainer(m_DDRaceEffectsTextContainerIndex, &Cursor, aBuf);
-			if(m_FinishTimeDiff != 0.0f && m_DDRaceEffectsTextContainerIndex.Valid())
+			const float Aspect = Graphics()->ScreenAspect();
+			const bool NeedRebuild = !m_DDRaceEffectsTextContainerIndex.Valid() ||
+						 m_DDRaceEffectsCache.m_Mode != 1 ||
+						 m_DDRaceEffectsCache.m_DDRaceTime != m_DDRaceTime ||
+						 m_DDRaceEffectsCache.m_Diff != m_FinishTimeDiff ||
+						 m_DDRaceEffectsCache.m_Aspect != Aspect ||
+						 m_DDRaceEffectsCache.m_FontSize != g_Config.m_TcFontSize;
+			if(NeedRebuild)
 			{
-				if(m_FinishTimeDiff < 0)
+				str_time(m_DDRaceTime, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+				str_format(aBuf, sizeof(aBuf), "Finish time: %s", aTime);
+				TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
+				CTextCursor Cursor;
+				Cursor.SetPosition(vec2(150 * Aspect - TextRender()->TextWidth(12, aBuf) / 2, 20));
+				Cursor.m_FontSize = 12.0f;
+				TextRender()->RecreateTextContainer(m_DDRaceEffectsTextContainerIndex, &Cursor, aBuf);
+				if(m_FinishTimeDiff != 0.0f && m_DDRaceEffectsTextContainerIndex.Valid())
 				{
-					str_time_float(-m_FinishTimeDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
-					str_format(aBuf, sizeof(aBuf), "-%s", aTime);
-					TextRender()->TextColor(0.5f, 1.0f, 0.5f, Alpha); // green
+					if(m_FinishTimeDiff < 0)
+					{
+						str_time_float(-m_FinishTimeDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+						str_format(aBuf, sizeof(aBuf), "-%s", aTime);
+						TextRender()->TextColor(0.5f, 1.0f, 0.5f, 1.0f); // green
+					}
+					else
+					{
+						str_time_float(m_FinishTimeDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+						str_format(aBuf, sizeof(aBuf), "+%s", aTime);
+						TextRender()->TextColor(1.0f, 0.5f, 0.5f, 1.0f); // red
+					}
+					CTextCursor DiffCursor;
+					DiffCursor.SetPosition(vec2(150 * Aspect - TextRender()->TextWidth(10, aBuf) / 2, 34));
+					DiffCursor.m_FontSize = 10.0f;
+					TextRender()->AppendTextContainer(m_DDRaceEffectsTextContainerIndex, &DiffCursor, aBuf);
 				}
-				else
-				{
-					str_time_float(m_FinishTimeDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
-					str_format(aBuf, sizeof(aBuf), "+%s", aTime);
-					TextRender()->TextColor(1.0f, 0.5f, 0.5f, Alpha); // red
-				}
-				CTextCursor DiffCursor;
-				DiffCursor.SetPosition(vec2(150 * Graphics()->ScreenAspect() - TextRender()->TextWidth(10, aBuf) / 2, 34));
-				DiffCursor.m_FontSize = 10.0f;
-				TextRender()->AppendTextContainer(m_DDRaceEffectsTextContainerIndex, &DiffCursor, aBuf);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				m_DDRaceEffectsCache = {1, m_DDRaceTime, m_FinishTimeDiff, Aspect, g_Config.m_TcFontSize};
 			}
 			if(m_DDRaceEffectsTextContainerIndex.Valid())
 			{
 				auto OutlineColor = TextRender()->DefaultTextOutlineColor();
 				OutlineColor.a *= Alpha;
-				TextRender()->RenderTextContainer(m_DDRaceEffectsTextContainerIndex, TextRender()->DefaultTextColor(), OutlineColor);
+				TextRender()->RenderTextContainer(m_DDRaceEffectsTextContainerIndex, ColorRGBA(1.0f, 1.0f, 1.0f, Alpha), OutlineColor);
 			}
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 		else if(g_Config.m_ClShowhudTimeCpDiff && !m_ShowFinishTime && m_TimeCpLastReceivedTick + Client()->GameTickSpeed() * 6 > Client()->GameTick(g_Config.m_ClDummy))
 		{
-			if(m_TimeCpDiff < 0)
-			{
-				str_time_float(-m_TimeCpDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
-				str_format(aBuf, sizeof(aBuf), "-%s", aTime);
-			}
-			else
-			{
-				str_time_float(m_TimeCpDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
-				str_format(aBuf, sizeof(aBuf), "+%s", aTime);
-			}
-
 			// calculate alpha (4 sec 1 than get lower the next 2 sec)
 			float Alpha = 1.0f;
 			if(m_TimeCpLastReceivedTick + Client()->GameTickSpeed() * 4 < Client()->GameTick(g_Config.m_ClDummy) && m_TimeCpLastReceivedTick + Client()->GameTickSpeed() * 6 > Client()->GameTick(g_Config.m_ClDummy))
@@ -2875,25 +3097,44 @@ void CHud::RenderDDRaceEffects()
 				Alpha = ((float)(m_TimeCpLastReceivedTick + Client()->GameTickSpeed() * 6) - (float)Client()->GameTick(g_Config.m_ClDummy)) / (float)(Client()->GameTickSpeed() * 2);
 			}
 
-			if(m_TimeCpDiff > 0)
-				TextRender()->TextColor(1.0f, 0.5f, 0.5f, Alpha); // red
-			else if(m_TimeCpDiff < 0)
-				TextRender()->TextColor(0.5f, 1.0f, 0.5f, Alpha); // green
-			else if(!m_TimeCpDiff)
-				TextRender()->TextColor(1, 1, 1, Alpha); // white
+			const float Aspect = Graphics()->ScreenAspect();
+			const bool NeedRebuild = !m_DDRaceEffectsTextContainerIndex.Valid() ||
+						 m_DDRaceEffectsCache.m_Mode != 2 ||
+						 m_DDRaceEffectsCache.m_Diff != m_TimeCpDiff ||
+						 m_DDRaceEffectsCache.m_Aspect != Aspect ||
+						 m_DDRaceEffectsCache.m_FontSize != g_Config.m_TcFontSize;
+			if(NeedRebuild)
+			{
+				if(m_TimeCpDiff < 0)
+				{
+					str_time_float(-m_TimeCpDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+					str_format(aBuf, sizeof(aBuf), "-%s", aTime);
+					TextRender()->TextColor(0.5f, 1.0f, 0.5f, 1.0f); // green
+				}
+				else
+				{
+					str_time_float(m_TimeCpDiff, ETimeFormat::HOURS_CENTISECS, aTime, sizeof(aTime));
+					str_format(aBuf, sizeof(aBuf), "+%s", aTime);
+					if(m_TimeCpDiff > 0)
+						TextRender()->TextColor(1.0f, 0.5f, 0.5f, 1.0f); // red
+					else
+						TextRender()->TextColor(1.0f, 1.0f, 1.0f, 1.0f); // white
+				}
 
-			CTextCursor Cursor;
-			Cursor.SetPosition(vec2(150 * Graphics()->ScreenAspect() - TextRender()->TextWidth(10, aBuf) / 2, 20));
-			Cursor.m_FontSize = 10.0f;
-			TextRender()->RecreateTextContainer(m_DDRaceEffectsTextContainerIndex, &Cursor, aBuf);
+				CTextCursor Cursor;
+				Cursor.SetPosition(vec2(150 * Aspect - TextRender()->TextWidth(10, aBuf) / 2, 20));
+				Cursor.m_FontSize = 10.0f;
+				TextRender()->RecreateTextContainer(m_DDRaceEffectsTextContainerIndex, &Cursor, aBuf);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				m_DDRaceEffectsCache = {2, 0, m_TimeCpDiff, Aspect, g_Config.m_TcFontSize};
+			}
 
 			if(m_DDRaceEffectsTextContainerIndex.Valid())
 			{
 				auto OutlineColor = TextRender()->DefaultTextOutlineColor();
 				OutlineColor.a *= Alpha;
-				TextRender()->RenderTextContainer(m_DDRaceEffectsTextContainerIndex, TextRender()->DefaultTextColor(), OutlineColor);
+				TextRender()->RenderTextContainer(m_DDRaceEffectsTextContainerIndex, ColorRGBA(1.0f, 1.0f, 1.0f, Alpha), OutlineColor);
 			}
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 	}
 }
@@ -3041,101 +3282,11 @@ void CHud::RenderDrownBoard(float RightHudTop)
 
 	const int MaxRows = std::clamp(g_Config.m_TcDrownBoardMaxPlayers, 1, 16);
 	const int RowCount = std::min((int)vEntries.size(), MaxRows);
+	const int ColCount = std::min((int)vColumns.size(), SDrownBoardCache::MAX_COLS);
 	const bool HasMoreRows = (int)vEntries.size() > RowCount;
+	const int MoreCount = HasMoreRows ? ((int)vEntries.size() - RowCount) : 0;
 	const bool ShowTee = g_Config.m_TcDrownBoardShowTee != 0;
 	const char *pTitle = TCLocalize("Drown board");
-
-	// 保留同行表头和右对齐数字，去掉暗雾底色，以清晰的文字描边适配地图背景。
-	float TitleFontSize = 6.0f;
-	float RowFontSize = 6.5f;
-	float ValueFontSize = 6.5f;
-	float MoreFontSize = 6.0f;
-	float PaddingX = 3.5f;
-	float PaddingY = 3.0f;
-	float IconSize = 6.5f;
-	float HeaderHeight = 9.5f;
-	float RowHeight = 9.5f;
-	float MoreHeight = MoreFontSize + 2.0f;
-	float TeeSize = 8.0f;
-	constexpr float TeeGap = 2.0f;
-	float ColumnGap = 3.5f;
-	constexpr float MinColumnWidth = 11.0f;
-	float NameBudget = 44.0f; // 名字列预算随整榜等比缩放，仍按 UTF-8 边界截断
-	float TeeColumnWidth = ShowTee ? TeeSize + TeeGap : 0.0f;
-
-	const auto FormatCell = [&](const SColumn &Column, const CTClientDrownBoard::SPlayerStats &Stats, char *pBuf, size_t BufSize) {
-		const int Val = ColumnValueAt(Column.m_Bit, Stats);
-		if(Val == 0)
-			str_copy(pBuf, "·", BufSize);
-		else if(Column.m_Time)
-			str_format(pBuf, BufSize, "%ds", Val / Client()->GameTickSpeed());
-		else if(Column.m_Percent)
-			str_format(pBuf, BufSize, "%d%%", Val);
-		else
-			str_format(pBuf, BufSize, "%d", Val);
-	};
-
-	// 表头图标统一走 Font Awesome 6 Free 单色矢量字形（钩人改用同风格 f13d 钩锚，避免彩色 Emoji 风格打架）。
-	const auto DrawIcon = [&](int Bit, float RightEdgeX, float Y, float S, const ColorRGBA &Color) {
-		static const char *const apGlyphs[11] = {
-			"\xEF\x8B\x9C", // f2dc snowflake      落水次数
-			"\xEF\x95\x8C", // f54c skull          死亡
-			"\xEF\x9B\xA3", // f6e3 hammer         救援次数
-			"\xEF\x80\x85", // f005 star           坚持次数
-			"\xEF\x9B\xA2", // f6e2 ghost          全灭次数
-			"\xEF\x9C\x8C", // f70c person-running 跳跃次数
-			"\xEF\x84\xBD", // f13d anchor         出钩次数
-			"\xEF\x84\xBD", // f13d anchor         钩人次数（统一单色字形）
-			"\xEF\x88\x9E", // f21e heart-pulse    存活时间
-			"\xEF\x9E\xAD", // f7ad icicles        冻结时间
-			"\xEF\x8A\x95", // f295 percent        效率
-		};
-		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
-		TextRender()->TextColor(Color.r, Color.g, Color.b, Color.a);
-		const float GlyphWidth = TextRender()->TextWidth(S, apGlyphs[Bit]);
-		TextRender()->Text(RightEdgeX - GlyphWidth, Y, S, apGlyphs[Bit]);
-		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-	};
-
-	// 名字按固定预算截断：从尾部按 UTF-8 边界回退，补省略号（面板不随长名变宽）。
-	const auto EllipsizeName = [&](const char *pText, char *pBuf, size_t BufSize) {
-		str_copy(pBuf, pText, BufSize);
-		if(TextRender()->TextWidth(RowFontSize, pBuf) <= NameBudget)
-			return;
-		const float DotWidth = TextRender()->TextWidth(RowFontSize, "…");
-		int Len = str_length(pBuf);
-		while(Len > 0)
-		{
-			--Len;
-			while(Len > 0 && (pBuf[Len] & 0xC0) == 0x80)
-				--Len; // UTF-8 续字节，不在多字节字符中间切断
-			pBuf[Len] = '\0';
-			if(TextRender()->TextWidth(RowFontSize, pBuf) + DotWidth <= NameBudget)
-				break;
-		}
-		str_append(pBuf, "…", BufSize);
-	};
-
-	std::vector<float> vColumnWidth(vColumns.size(), 0.0f);
-	for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
-	{
-		const SColumn &Column = vColumns[ColumnIndex];
-		float WidthMax = MinColumnWidth;
-		for(int Index = 0; Index < RowCount; ++Index)
-		{
-			char aCell[16];
-			FormatCell(Column, vEntries[Index].m_Stats, aCell, sizeof(aCell));
-			WidthMax = std::max(WidthMax, TextRender()->TextWidth(ValueFontSize, aCell) + 1.0f);
-		}
-		vColumnWidth[ColumnIndex] = WidthMax;
-	}
-
-	float ColumnsWidth = 0.0f;
-	for(float Width : vColumnWidth)
-		ColumnsWidth += Width + ColumnGap;
-
-	float BoardWidth = std::max(50.0f, PaddingX * 2.0f + TeeColumnWidth + NameBudget + ColumnsWidth);
-	float BoardHeight = PaddingY * 2.0f + HeaderHeight + RowCount * RowHeight + (HasMoreRows ? MoreHeight : 0.0f);
 
 	// 与 RenderSpectatorCount 的右下角堆叠链保持一致，落在观战名字框上方
 	float Anchor = RightHudTop;
@@ -3150,100 +3301,276 @@ void CHud::RenderDrownBoard(float RightHudTop)
 		return;
 	// 只限制本帧有效比例，不改写保存的倍率/列选择；宽高与文字一起缩放，不能只夹面板宽度。
 	const float RequestedScale = std::clamp(g_Config.m_TcDrownBoardScale, 50, 200) / 100.0f;
-	const float BoardScale = std::min({RequestedScale, AvailableWidth / BoardWidth, AvailableHeight / BoardHeight});
-	TitleFontSize *= BoardScale;
-	RowFontSize *= BoardScale;
-	ValueFontSize *= BoardScale;
-	MoreFontSize *= BoardScale;
-	PaddingX *= BoardScale;
-	PaddingY *= BoardScale;
-	IconSize *= BoardScale;
-	HeaderHeight *= BoardScale;
-	RowHeight *= BoardScale;
-	MoreHeight *= BoardScale;
-	TeeSize *= BoardScale;
-	ColumnGap *= BoardScale;
-	NameBudget *= BoardScale;
-	TeeColumnWidth *= BoardScale;
-	for(float &Width : vColumnWidth)
-		Width *= BoardScale;
-	BoardWidth *= BoardScale;
-	BoardHeight *= BoardScale;
-	const float CellInset = 0.5f * BoardScale;
-	const float BoardX = m_Width - BoardWidth - 3.0f;
-	const float BoardY = BoardBottom - BoardHeight;
 
-	const ColorRGBA PreviousColor = TextRender()->GetTextColor();
-	const ColorRGBA PreviousOutline = TextRender()->GetTextOutlineColor();
+	const auto FormatCell = [&](const SColumn &Column, const CTClientDrownBoard::SPlayerStats &Stats, char *pBuf, size_t BufSize) {
+		const int Val = ColumnValueAt(Column.m_Bit, Stats);
+		if(Val == 0)
+			str_copy(pBuf, "·", BufSize);
+		else if(Column.m_Time)
+			str_format(pBuf, BufSize, "%ds", Val / Client()->GameTickSpeed());
+		else if(Column.m_Percent)
+			str_format(pBuf, BufSize, "%d%%", Val);
+		else
+			str_format(pBuf, BufSize, "%d", Val);
+	};
 
-	TextRender()->TextColor(TextRender()->DefaultTextColor());
-	TextRender()->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.80f * BoardAlpha);
-
-	const float RowLeft = BoardX + PaddingX;
-	const float HeaderY = BoardY + PaddingY;
-	std::vector<float> vColumnRightX(vColumns.size(), 0.0f);
-	float NextColumnX = RowLeft + TeeColumnWidth + NameBudget + ColumnGap;
-	for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
+	char aaRawNames[SDrownBoardCache::MAX_ROWS][MAX_NAME_LENGTH];
+	char aaaCells[SDrownBoardCache::MAX_ROWS][SDrownBoardCache::MAX_COLS][16];
+	bool aaCellZero[SDrownBoardCache::MAX_ROWS][SDrownBoardCache::MAX_COLS];
+	for(int Index = 0; Index < RowCount; ++Index)
 	{
-		vColumnRightX[ColumnIndex] = NextColumnX + vColumnWidth[ColumnIndex];
-		NextColumnX += vColumnWidth[ColumnIndex] + ColumnGap;
+		GameClient()->StreamerName(vEntries[Index].m_ClientId, aaRawNames[Index], sizeof(aaRawNames[Index]));
+		for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+		{
+			const SColumn &Column = vColumns[ColumnIndex];
+			FormatCell(Column, vEntries[Index].m_Stats, aaaCells[Index][ColumnIndex], sizeof(aaaCells[Index][ColumnIndex]));
+			aaCellZero[Index][ColumnIndex] = ColumnValueAt(Column.m_Bit, vEntries[Index].m_Stats) == 0;
+		}
 	}
 
-	// 表头左端并入克制的浅灰标题，右侧为右对齐三列单色图标
-	TextRender()->TextColor(0.94f, 0.95f, 0.98f, 0.90f * BoardAlpha);
-	TextRender()->Text(RowLeft + TeeColumnWidth, HeaderY + (HeaderHeight - TitleFontSize) / 2.0f, TitleFontSize, pTitle, NameBudget);
-	for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
+	bool CacheHit = m_DrownBoardCache.m_Valid &&
+		std::fabs(m_DrownBoardCache.m_ScreenWidth - m_Width) < 0.001f &&
+		std::fabs(m_DrownBoardCache.m_BoardBottom - BoardBottom) < 0.001f &&
+		std::fabs(m_DrownBoardCache.m_RequestedScale - RequestedScale) < 0.001f &&
+		m_DrownBoardCache.m_FontSizeConfig == g_Config.m_TcFontSize &&
+		m_DrownBoardCache.m_ColumnsMask == ColumnsMask &&
+		m_DrownBoardCache.m_RowCount == RowCount &&
+		m_DrownBoardCache.m_ColCount == ColCount &&
+		m_DrownBoardCache.m_MoreCount == MoreCount &&
+		m_DrownBoardCache.m_ShowTee == ShowTee &&
+		str_comp(m_DrownBoardCache.m_aTitle, pTitle) == 0;
+	for(int Index = 0; CacheHit && Index < RowCount; ++Index)
 	{
-		const SColumn &Column = vColumns[ColumnIndex];
-		DrawIcon(Column.m_Bit, vColumnRightX[ColumnIndex] - CellInset, HeaderY + (HeaderHeight - IconSize) / 2.0f, IconSize, Column.m_Color.WithAlpha(0.95f * BoardAlpha));
+		CacheHit = str_comp(m_DrownBoardCache.m_aaRawNames[Index], aaRawNames[Index]) == 0;
+		for(int ColumnIndex = 0; CacheHit && ColumnIndex < ColCount; ++ColumnIndex)
+			CacheHit = str_comp(m_DrownBoardCache.m_aaaCells[Index][ColumnIndex], aaaCells[Index][ColumnIndex]) == 0;
 	}
 
+	if(!CacheHit)
+	{
+		// Apple HIG 游戏内无框悬浮表：正文/数字对齐右侧 HUD 的 6.0f 字号，
+		// 900 字重图标与眉标缩至 5.4f 平衡视觉字重，统一使用单行无换行容器与柔和光学描边。
+		float TitleFontSize = 5.4f;
+		float RowFontSize = 6.0f;
+		float ValueFontSize = 6.0f;
+		float MoreFontSize = 5.4f;
+		float PaddingX = 3.5f;
+		float PaddingY = 2.5f;
+		float IconSize = 5.4f;
+		float HeaderHeight = 8.5f;
+		float RowHeight = 9.0f;
+		float MoreHeight = MoreFontSize + 2.0f;
+		float TeeSize = 7.5f;
+		constexpr float TeeGap = 2.0f;
+		float ColumnGap = 3.5f;
+		constexpr float MinColumnWidth = 10.5f;
+		float NameBudget = 42.0f; // 名字列预算随整榜等比缩放，仍按 UTF-8 边界截断
+		float TeeColumnWidth = ShowTee ? TeeSize + TeeGap : 0.0f;
+
+		std::vector<float> vColumnWidth(ColCount, 0.0f);
+		for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+		{
+			float WidthMax = MinColumnWidth;
+			for(int Index = 0; Index < RowCount; ++Index)
+				WidthMax = std::max(WidthMax, TextRender()->TextWidth(ValueFontSize, aaaCells[Index][ColumnIndex]) + 1.0f);
+			vColumnWidth[ColumnIndex] = WidthMax;
+		}
+
+		float ColumnsWidth = 0.0f;
+		for(float Width : vColumnWidth)
+			ColumnsWidth += Width + ColumnGap;
+
+		float BoardWidth = std::max(50.0f, PaddingX * 2.0f + TeeColumnWidth + NameBudget + ColumnsWidth);
+		float BoardHeight = PaddingY * 2.0f + HeaderHeight + RowCount * RowHeight + (HasMoreRows ? MoreHeight : 0.0f);
+		const float BoardScale = std::min({RequestedScale, AvailableWidth / BoardWidth, AvailableHeight / BoardHeight});
+		TitleFontSize *= BoardScale;
+		RowFontSize *= BoardScale;
+		ValueFontSize *= BoardScale;
+		MoreFontSize *= BoardScale;
+		PaddingX *= BoardScale;
+		PaddingY *= BoardScale;
+		IconSize *= BoardScale;
+		HeaderHeight *= BoardScale;
+		RowHeight *= BoardScale;
+		MoreHeight *= BoardScale;
+		TeeSize *= BoardScale;
+		ColumnGap *= BoardScale;
+		NameBudget *= BoardScale;
+		TeeColumnWidth *= BoardScale;
+		for(float &Width : vColumnWidth)
+			Width *= BoardScale;
+		BoardWidth *= BoardScale;
+		BoardHeight *= BoardScale;
+		const float CellInset = 0.5f * BoardScale;
+		const float BoardX = m_Width - BoardWidth - 3.0f;
+		const float BoardY = BoardBottom - BoardHeight;
+		const float RowLeft = BoardX + PaddingX;
+		const float HeaderY = BoardY + PaddingY;
+
+		// 在最终缩放字号下按固定预算做 UTF-8 边界单行预截断，容器创建统一走 LineWidth=-1.0f，
+		// 保持与 TextWidth 完全一致的首尾字距标志并杜绝省略号误折到下一行。
+		const auto EllipsizeToBudget = [&](float FontSize, const char *pText, char *pBuf, size_t BufSize) {
+			str_copy(pBuf, pText, BufSize);
+			if(TextRender()->TextWidth(FontSize, pBuf) <= NameBudget)
+				return;
+			const float DotWidth = TextRender()->TextWidth(FontSize, "…");
+			int Len = str_length(pBuf);
+			while(Len > 0)
+			{
+				--Len;
+				while(Len > 0 && (pBuf[Len] & 0xC0) == 0x80)
+					--Len; // UTF-8 续字节，不在多字节字符中间切断
+				pBuf[Len] = '\0';
+				if(TextRender()->TextWidth(FontSize, pBuf) + DotWidth <= NameBudget)
+					break;
+			}
+			str_append(pBuf, "…", BufSize);
+		};
+
+		std::vector<float> vColumnRightX(ColCount, 0.0f);
+		float NextColumnX = RowLeft + TeeColumnWidth + NameBudget + ColumnGap;
+		for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+		{
+			vColumnRightX[ColumnIndex] = NextColumnX + vColumnWidth[ColumnIndex];
+			NextColumnX += vColumnWidth[ColumnIndex] + ColumnGap;
+		}
+
+		const ColorRGBA PreviousColor = TextRender()->GetTextColor();
+		const ColorRGBA PreviousOutline = TextRender()->GetTextOutlineColor();
+		// 烘焙纯白顶点色，实际颜色与透明度在逐帧 RenderTextContainer 时无损调制。
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+
+		const auto RebuildText = [&](STextContainerIndex &Container, float X, float Y, float FontSize, const char *pText) {
+			CTextCursor Cursor;
+			Cursor.SetPosition(vec2(X, Y));
+			Cursor.m_FontSize = FontSize;
+			Cursor.m_LineWidth = -1.0f;
+			TextRender()->RecreateTextContainer(Container, &Cursor, pText);
+		};
+
+		char aTitle[64];
+		EllipsizeToBudget(TitleFontSize, pTitle, aTitle, sizeof(aTitle));
+		RebuildText(m_DrownBoardCache.m_TitleContainer, RowLeft + TeeColumnWidth, HeaderY + (HeaderHeight - TitleFontSize) / 2.0f, TitleFontSize, aTitle);
+
+		// 表头图标统一走 Font Awesome 6 Free 单色矢量字形（钩人改用同风格 f13d 钩锚，避免彩色 Emoji 风格打架）。
+		static const char *const s_apGlyphs[11] = {
+			"\xEF\x8B\x9C", // f2dc snowflake      落水次数
+			"\xEF\x95\x8C", // f54c skull          死亡
+			"\xEF\x9B\xA3", // f6e3 hammer         救援次数
+			"\xEF\x80\x85", // f005 star           坚持次数
+			"\xEF\x9B\xA2", // f6e2 ghost          全灭次数
+			"\xEF\x9C\x8C", // f70c person-running 跳跃次数
+			"\xEF\x84\xBD", // f13d anchor         出钩次数
+			"\xEF\x84\xBD", // f13d anchor         钩人次数（统一单色字形）
+			"\xEF\x88\x9E", // f21e heart-pulse    存活时间
+			"\xEF\x9E\xAD", // f7ad icicles        冻结时间
+			"\xEF\x8A\x95", // f295 percent        效率
+		};
+		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+		{
+			const char *pGlyph = s_apGlyphs[vColumns[ColumnIndex].m_Bit];
+			const float GlyphWidth = TextRender()->TextWidth(IconSize, pGlyph);
+			RebuildText(m_DrownBoardCache.m_aIconContainers[ColumnIndex], vColumnRightX[ColumnIndex] - CellInset - GlyphWidth, HeaderY + (HeaderHeight - IconSize) / 2.0f, IconSize, pGlyph);
+		}
+		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		for(int ColumnIndex = ColCount; ColumnIndex < SDrownBoardCache::MAX_COLS; ++ColumnIndex)
+			TextRender()->DeleteTextContainer(m_DrownBoardCache.m_aIconContainers[ColumnIndex]);
+
+		for(int Index = 0; Index < RowCount; ++Index)
+		{
+			char aName[64];
+			EllipsizeToBudget(RowFontSize, aaRawNames[Index], aName, sizeof(aName));
+			const float Y = HeaderY + HeaderHeight + Index * RowHeight;
+			RebuildText(m_DrownBoardCache.m_aNameContainers[Index], RowLeft + TeeColumnWidth, Y + (RowHeight - RowFontSize) / 2.0f, RowFontSize, aName);
+			for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+			{
+				const float CellW = TextRender()->TextWidth(ValueFontSize, aaaCells[Index][ColumnIndex]);
+				RebuildText(m_DrownBoardCache.m_aaCellContainers[Index][ColumnIndex], vColumnRightX[ColumnIndex] - CellW - CellInset, Y + (RowHeight - ValueFontSize) / 2.0f, ValueFontSize, aaaCells[Index][ColumnIndex]);
+			}
+			for(int ColumnIndex = ColCount; ColumnIndex < SDrownBoardCache::MAX_COLS; ++ColumnIndex)
+				TextRender()->DeleteTextContainer(m_DrownBoardCache.m_aaCellContainers[Index][ColumnIndex]);
+		}
+		for(int Index = RowCount; Index < SDrownBoardCache::MAX_ROWS; ++Index)
+		{
+			TextRender()->DeleteTextContainer(m_DrownBoardCache.m_aNameContainers[Index]);
+			for(int ColumnIndex = 0; ColumnIndex < SDrownBoardCache::MAX_COLS; ++ColumnIndex)
+				TextRender()->DeleteTextContainer(m_DrownBoardCache.m_aaCellContainers[Index][ColumnIndex]);
+		}
+
+		if(HasMoreRows)
+		{
+			char aMore[16];
+			str_format(aMore, sizeof(aMore), "+%d", MoreCount);
+			const float MoreW = TextRender()->TextWidth(MoreFontSize, aMore);
+			RebuildText(m_DrownBoardCache.m_MoreContainer, vColumnRightX.back() - MoreW - CellInset, HeaderY + HeaderHeight + RowCount * RowHeight + (MoreHeight - MoreFontSize) / 2.0f, MoreFontSize, aMore);
+		}
+		else
+		{
+			TextRender()->DeleteTextContainer(m_DrownBoardCache.m_MoreContainer);
+		}
+
+		TextRender()->TextColor(PreviousColor);
+		TextRender()->TextOutlineColor(PreviousOutline);
+
+		m_DrownBoardCache.m_Valid = true;
+		m_DrownBoardCache.m_ScreenWidth = m_Width;
+		m_DrownBoardCache.m_BoardBottom = BoardBottom;
+		m_DrownBoardCache.m_RequestedScale = RequestedScale;
+		m_DrownBoardCache.m_FontSizeConfig = g_Config.m_TcFontSize;
+		m_DrownBoardCache.m_ColumnsMask = ColumnsMask;
+		m_DrownBoardCache.m_RowCount = RowCount;
+		m_DrownBoardCache.m_ColCount = ColCount;
+		m_DrownBoardCache.m_MoreCount = MoreCount;
+		m_DrownBoardCache.m_ShowTee = ShowTee;
+		m_DrownBoardCache.m_TeeLeftX = RowLeft;
+		m_DrownBoardCache.m_TeeSize = TeeSize;
+		m_DrownBoardCache.m_HeaderBottomY = HeaderY + HeaderHeight;
+		m_DrownBoardCache.m_RowHeight = RowHeight;
+		str_copy(m_DrownBoardCache.m_aTitle, pTitle, sizeof(m_DrownBoardCache.m_aTitle));
+		for(int Index = 0; Index < RowCount; ++Index)
+		{
+			str_copy(m_DrownBoardCache.m_aaRawNames[Index], aaRawNames[Index], sizeof(m_DrownBoardCache.m_aaRawNames[Index]));
+			for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+				str_copy(m_DrownBoardCache.m_aaaCells[Index][ColumnIndex], aaaCells[Index][ColumnIndex], sizeof(m_DrownBoardCache.m_aaaCells[Index][ColumnIndex]));
+		}
+	}
+
+	const ColorRGBA DefaultOutline = TextRender()->DefaultTextOutlineColor();
+	const ColorRGBA OutlineColor = DefaultOutline.WithAlpha(DefaultOutline.a * BoardAlpha);
+	const ColorRGBA CaptionColor(0.94f, 0.95f, 0.98f, 0.72f * BoardAlpha);
+	const ColorRGBA NameColor(0.98f, 0.99f, 1.0f, 0.96f * BoardAlpha);
+	const ColorRGBA ZeroColor(0.94f, 0.95f, 0.98f, 0.42f * BoardAlpha);
+
+	if(m_DrownBoardCache.m_TitleContainer.Valid())
+		TextRender()->RenderTextContainer(m_DrownBoardCache.m_TitleContainer, CaptionColor, OutlineColor);
+	for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
+	{
+		if(m_DrownBoardCache.m_aIconContainers[ColumnIndex].Valid())
+			TextRender()->RenderTextContainer(m_DrownBoardCache.m_aIconContainers[ColumnIndex], vColumns[ColumnIndex].m_Color.WithAlpha(0.88f * BoardAlpha), OutlineColor);
+	}
 	for(int Index = 0; Index < RowCount; ++Index)
 	{
 		const int ClientId = vEntries[Index].m_ClientId;
-		char aNameBuf[MAX_NAME_LENGTH];
-		GameClient()->StreamerName(ClientId, aNameBuf, sizeof(aNameBuf));
-		char aName[64];
-		EllipsizeName(aNameBuf, aName, sizeof(aName));
-		const auto &Stats = vEntries[Index].m_Stats;
-		const float Y = HeaderY + HeaderHeight + Index * RowHeight;
-
+		const float Y = m_DrownBoardCache.m_HeaderBottomY + Index * m_DrownBoardCache.m_RowHeight;
 		if(ShowTee)
 		{
 			CTeeRenderInfo TeeInfo = GameClient()->m_aClients[ClientId].m_RenderInfo;
-			TeeInfo.m_Size = TeeSize;
+			TeeInfo.m_Size = m_DrownBoardCache.m_TeeSize;
 			vec2 OffsetToMid;
 			CRenderTools::GetRenderTeeOffsetToRenderedTee(CAnimState::GetIdle(), &TeeInfo, OffsetToMid);
-			RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), vec2(RowLeft + TeeSize / 2.0f, Y + RowHeight / 2.0f + OffsetToMid.y), BoardAlpha);
+			RenderTools()->RenderTee(CAnimState::GetIdle(), &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), vec2(m_DrownBoardCache.m_TeeLeftX + m_DrownBoardCache.m_TeeSize / 2.0f, Y + m_DrownBoardCache.m_RowHeight / 2.0f + OffsetToMid.y), BoardAlpha);
 		}
-
-		TextRender()->TextColor(1.0f, 1.0f, 1.0f, BoardAlpha);
-		TextRender()->Text(RowLeft + TeeColumnWidth, Y + (RowHeight - RowFontSize) / 2.0f, RowFontSize, aName, NameBudget);
-
-		for(size_t ColumnIndex = 0; ColumnIndex < vColumns.size(); ++ColumnIndex)
+		if(m_DrownBoardCache.m_aNameContainers[Index].Valid())
+			TextRender()->RenderTextContainer(m_DrownBoardCache.m_aNameContainers[Index], NameColor, OutlineColor);
+		for(int ColumnIndex = 0; ColumnIndex < ColCount; ++ColumnIndex)
 		{
-			const SColumn &Column = vColumns[ColumnIndex];
-			char aCell[16];
-			FormatCell(Column, Stats, aCell, sizeof(aCell));
-			const int CellValue = ColumnValueAt(Column.m_Bit, Stats);
-			if(CellValue == 0)
-				TextRender()->TextColor(0.94f, 0.95f, 0.98f, 0.90f * BoardAlpha);
-			else
-				TextRender()->TextColor(Column.m_Color.r, Column.m_Color.g, Column.m_Color.b, BoardAlpha);
-			const float CellW = TextRender()->TextWidth(ValueFontSize, aCell);
-			TextRender()->Text(vColumnRightX[ColumnIndex] - CellW - CellInset,
-				Y + (RowHeight - ValueFontSize) / 2.0f, ValueFontSize, aCell);
+			const ColorRGBA CellColor = aaCellZero[Index][ColumnIndex] ? ZeroColor : vColumns[ColumnIndex].m_Color.WithAlpha(BoardAlpha);
+			if(m_DrownBoardCache.m_aaCellContainers[Index][ColumnIndex].Valid())
+				TextRender()->RenderTextContainer(m_DrownBoardCache.m_aaCellContainers[Index][ColumnIndex], CellColor, OutlineColor);
 		}
 	}
-	if(HasMoreRows)
-	{
-		char aMore[16];
-		str_format(aMore, sizeof(aMore), "+%d", (int)vEntries.size() - RowCount);
-		TextRender()->TextColor(0.94f, 0.95f, 0.98f, 0.90f * BoardAlpha);
-		const float MoreW = TextRender()->TextWidth(MoreFontSize, aMore);
-		TextRender()->Text(vColumnRightX.back() - MoreW - CellInset, HeaderY + HeaderHeight + RowCount * RowHeight + (MoreHeight - MoreFontSize) / 2.0f, MoreFontSize, aMore);
-	}
-
-	TextRender()->TextColor(PreviousColor);
-	TextRender()->TextOutlineColor(PreviousOutline);
+	if(HasMoreRows && m_DrownBoardCache.m_MoreContainer.Valid())
+		TextRender()->RenderTextContainer(m_DrownBoardCache.m_MoreContainer, CaptionColor, OutlineColor);
 }

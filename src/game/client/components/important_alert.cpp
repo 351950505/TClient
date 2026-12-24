@@ -71,7 +71,17 @@ void CImportantAlert::RenderImportantAlert()
 
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 	Graphics()->MapScreenToSize(Width, Height);
+
+	static int s_LastTcFontSize = -1;
+	static float s_LastWidth = -1.0f;
+	if(s_LastTcFontSize != g_Config.m_TcFontSize || std::abs(s_LastWidth - Width) > 0.5f)
+	{
+		s_LastTcFontSize = g_Config.m_TcFontSize;
+		s_LastWidth = Width;
+		DeleteTextContainers();
+	}
 
 	const float TitleFontSize = 20.0f;
 	const float MessageFontSize = 16.0f;
@@ -85,12 +95,15 @@ void CImportantAlert::RenderImportantAlert()
 		Cursor.m_LineWidth = Width;
 		TextRender()->CreateTextContainer(m_TitleTextContainerIndex, &Cursor, m_aTitleText);
 	}
+	float TitleHeight = TitleFontSize;
 	if(m_TitleTextContainerIndex.Valid())
 	{
+		const STextBoundingBox TitleBox = TextRender()->GetBoundingBoxTextContainer(m_TitleTextContainerIndex);
+		TitleHeight = std::max(TitleFontSize, TitleBox.m_H);
 		TextRender()->RenderTextContainer(m_TitleTextContainerIndex,
 			ColorRGBA(1.0f, 0.0f, 0.0f, Alpha),
 			TextRender()->DefaultTextOutlineColor().WithMultipliedAlpha(Alpha),
-			Width / 2.0f - TextRender()->GetBoundingBoxTextContainer(m_TitleTextContainerIndex).m_W / 2.0f,
+			Width / 2.0f - TitleBox.m_W / 2.0f,
 			40.0f);
 	}
 
@@ -106,13 +119,12 @@ void CImportantAlert::RenderImportantAlert()
 		TextRender()->RenderTextContainer(m_MessageTextContainerIndex,
 			TextRender()->DefaultTextColor().WithMultipliedAlpha(Alpha),
 			TextRender()->DefaultTextOutlineColor().WithMultipliedAlpha(Alpha),
-			Width / 2.0f - TextRender()->GetBoundingBoxTextContainer(m_MessageTextContainerIndex).m_W / 2.0f, 40.0f + TitleFontSize + 10.0f);
+			Width / 2.0f - TextRender()->GetBoundingBoxTextContainer(m_MessageTextContainerIndex).m_W / 2.0f, 40.0f + TitleHeight + 10.0f);
 	}
 
 	if(Seconds > MINIMUM_ACTIVE_SECONDS)
 	{
 		const float CloseAlpha = Alpha * (Seconds < (MINIMUM_ACTIVE_SECONDS + 1.0f) ? (Seconds - MINIMUM_ACTIVE_SECONDS) : 1.0f);
-		const float CloseHintY = 40.0f - CloseHintFontSize - 2.0f;
 		const bool TouchActive = g_Config.m_ClTouchControls != 0;
 		if(m_CloseHintTextContainerIndex.Valid() && m_CloseHintShownForTouch != TouchActive)
 		{
@@ -127,12 +139,15 @@ void CImportantAlert::RenderImportantAlert()
 				TouchActive ? Localize("Tap to dismiss…", "Important alert message") : Localize("Press Esc or Tab to dismiss…", "Important alert message"));
 			m_CloseHintShownForTouch = TouchActive;
 		}
+		float CloseHintY = std::max(2.0f, 40.0f - CloseHintFontSize - 2.0f);
 		if(m_CloseHintTextContainerIndex.Valid())
 		{
+			const STextBoundingBox HintBox = TextRender()->GetBoundingBoxTextContainer(m_CloseHintTextContainerIndex);
+			CloseHintY = std::max(2.0f, 40.0f - std::max(CloseHintFontSize, HintBox.m_H) - 2.0f);
 			TextRender()->RenderTextContainer(m_CloseHintTextContainerIndex,
 				TextRender()->DefaultTextColor().WithMultipliedAlpha(CloseAlpha),
 				TextRender()->DefaultTextOutlineColor().WithMultipliedAlpha(CloseAlpha),
-				Width / 2.0f - TextRender()->GetBoundingBoxTextContainer(m_CloseHintTextContainerIndex).m_W / 2.0f, CloseHintY);
+				Width / 2.0f - HintBox.m_W / 2.0f, CloseHintY);
 		}
 		if(TouchActive)
 		{
@@ -144,13 +159,13 @@ void CImportantAlert::RenderImportantAlert()
 			{
 				const STextBoundingBox BoundingBox = TextRender()->GetBoundingBoxTextContainer(m_TitleTextContainerIndex);
 				TextWidth = BoundingBox.m_W;
-				TextBottom = 40.0f + BoundingBox.m_H;
+				TextBottom = 40.0f + TitleHeight;
 			}
 			if(m_MessageTextContainerIndex.Valid())
 			{
 				const STextBoundingBox BoundingBox = TextRender()->GetBoundingBoxTextContainer(m_MessageTextContainerIndex);
 				TextWidth = std::max(TextWidth, BoundingBox.m_W);
-				TextBottom = 40.0f + TitleFontSize + 10.0f + BoundingBox.m_H;
+				TextBottom = 40.0f + TitleHeight + 10.0f + BoundingBox.m_H;
 			}
 			m_DismissTouchRect = CUIRect{
 				(Width / 2.0f - TextWidth / 2.0f - TouchPadding) / Width,
@@ -159,6 +174,7 @@ void CImportantAlert::RenderImportantAlert()
 				(TextBottom - CloseHintY + 2.0f * TouchPadding) / Height};
 		}
 	}
+	Graphics()->MapScreen(PrevScreen);
 }
 
 void CImportantAlert::DoImportantAlert(const char *pTitle, const char *pLogGroup, const char *pMessage)

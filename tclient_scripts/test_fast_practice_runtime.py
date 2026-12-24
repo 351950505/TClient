@@ -22,12 +22,18 @@ FUNCTIONS = (
     "SyncFromPrediction",
     "Toggle",
     "Enable",
+    "EnterLocalSpectate",
+    "ExitLocalSpectate",
     "ExecutePracticeMetaCommand",
+    "ExecutePracticeSpectateCommand",
     "ExecutePracticeCommand",
     "ExecutePracticeTeleportCommand",
     "ParseCoordinateToken",
     "FindClientByName",
     "ConsumeKillCommand",
+    "ConsumeSwitchTeam",
+    "ConsumeSpectate",
+    "ConsumeSpectateExit",
     "PrepareInputForSend",
     "StoreInput",
     "GetStoredInput",
@@ -47,12 +53,15 @@ FUNCTIONS = (
     "CacheRegularPredictedCore",
     "RepublishCachedCores",
     "ReleaseBufferedInputState",
+    "UpdateInputReleaseGate",
+    "ApplyInputReleaseGate",
     "ResetStoredInputs",
     "CaptureServerLockedTargets",
     "SyncPracticeWorldConfig",
     "RefreshSnapshotWorld",
 )
 SOURCE = ROOT / "src/game/client/components/tclient/fast_practice.cpp"
+GAMECLIENT_SOURCE = ROOT / "src/game/client/gameclient.cpp"
 HELPERS = ROOT / "src/game/client/components/tclient/fast_practice_helpers.h"
 GAMECORE = ROOT / "src/game/gamecore.h"
 TEAMSCORE = ROOT / "src/game/teamscore.cpp"
@@ -70,8 +79,8 @@ LIMITATIONS = (
     "CurrentLocalPracticeId, ResolvePracticeRoles, OnNewSnapshot, SyncFromPrediction, SyncPracticeWorldConfig "
     "and RefreshSnapshotWorld are real bodies. The Rebuild double refreshes snapshot characters through production "
     "CTeamsCore::CanCollide. World doubles model character retention and weapon/tile gates, not entity constructors or physics. "
-        "Long spectator runs check preservation/dispatch decisions, not physics inside TickPracticeWorld. "
-    "Active uses the enabled-and-ready contract; Rebuild/anchors, ResetPracticeState, TickPracticeWorld, "
+        "The production OnPredict and TickPracticeWorld input-selection blocks, mode-buffer routing, transition suppression and release-gate block are extracted and executed; the fixture compares the same input history across normal and practice selection, while the rest of both prediction physics loops remains outside the fixture. "
+    "Active uses the enabled-and-ready contract; Rebuild/anchors, ResetPracticeState, TickPracticeWorld physics, "
     "ghost/freeze updates, command-state reset, safe-position tracking, core publication, frozen-target capture, non-teleport executors, "
     "map bounds/teleporter lookup, camera, render filling and door-grid scope are fixture boundaries. "
     "Chat dispatch forwards to the real consumer; packet sends are counted doubles (both protocol branches), "
@@ -80,7 +89,7 @@ LIMITATIONS = (
 )
 
 
-def extract_function(source: str, name: str, *, member: bool = True) -> str:
+def extract_function(source: str, name: str, *, member: bool = True, owner: str = "CFastPractice") -> str:
     # Mask comments/literals without moving offsets: braces inside a command string
     # must not terminate the method. Accept pointer returns, const and multiline args.
     literals = re.compile(
@@ -90,7 +99,7 @@ def extract_function(source: str, name: str, *, member: bool = True) -> str:
     )
     masked = literals.sub(lambda match: "".join("\n" if char == "\n" else " "
                                                for char in match.group()), source)
-    qualified = "CFastPractice::" + name if member else name
+    qualified = f"{owner}::{name}" if member else name
     pattern = re.compile(
         r"(?m)^[ \t]*(?:inline\s+)?(?:const\s+)?(?:bool|void|int|CNetObj_PlayerInput|CInputCount|std::string)"
         r"\s*(?:[*&]\s*)?" + re.escape(qualified) +
@@ -129,11 +138,31 @@ def generate_fixture(output: Path) -> dict:
     send_chat = extract_function(chat_bytes.decode("utf-8"), "CChat::SendChat", member=False)
     string_bytes = STRING_SOURCE.read_bytes()
     to_float = extract_function(string_bytes.decode("utf-8"), "str_tofloat", member=False)
+    tick_body = extract_function(source, "TickPracticeWorld")
+    input_start = tick_body.index("\t\tconst CNetObj_PlayerInput *pInputData = GetStoredInput(Tick, LocalInputDummy);")
+    input_end = tick_body.index("\n\t\tif(pDummyChar && g_Config.m_ClDummyHammer)", input_start)
+    tick_inputs = tick_body[input_start:input_end]
+    practice_tee_start = tick_body.index("const bool LocalInputDummy = GameClient()->IsDummySwapping();")
+    practice_tee_end = tick_body.index("\n\tconst int BaseGameTick", practice_tee_start)
+    practice_tees = tick_body[practice_tee_start:practice_tee_end]
+    gameclient_bytes = GAMECLIENT_SOURCE.read_bytes()
+    gameclient_source = gameclient_bytes.decode("utf-8")
+    predict_body = extract_function(gameclient_source, "OnPredict", owner="CGameClient")
+    normal_input_start = predict_body.index("CNetObj_PlayerInput *pInputData = (CNetObj_PlayerInput *)Client()->GetInput(Tick, m_IsDummySwapping);")
+    normal_input_end = predict_body.index("\n\t\tif(PracticeEnabled)", normal_input_start)
+    normal_tick_inputs = predict_body[normal_input_start:normal_input_end]
+    normal_tee_start = predict_body.index("int LocalTee = g_Config.m_ClDummy ^ m_IsDummySwapping;")
+    normal_tee_end = predict_body.index("\n\tfor(int Tick", normal_tee_start)
+    normal_tees = predict_body[normal_tee_start:normal_tee_end]
     declarations = [body[:body.index("{")].strip().replace("CFastPractice::", "", 1) + ";"
                     for body in bodies]
     declarations = [declaration.replace("bool RestoreServerCounters)", "bool RestoreServerCounters = false)")
                     if "ReleaseBufferedInputState(" in declaration else declaration for declaration in declarations]
     for token, value in (("@METHOD_DECLARATIONS@", "\n".join(declarations)),
+                         ("@PRACTICE_TICK_TEE_SELECTION@", practice_tees),
+                         ("@TICK_INPUT_SELECTION@", tick_inputs),
+                         ("@NORMAL_TICK_TEE_SELECTION@", normal_tees),
+                         ("@NORMAL_INPUT_SELECTION@", normal_tick_inputs),
                          ("@METHOD_BODIES@", "\n\n".join((helper, count_input, can_collide, to_float, *bodies, send_chat)))):
         if template.count(token) != 1:
             raise ValueError(f"expected one fixture placeholder: {token}")
@@ -146,6 +175,11 @@ def generate_fixture(output: Path) -> dict:
             "chat_sha256": hashlib.sha256(chat_bytes).hexdigest(),
             "string_sha256": hashlib.sha256(string_bytes).hexdigest(),
             "template_sha256": hashlib.sha256(template_bytes).hexdigest(),
+            "gameclient_sha256": hashlib.sha256(gameclient_bytes).hexdigest(),
+            "tick_input_selection_sha256": hashlib.sha256(tick_inputs.encode("utf-8")).hexdigest(),
+            "practice_tee_selection_sha256": hashlib.sha256(practice_tees.encode("utf-8")).hexdigest(),
+            "normal_input_selection_sha256": hashlib.sha256(normal_tick_inputs.encode("utf-8")).hexdigest(),
+            "normal_tee_selection_sha256": hashlib.sha256(normal_tees.encode("utf-8")).hexdigest(),
             "fixture_sha256": hashlib.sha256(output.read_bytes()).hexdigest(),
             "method_sha256": {name: hashlib.sha256(body.encode("utf-8")).hexdigest()
                               for name, body in zip((*FUNCTIONS, "LowercaseCopy", "CountInput", "CTeamsCore::CanCollide", "str_tofloat", "CChat::SendChat"),

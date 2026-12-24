@@ -57,6 +57,7 @@ void CTooltips::DoToolTip(const void *pId, const CUIRect *pNearRect, const char 
 	{
 		Tooltip.m_Rect = *pNearRect; // update in case of window resize
 		Tooltip.m_pText = pText; // update in case of language change
+		Tooltip.m_WidthHint = WidthHint;
 	}
 
 	Tooltip.m_OnScreen = true;
@@ -106,38 +107,49 @@ void CTooltips::OnRender()
 		const float PadX = LiquidGlass ? TClientLiquidGlass::Px(11.0f) : 5.0f;
 		const float PadY = LiquidGlass ? TClientLiquidGlass::Px(6.5f) : 5.0f;
 
-		const STextBoundingBox BoundingBox = TextRender()->TextBoundingBox(FontSize, Tooltip.m_pText, -1, Tooltip.m_WidthHint);
+		const CUIRect *pScreen = Ui()->Screen();
+		const float MaxTextW = std::max(FontSize * 2.0f, pScreen->w - 2.0f * (Margin + PadX));
+		const float DefaultWrapW = LiquidGlass ? TClientLiquidGlass::Px(340.0f) : 340.0f;
+		const float EffectiveLineWidth = Tooltip.m_WidthHint > 0.0f ? std::min(Tooltip.m_WidthHint, MaxTextW) : std::min(DefaultWrapW, MaxTextW);
+
+		const STextBoundingBox BoundingBox = TextRender()->TextBoundingBox(FontSize, Tooltip.m_pText, -1, EffectiveLineWidth);
 		CUIRect Rect;
 		Rect.w = BoundingBox.m_W + 2.0f * PadX;
 		Rect.h = BoundingBox.m_H + 2.0f * PadY;
 
-		const CUIRect *pScreen = Ui()->Screen();
-		Rect.w = std::min(Rect.w, pScreen->w - 2.0f * Margin);
-		Rect.h = std::min(Rect.h, pScreen->h - 2.0f * Margin);
+		Rect.w = std::min(Rect.w, std::max(2.0f * PadX + FontSize, pScreen->w - 2.0f * Margin));
+		Rect.h = std::min(Rect.h, std::max(2.0f * PadY + FontSize, pScreen->h - 2.0f * Margin));
+		const float MaxX = std::max(Margin, pScreen->w - Rect.w - Margin);
+		const float MaxY = std::max(Margin, pScreen->h - Rect.h - Margin);
 
 		// Try the top side.
 		if(Tooltip.m_Rect.y - Rect.h - Margin > pScreen->y)
 		{
-			Rect.x = std::clamp(Ui()->MouseX() - Rect.w / 2.0f, Margin, pScreen->w - Rect.w - Margin);
+			Rect.x = std::clamp(Ui()->MouseX() - Rect.w / 2.0f, Margin, MaxX);
 			Rect.y = Tooltip.m_Rect.y - Rect.h - Margin;
 		}
 		// Try the bottom side.
-		else if(Tooltip.m_Rect.y + Tooltip.m_Rect.h + Margin < pScreen->h)
+		else if(Tooltip.m_Rect.y + Tooltip.m_Rect.h + Margin + Rect.h < pScreen->h)
 		{
-			Rect.x = std::clamp(Ui()->MouseX() - Rect.w / 2.0f, Margin, pScreen->w - Rect.w - Margin);
+			Rect.x = std::clamp(Ui()->MouseX() - Rect.w / 2.0f, Margin, MaxX);
 			Rect.y = Tooltip.m_Rect.y + Tooltip.m_Rect.h + Margin;
 		}
 		// Try the right side.
 		else if(Tooltip.m_Rect.x + Tooltip.m_Rect.w + Margin + Rect.w < pScreen->w)
 		{
 			Rect.x = Tooltip.m_Rect.x + Tooltip.m_Rect.w + Margin;
-			Rect.y = std::clamp(Ui()->MouseY() - Rect.h / 2.0f, Margin, pScreen->h - Rect.h - Margin);
+			Rect.y = std::clamp(Ui()->MouseY() - Rect.h / 2.0f, Margin, MaxY);
 		}
 		// Try the left side.
 		else if(Tooltip.m_Rect.x - Rect.w - Margin > pScreen->x)
 		{
 			Rect.x = Tooltip.m_Rect.x - Rect.w - Margin;
-			Rect.y = std::clamp(Ui()->MouseY() - Rect.h / 2.0f, Margin, pScreen->h - Rect.h - Margin);
+			Rect.y = std::clamp(Ui()->MouseY() - Rect.h / 2.0f, Margin, MaxY);
+		}
+		else
+		{
+			Rect.x = std::clamp(Ui()->MouseX() - Rect.w / 2.0f, Margin, MaxX);
+			Rect.y = std::clamp(Tooltip.m_Rect.y - Rect.h - Margin, Margin, MaxY);
 		}
 
 		if(LiquidGlass)
@@ -169,7 +181,9 @@ void CTooltips::OnRender()
 		CTextCursor Cursor;
 		Cursor.SetPosition(Rect.TopLeft());
 		Cursor.m_FontSize = FontSize;
-		Cursor.m_LineWidth = Tooltip.m_WidthHint;
+		Cursor.m_LineWidth = std::max(FontSize, std::max(Rect.w, EffectiveLineWidth));
+		if(Rect.w > FontSize)
+			Cursor.m_LineWidth = std::min(EffectiveLineWidth, Rect.w + 1.0f);
 
 		STextContainerIndex TextContainerIndex;
 		const unsigned OldRenderFlags = TextRender()->GetRenderFlags();

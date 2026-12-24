@@ -62,19 +62,22 @@ namespace TClientLiquidGlass
 		return std::clamp(ScreenAspect / BASE_ASPECT, MIN_ASPECT_SCALE, 1.0f);
 	}
 
-		struct SFrameRenderState
-		{
-			bool m_Active = false;
-			bool m_ClipEnabled = false;
-			float m_AspectScale = 1.0f;
-			CUIRect m_ClipRect{0.0f, 0.0f, 0.0f, 0.0f};
-			bool m_BackdropInitialized = false;
-			ColorRGBA m_TargetTop{0.20f, 0.24f, 0.32f, 1.0f};
-			ColorRGBA m_TargetBottom{0.14f, 0.18f, 0.25f, 1.0f};
-			ColorRGBA m_CurrentTop{0.20f, 0.24f, 0.32f, 1.0f};
-			ColorRGBA m_CurrentBottom{0.14f, 0.18f, 0.25f, 1.0f};
-			std::chrono::nanoseconds m_LastStepTime{0};
-		};
+				struct SFrameRenderState
+				{
+					bool m_Active = false;
+					bool m_ClipEnabled = false;
+					bool m_HasMousePos = false;
+					float m_AspectScale = 1.0f;
+					const void *m_pRowFrameId = nullptr;
+					vec2 m_MousePos{0.0f, 0.0f};
+					CUIRect m_ClipRect{0.0f, 0.0f, 0.0f, 0.0f};
+					bool m_BackdropInitialized = false;
+					ColorRGBA m_TargetTop{0.20f, 0.24f, 0.32f, 1.0f};
+					ColorRGBA m_TargetBottom{0.14f, 0.18f, 0.25f, 1.0f};
+					ColorRGBA m_CurrentTop{0.20f, 0.24f, 0.32f, 1.0f};
+					ColorRGBA m_CurrentBottom{0.14f, 0.18f, 0.25f, 1.0f};
+					std::chrono::nanoseconds m_LastStepTime{0};
+				};
 
 		inline SFrameRenderState &FrameRenderState()
 		{
@@ -182,18 +185,43 @@ namespace TClientLiquidGlass
 				return ColorRGBA(OutR + M, OutG + M, OutB + M, std::clamp(Alpha, 0.0f, 1.0f));
 			}
 
-		inline void SetFrameActive(bool Active)
-		{
-			SFrameRenderState &State = FrameRenderState();
-			State.m_Active = Active;
-			if(!Active)
-			{
-				State.m_ClipEnabled = false;
-				State.m_AspectScale = 1.0f;
-			}
-		}
+				inline void SetFrameActive(bool Active)
+				{
+					SFrameRenderState &State = FrameRenderState();
+					State.m_Active = Active;
+					State.m_pRowFrameId = nullptr;
+					if(!Active)
+					{
+						State.m_ClipEnabled = false;
+						State.m_HasMousePos = false;
+						State.m_AspectScale = 1.0f;
+					}
+				}
 
-		inline bool IsFrameActive()
+				inline void SetLastRowFrameId(const void *pId)
+				{
+					FrameRenderState().m_pRowFrameId = pId;
+				}
+
+				inline bool ConsumeRowFrameId(const void *pId)
+				{
+					SFrameRenderState &State = FrameRenderState();
+					if(pId != nullptr && State.m_pRowFrameId == pId)
+					{
+						State.m_pRowFrameId = nullptr;
+						return true;
+					}
+					return false;
+				}
+
+			inline void SetFrameMousePos(vec2 MousePos)
+			{
+				SFrameRenderState &State = FrameRenderState();
+				State.m_MousePos = MousePos;
+				State.m_HasMousePos = true;
+			}
+
+			inline bool IsFrameActive()
 		{
 			return FrameRenderState().m_Active;
 		}
@@ -636,23 +664,70 @@ namespace TClientLiquidGlass
 				DrawRoundedBorder(pGraphics, LensRect, ColorRGBA(1.0f, 1.0f, 1.0f, 0.36f), ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, LensRect.h * 0.5f, OnePhysicalPixel(pGraphics));
 			}
 
-			// iOS 分组卡片底板：微融背景环境色相的半透薄片（不叠第二层重玻璃）
-			inline void DrawIosGroupCard(IGraphics *pGraphics, const CUIRect &Rect)
-			{
-				if(!pGraphics || Rect.w <= 0.0f || Rect.h <= 0.0f)
-					return;
-				const ColorRGBA &Amb = FrameRenderState().m_CurrentTop;
-				const ColorRGBA Fill(
-					mix(1.0f, Amb.r, 0.22f),
-					mix(1.0f, Amb.g, 0.22f),
-					mix(1.0f, Amb.b, 0.22f),
-					0.095f);
-				DrawRoundedGradient(pGraphics, Rect, Fill, Fill, Fill, Fill, IGraphics::CORNER_ALL, Px(18.0f));
-				DrawRoundedBorder(pGraphics, Rect,
-					ColorRGBA(1.0f, 1.0f, 1.0f, 0.16f),
-					ColorRGBA(1.0f, 1.0f, 1.0f, 0.07f),
-					IGraphics::CORNER_ALL, Px(18.0f), OnePhysicalPixel(pGraphics));
-			}
+				// iOS 分组卡片底板：微融背景环境色相的安静薄片（与悬浮功能层拉开层次，不叠第二层重玻璃）
+				inline void DrawIosGroupCard(IGraphics *pGraphics, const CUIRect &Rect)
+				{
+					if(!pGraphics || Rect.w <= 0.0f || Rect.h <= 0.0f)
+						return;
+					const ColorRGBA &Amb = FrameRenderState().m_CurrentTop;
+					const ColorRGBA Fill(
+						mix(0.92f, Amb.r, 0.24f),
+						mix(0.94f, Amb.g, 0.24f),
+						mix(0.98f, Amb.b, 0.24f),
+						0.075f);
+					DrawRoundedGradient(pGraphics, Rect, Fill, Fill, Fill, Fill, IGraphics::CORNER_ALL, Px(18.0f));
+					DrawRoundedBorder(pGraphics, Rect,
+						ColorRGBA(1.0f, 1.0f, 1.0f, 0.105f),
+						ColorRGBA(1.0f, 1.0f, 1.0f, 0.045f),
+						IGraphics::CORNER_ALL, Px(18.0f), OnePhysicalPixel(pGraphics));
+				}
+
+				// 瞬态液态玻璃圆钮（开关/滑块）：平时纯白高对比，按下/拖动时切换为半透折光玻璃态。
+				inline void DrawTransientGlassKnob(IGraphics *pGraphics, const CUIRect &Knob, bool Active, float RimWidth = Px(1.35f))
+				{
+					if(!pGraphics || Knob.w <= 0.0f || Knob.h <= 0.0f)
+						return;
+					const float R = std::min(Knob.w, Knob.h) * 0.5f;
+					if(Active)
+					{
+						const ColorRGBA Top(1.0f, 1.0f, 1.0f, 0.40f);
+						const ColorRGBA Bottom(0.92f, 0.96f, 1.0f, 0.24f);
+						DrawRoundedGradient(pGraphics, Knob, Top, Top, Bottom, Bottom, IGraphics::CORNER_ALL, R);
+						DrawRoundedBorder(pGraphics, Knob,
+							ColorRGBA(1.0f, 1.0f, 1.0f, 0.94f),
+							ColorRGBA(1.0f, 1.0f, 1.0f, 0.36f),
+							IGraphics::CORNER_ALL, R, RimWidth);
+					}
+						else
+						{
+							DrawOutlinedPill(pGraphics, Knob, ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f), ColorRGBA(0.0f, 0.0f, 0.0f, 0.14f), IGraphics::CORNER_ALL, R, Px(0.8f));
+						}
+				}
+
+				// 桌面端悬停动态折光高光：仅对当前鼠标悬停的单个胶囊/主按钮在顶缘绘制跟随鼠标 X 的柔和亮斑。
+				inline void DrawHoverSpecular(IGraphics *pGraphics, const CUIRect &Rect, float Rounding, float Intensity = 1.0f)
+				{
+					const SFrameRenderState &State = FrameRenderState();
+					if(!pGraphics || !State.m_HasMousePos || !Rect.Inside(State.m_MousePos))
+						return;
+					if(Rect.w <= Px(12.0f) || Rect.h <= Px(4.0f) || Intensity <= 0.01f)
+						return;
+					const float Margin = std::min(std::max(Rounding * 0.45f, Px(4.0f)), Rect.w * 0.45f);
+					const float HalfSpan = std::clamp(Rect.w * 0.21f, Px(14.0f), Px(42.0f));
+					const float Cx = std::clamp(State.m_MousePos.x, Rect.x + Margin, Rect.x + Rect.w - Margin);
+					const float X0 = std::max(Rect.x + Margin * 0.5f, Cx - HalfSpan);
+					const float X1 = std::min(Rect.x + Rect.w - Margin * 0.5f, Cx + HalfSpan);
+					if(X1 - X0 <= 1.0f)
+						return;
+					const float Y = Rect.y + OnePhysicalPixel(pGraphics) * 0.5f;
+					const float H = std::min(Px(2.2f), Rect.h * 0.35f);
+					const ColorRGBA Peak(1.0f, 1.0f, 1.0f, std::clamp(0.32f * Intensity, 0.0f, 0.55f));
+					const ColorRGBA Clear(1.0f, 1.0f, 1.0f, 0.0f);
+					if(Cx > X0 + 0.5f)
+						pGraphics->DrawRect4(X0, Y, Cx - X0, H, Clear, Peak, Clear, Clear, IGraphics::CORNER_NONE, 0.0f);
+					if(X1 > Cx + 0.5f)
+						pGraphics->DrawRect4(Cx, Y, X1 - Cx, H, Peak, Clear, Clear, Clear, IGraphics::CORNER_NONE, 0.0f);
+				}
 
 			inline void DrawIosRowBadge(const CUIRect &BadgeRect, const ColorRGBA &Color)
 			{
@@ -741,19 +816,21 @@ namespace TClientLiquidGlass
 						Alpha);
 				}
 
-			// .pill-btn：随背景环境色微调的柔和薄片胶囊按钮。
-			inline void DrawPillButton(IGraphics *pGraphics, const CUIRect &Rect, bool Hot, bool Checked, int ConfigMode, int Corners = IGraphics::CORNER_ALL, float Rounding = -1.0f)
-			{
-				if(Rect.w <= 0.0f || Rect.h <= 0.0f)
-					return;
-				const float R = Rounding >= 0.0f ? Rounding : std::min(Rect.w, Rect.h) * 0.5f;
-				const ColorRGBA &Amb = FrameRenderState().m_CurrentTop;
-				const ColorRGBA BasePill(mix(0.55f, Amb.r, 0.30f), mix(0.58f, Amb.g, 0.30f), mix(0.66f, Amb.b, 0.30f), 0.22f);
-				const ColorRGBA Fill = Checked ? Accent(ConfigMode).WithAlpha(0.24f) : (Hot ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.17f) : BasePill);
-				DrawRoundedGradient(pGraphics, Rect, Fill, Fill, Fill, Fill, Corners, R);
-				if(Checked)
-					DrawRoundedBorder(pGraphics, Rect, Accent(ConfigMode).WithAlpha(0.65f), Accent(ConfigMode).WithAlpha(0.35f), Corners, R, OnePhysicalPixel(pGraphics));
-			}
+				// .pill-btn：随背景环境色微调的柔和薄片胶囊按钮。
+				inline void DrawPillButton(IGraphics *pGraphics, const CUIRect &Rect, bool Hot, bool Checked, int ConfigMode, int Corners = IGraphics::CORNER_ALL, float Rounding = -1.0f)
+				{
+					if(Rect.w <= 0.0f || Rect.h <= 0.0f)
+						return;
+					const float R = Rounding >= 0.0f ? Rounding : std::min(Rect.w, Rect.h) * 0.5f;
+					const ColorRGBA &Amb = FrameRenderState().m_CurrentTop;
+					const ColorRGBA BasePill(mix(0.55f, Amb.r, 0.30f), mix(0.58f, Amb.g, 0.30f), mix(0.66f, Amb.b, 0.30f), 0.22f);
+					const ColorRGBA Fill = Checked ? Accent(ConfigMode).WithAlpha(0.24f) : (Hot ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.17f) : BasePill);
+					DrawRoundedGradient(pGraphics, Rect, Fill, Fill, Fill, Fill, Corners, R);
+					if(Checked)
+						DrawRoundedBorder(pGraphics, Rect, Accent(ConfigMode).WithAlpha(0.65f), Accent(ConfigMode).WithAlpha(0.35f), Corners, R, OnePhysicalPixel(pGraphics));
+					if(Hot)
+						DrawHoverSpecular(pGraphics, Rect, R, Checked ? 0.85f : 1.0f);
+				}
 
 			struct SSurfaceColors
 			{
@@ -831,15 +908,15 @@ namespace TClientLiquidGlass
 					ColorRGBA(1.0f, 1.0f, 1.0f, TopRimAlpha),
 					ColorRGBA(1.0f, 1.0f, 1.0f, BottomRimAlpha),
 					Corners, Rounding, OnePx);
-				if((Surface == ESurface::PANEL || Surface == ESurface::DOCK || Surface == ESurface::POPOVER) && Rect.w > Px(8.0f) && Rect.h > Px(8.0f))
-				{
-					CUIRect InnerRect = Rect;
-					InnerRect.Margin(OnePx, &InnerRect);
-					DrawRoundedBorder(pGraphics, InnerRect,
-						ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f),
-						ColorRGBA(1.0f, 1.0f, 1.0f, 0.015f),
-						Corners, std::max(0.0f, Rounding - OnePx), OnePx);
-				}
+					if((Surface == ESurface::DOCK || Surface == ESurface::POPOVER) && Rect.w > Px(8.0f) && Rect.h > Px(8.0f))
+					{
+						CUIRect InnerRect = Rect;
+						InnerRect.Margin(OnePx, &InnerRect);
+						DrawRoundedBorder(pGraphics, InnerRect,
+							ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f),
+							ColorRGBA(1.0f, 1.0f, 1.0f, 0.015f),
+							Corners, std::max(0.0f, Rounding - OnePx), OnePx);
+					}
 			}
 
 			inline void DrawSurface(IGraphics *pGraphics, const CUIRect &Rect, ESurface Surface, int Corners = IGraphics::CORNER_ALL, float Rounding = Px(15.0f))
@@ -871,26 +948,60 @@ namespace TClientLiquidGlass
 				DrawGlassSheenAndRim(pGraphics, Rect, Surface, Corners, Rounding, TopRim, BotRim);
 			}
 
-			// 局内 HUD 自适应轻透胶囊：随地图/实体背景柔和变色，绝不刺眼。
-			inline void DrawHudGlass(IGraphics *pGraphics, const CUIRect &Rect, int Corners = IGraphics::CORNER_ALL, float Rounding = Px(14.0f))
-			{
-				if(!pGraphics || Rect.w <= 0.0f || Rect.h <= 0.0f)
-					return;
-				CUIRect Shadow = Rect;
-				Shadow.y += Px(1.8f);
-				Shadow.Margin(-Px(1.2f), &Shadow);
-				const ColorRGBA ShadowColor(0.0f, 0.0f, 0.0f, 0.18f);
-				DrawRoundedGradient(pGraphics, Shadow, ShadowColor, ShadowColor, ShadowColor, ShadowColor, Corners, Rounding + Px(1.2f));
+						// 滚动边缘柔化渐隐（Scroll Edge Effect）：在可滚动视口顶部/底部按实际可滚距离平滑淡入对应面板色遮罩。
+						inline void DrawScrollEdgeFade(IGraphics *pGraphics, const CUIRect &Rect, float TopStrength, float BottomStrength, float FadeHeight = Px(16.0f), float MaxAlpha = 0.45f, ESurface Surface = ESurface::PANEL)
+					{
+						if(!pGraphics || Rect.w <= 0.0f || Rect.h <= 0.0f || FadeHeight <= 0.5f)
+							return;
+						const float H = std::min(FadeHeight, Rect.h * 0.25f);
+						if(H <= 0.5f)
+							return;
+						const auto Colors = SurfaceColors(Surface, g_Config.m_TcUiBackgroundOpacity);
+					const float TopA = std::clamp(TopStrength, 0.0f, 1.0f) * MaxAlpha;
+					if(TopA > 0.01f)
+					{
+						const ColorRGBA Solid(Colors.m_Top.r, Colors.m_Top.g, Colors.m_Top.b, TopA);
+						const ColorRGBA Clear(Colors.m_Top.r, Colors.m_Top.g, Colors.m_Top.b, 0.0f);
+						pGraphics->DrawRect4(Rect.x, Rect.y, Rect.w, H, Solid, Solid, Clear, Clear, IGraphics::CORNER_NONE, 0.0f);
+					}
+					const float BotA = std::clamp(BottomStrength, 0.0f, 1.0f) * MaxAlpha;
+					if(BotA > 0.01f)
+					{
+						const ColorRGBA Clear(Colors.m_Bottom.r, Colors.m_Bottom.g, Colors.m_Bottom.b, 0.0f);
+						const ColorRGBA Solid(Colors.m_Bottom.r, Colors.m_Bottom.g, Colors.m_Bottom.b, BotA);
+						pGraphics->DrawRect4(Rect.x, Rect.y + Rect.h - H, Rect.w, H, Clear, Clear, Solid, Solid, IGraphics::CORNER_NONE, 0.0f);
+					}
+				}
 
-				const SFrameRenderState &State = FrameRenderState();
-				const ColorRGBA Top = SynthesizeChameleonGlass(State.m_CurrentTop, 0.15f, 0.16f, 0.76f);
-				const ColorRGBA Bottom = SynthesizeChameleonGlass(State.m_CurrentBottom, 0.11f, 0.12f, 0.82f);
-				DrawRoundedGradient(pGraphics, Rect, Top, Top, Bottom, Bottom, Corners, Rounding);
-				DrawRoundedBorder(pGraphics, Rect,
-					ColorRGBA(1.0f, 1.0f, 1.0f, 0.32f),
-					ColorRGBA(1.0f, 1.0f, 1.0f, 0.09f),
-					Corners, Rounding, OnePhysicalPixel(pGraphics));
-			}
+				// 局内轻透 HUD 变色计算 + 极亮背景自动压暗护栏：背景相对亮度 > 0.55 时收紧明度并提高不透明度，守住白字 ≥ 4.5:1。
+				inline SSurfaceColors HudGlassColors(const ColorRGBA &TopAmbient, const ColorRGBA &BottomAmbient)
+				{
+					const float BackdropLum = std::max(RelativeLuminance(TopAmbient), RelativeLuminance(BottomAmbient));
+					const float BrightFactor = std::clamp((BackdropLum - 0.55f) / 0.45f, 0.0f, 1.0f);
+					const ColorRGBA Top = SynthesizeChameleonGlass(TopAmbient, 0.15f - 0.045f * BrightFactor, 0.16f - 0.095f * BrightFactor, 0.76f + 0.10f * BrightFactor);
+					const ColorRGBA Bottom = SynthesizeChameleonGlass(BottomAmbient, 0.11f - 0.035f * BrightFactor, 0.12f - 0.070f * BrightFactor, 0.82f + 0.08f * BrightFactor);
+					return {Top, Bottom};
+				}
+
+				// 局内 HUD 自适应轻透胶囊：随地图/实体背景柔和变色，绝不刺眼。
+				inline void DrawHudGlass(IGraphics *pGraphics, const CUIRect &Rect, int Corners = IGraphics::CORNER_ALL, float Rounding = Px(14.0f))
+				{
+					if(!pGraphics || Rect.w <= 0.0f || Rect.h <= 0.0f)
+						return;
+					CUIRect Shadow = Rect;
+					Shadow.y += Px(1.8f);
+					Shadow.Margin(-Px(1.2f), &Shadow);
+					const ColorRGBA ShadowColor(0.0f, 0.0f, 0.0f, 0.18f);
+					DrawRoundedGradient(pGraphics, Shadow, ShadowColor, ShadowColor, ShadowColor, ShadowColor, Corners, Rounding + Px(1.2f));
+
+					const SFrameRenderState &State = FrameRenderState();
+					const auto Colors = HudGlassColors(State.m_CurrentTop, State.m_CurrentBottom);
+					DrawRoundedGradient(pGraphics, Rect, Colors.m_Top, Colors.m_Top, Colors.m_Bottom, Colors.m_Bottom, Corners, Rounding);
+					DrawRoundedBorder(pGraphics, Rect,
+						ColorRGBA(1.0f, 1.0f, 1.0f, 0.32f),
+						ColorRGBA(1.0f, 1.0f, 1.0f, 0.09f),
+						Corners, Rounding, OnePhysicalPixel(pGraphics));
+				}
 
 			// 局内悬浮面板/控制条（ESC 顶栏、记分板、局内设置抽屉、观战选择器、MOTD）：
 			// 根据当前地图与实体背景自动调色，温润通透不刺眼。
@@ -942,20 +1053,22 @@ namespace TClientLiquidGlass
 				DrawGlassSheenAndRim(pGraphics, Rect, Surface, Corners, Rounding, TopRim, BotRim);
 			}
 
-			inline void DrawAccent(IGraphics *pGraphics, const CUIRect &Rect, int ConfigMode, int Corners = IGraphics::CORNER_ALL, float Rounding = Px(10.0f))
-			{
-				if(Rect.w <= 0.0f || Rect.h <= 0.0f)
-					return;
-				const EAccentMode Theme = AccentModeFromConfig(ConfigMode);
-				// 135° 对角渐变：左上第二强调色 → 右下主强调色，原稿 .cta-primary 无白边。
-				const ColorRGBA TopLeft = Theme == EAccentMode::ORIGINAL_CORAL ? AccentSecondary(Theme) : Accent(Theme, Rect.x, Rect.y);
-				const ColorRGBA BottomRight = Theme == EAccentMode::ORIGINAL_CORAL ? Accent(Theme) : Accent(Theme, Rect.x + Rect.w, Rect.y + Rect.h);
-				const ColorRGBA Middle(
-					(TopLeft.r + BottomRight.r) / 2.0f,
-					(TopLeft.g + BottomRight.g) / 2.0f,
-					(TopLeft.b + BottomRight.b) / 2.0f, 1.0f);
-				DrawRoundedGradient(pGraphics, Rect, TopLeft.WithAlpha(1.0f), Middle, Middle, BottomRight.WithAlpha(1.0f), Corners, Rounding);
-			}
+				inline void DrawAccent(IGraphics *pGraphics, const CUIRect &Rect, int ConfigMode, int Corners = IGraphics::CORNER_ALL, float Rounding = Px(10.0f), bool HoverSpecular = true)
+				{
+					if(Rect.w <= 0.0f || Rect.h <= 0.0f)
+						return;
+					const EAccentMode Theme = AccentModeFromConfig(ConfigMode);
+					// 135° 对角渐变：左上第二强调色 → 右下主强调色，原稿 .cta-primary 无白边。
+					const ColorRGBA TopLeft = Theme == EAccentMode::ORIGINAL_CORAL ? AccentSecondary(Theme) : Accent(Theme, Rect.x, Rect.y);
+					const ColorRGBA BottomRight = Theme == EAccentMode::ORIGINAL_CORAL ? Accent(Theme) : Accent(Theme, Rect.x + Rect.w, Rect.y + Rect.h);
+					const ColorRGBA Middle(
+						(TopLeft.r + BottomRight.r) / 2.0f,
+						(TopLeft.g + BottomRight.g) / 2.0f,
+						(TopLeft.b + BottomRight.b) / 2.0f, 1.0f);
+					DrawRoundedGradient(pGraphics, Rect, TopLeft.WithAlpha(1.0f), Middle, Middle, BottomRight.WithAlpha(1.0f), Corners, Rounding);
+					if(HoverSpecular)
+						DrawHoverSpecular(pGraphics, Rect, Rounding, 0.85f);
+				}
 
 			// 局内圆盘轮盘（表情轮盘 / 绑定轮盘 / 标记轮盘）：复用抗锯齿圆角渐变与自适应变色基底。
 			inline void DrawWheelDisc(IGraphics *pGraphics, vec2 Center, float Radius, float AlphaScale, float InnerHubRadius = 0.0f)

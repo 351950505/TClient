@@ -20,6 +20,7 @@ struct CScrollRegionParams
 	ColorRGBA m_SliderColorGrabbed;
 	bool m_ForceShowScrollbar;
 	bool m_ScrollHorizontal;
+	int m_GlassEdgeFadeSurface; // -1 = disabled, 0 = PANEL, 1 = PANEL_DEEP, 2 = POPOVER
 
 	CScrollRegionParams()
 	{
@@ -36,6 +37,7 @@ struct CScrollRegionParams
 		m_SliderColorGrabbed = ColorRGBA(0.9f, 0.9f, 0.9f, 1.0f);
 		m_ForceShowScrollbar = false;
 		m_ScrollHorizontal = false;
+		m_GlassEdgeFadeSurface = 0;
 	}
 
 	ColorRGBA SliderColor(bool Active, bool Hovered) const

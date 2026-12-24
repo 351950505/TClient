@@ -368,7 +368,7 @@ void CMenus::RenderSettingsAssets(CUIRect MainView)
 
 	if(LiquidGlass)
 	{
-		TClientLiquidGlass::DrawSurface(Graphics(), TabBar, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, TabBar.h * 0.5f);
+		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
 		CUIRect Inner = TabBar;
 		Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
 		CUIRect aRects[NUMBER_OF_ASSETS_TABS];
@@ -545,7 +545,8 @@ void CMenus::RenderSettingsAssets(CUIRect MainView)
 	}
 
 	static CListBox s_ListBox;
-	s_ListBox.DoStart(TextureHeight + 15.0f + 10.0f + Margin, SearchListSize, CustomList.w / (Margin + TextureWidth), 1, OldSelected, &CustomList, false);
+	const int AssetsPerRow = std::max(1, (int)(CustomList.w / (Margin + TextureWidth)));
+	s_ListBox.DoStart(TextureHeight + 15.0f + 10.0f + Margin, SearchListSize, AssetsPerRow, 1, OldSelected, &CustomList, false);
 	for(size_t i = 0; i < SearchListSize; ++i)
 	{
 		const SCustomItem *pItem = GetCustomItem(m_SettingsAssetsSubTab, i);

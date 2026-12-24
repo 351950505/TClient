@@ -301,8 +301,13 @@ bool CMenus::DoSliderFloat(const void *pId, float *pOption, const CUIRect *pRect
 bool CMenus::DoEditBoxWithLabel(CLineInput *LineInput, const CUIRect *pRect, const char *pLabel, const char *pDefault, char *pBuf, size_t BufSize)
 {
 	CUIRect Button, Label;
-	pRect->VSplitLeft(210.0f, &Label, &Button);
-	Ui()->DoLabel(&Label, pLabel, FontSize, TEXTALIGN_ML);
+	const float LabelW = std::min(pRect->w * 0.46f, TClientLiquidGlass::Px(210.0f));
+	pRect->VSplitLeft(LabelW, &Label, &Button);
+	Button.VSplitLeft(TClientLiquidGlass::Px(6.0f), nullptr, &Button);
+	SLabelProperties Props;
+	Props.m_MaxWidth = Label.w;
+	Props.m_EllipsisAtEnd = true;
+	Ui()->DoLabel(&Label, pLabel, FontSize, TEXTALIGN_ML, Props);
 	LineInput->SetBuffer(pBuf, BufSize);
 	LineInput->SetEmptyText(pDefault);
 	return Ui()->DoEditBox(LineInput, &Button, EditBoxFontSize);
@@ -311,6 +316,25 @@ bool CMenus::DoEditBoxWithLabel(CLineInput *LineInput, const CUIRect *pRect, con
 int CMenus::DoButtonLineSize_Menu(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, float ButtonLineSize, bool Fake, const char *pImageName, int Corners, float Rounding, float FontFactor, ColorRGBA Color)
 {
 	CUIRect Text = *pRect;
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		const bool Hot = !Fake && Ui()->HotItem() == pButtonContainer;
+		const float GlassRadius = std::min(pRect->h * 0.5f, TClientLiquidGlass::Px(Rounding + 3.0f));
+		TClientLiquidGlass::DrawPillButton(Graphics(), *pRect, Hot, Checked != 0, g_Config.m_TcUiLiquidGlass, Corners, GlassRadius);
+		Text.HMargin((Text.h - ButtonLineSize) / 2.0f, &Text);
+		Text.HMargin(pRect->h >= 20.0f ? 2.0f : 1.0f, &Text);
+		Text.HMargin((Text.h * FontFactor) / 2.0f, &Text);
+		Text.VMargin(TClientLiquidGlass::Px(4.0f), &Text);
+		SLabelProperties Props;
+		Props.m_MaxWidth = Text.w;
+		Props.m_EllipsisAtEnd = true;
+		TextRender()->TextColor(Fake ? ColorRGBA(0.88f, 0.90f, 0.95f, 0.45f) : ColorRGBA(0.95f, 0.96f, 0.98f, 0.94f));
+		Ui()->DoLabel(&Text, pText, Text.h * CUi::ms_FontmodHeight, TEXTALIGN_MC, Props);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		if(Fake)
+			return 0;
+		return Ui()->DoButtonLogic(pButtonContainer, Checked, pRect, BUTTONFLAG_LEFT);
+	}
 
 	if(Checked)
 		Color = ColorRGBA(0.6f, 0.6f, 0.6f, 0.5f);
@@ -405,6 +429,7 @@ void CMenus::RenderFontIcon(const CUIRect Rect, const char *pText, float Size, i
 
 int CMenus::DoButtonNoRect_FontIcon(CButtonContainer *pButtonContainer, const char *pText, int Checked, const CUIRect *pRect, int Corners)
 {
+	const ColorRGBA PrevOutlineColor = TextRender()->GetTextOutlineColor();
 	TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
 	TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING);
 	TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
@@ -416,6 +441,8 @@ int CMenus::DoButtonNoRect_FontIcon(CButtonContainer *pButtonContainer, const ch
 	CUIRect Temp;
 	pRect->HMargin(0.0f, &Temp);
 	Ui()->DoLabel(&Temp, pText, Temp.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
+	TextRender()->TextOutlineColor(PrevOutlineColor);
 	TextRender()->SetRenderFlags(0);
 	TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 
@@ -475,7 +502,7 @@ void CMenus::RenderSettingsTClient(CUIRect MainView)
 		TCLocalize("Bind Wheel"),
 		TCLocalize("War List"),
 		TCLocalize("Chat Binds"),
-		"Ping",
+		TCLocalize("Ping", "TClient settings"),
 		TCLocalize("Info"),
 		TCLocalize("Statusbar"),
 		TCLocalize("Assets"),
@@ -483,7 +510,7 @@ void CMenus::RenderSettingsTClient(CUIRect MainView)
 
 	if(LiquidGlass)
 	{
-		TClientLiquidGlass::DrawSurface(Graphics(), TabBar, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, TabBar.h * 0.5f);
+		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
 		CUIRect Inner = TabBar;
 		Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
 		std::vector<int> vVisibleTabs;
@@ -526,14 +553,24 @@ void CMenus::RenderSettingsTClient(CUIRect MainView)
 	}
 	else
 	{
+		int FirstVisibleTab = -1;
+		int LastVisibleTab = -1;
+		for(int Tab = 0; Tab < NUMBER_OF_TCLIENT_TABS; ++Tab)
+		{
+			if(!IgnoreTabMask && IsFlagSet(g_Config.m_TcTClientSettingsTabs, Tab))
+				continue;
+			if(FirstVisibleTab < 0)
+				FirstVisibleTab = Tab;
+			LastVisibleTab = Tab;
+		}
 		for(int Tab = 0; Tab < NUMBER_OF_TCLIENT_TABS; ++Tab)
 		{
 			if(!IgnoreTabMask && IsFlagSet(g_Config.m_TcTClientSettingsTabs, Tab))
 				continue;
 
 			TabBar.VSplitLeft(TabWidth, &Button, &TabBar);
-			const int Corners = Tab == 0 ? IGraphics::CORNER_L : Tab == NUMBER_OF_TCLIENT_TABS - 1 ? IGraphics::CORNER_R :
-														 IGraphics::CORNER_NONE;
+			const int Corners = (FirstVisibleTab == LastVisibleTab) ? IGraphics::CORNER_ALL :
+				(Tab == FirstVisibleTab ? IGraphics::CORNER_L : (Tab == LastVisibleTab ? IGraphics::CORNER_R : IGraphics::CORNER_NONE));
 			if(DoButton_MenuTab(&s_aPageTabs[Tab], apTabNames[Tab], m_SettingsTClientSubTab == Tab, &Button, Corners, nullptr, nullptr, nullptr, nullptr, 4.0f))
 				m_SettingsTClientSubTab = Tab;
 		}
@@ -1084,7 +1121,9 @@ void CMenus::RenderSettingsTClientGetAssets(CUIRect MainView)
 	MainView.HSplitTop(HeadlineHeight, &Label, &MainView);
 	Ui()->DoLabel(&Label, TCLocalize("Get assets"), HeadlineFontSize, TEXTALIGN_ML);
 	MainView.HSplitTop(LineSize * 1.6f, &Label, &MainView);
-	Ui()->DoLabel(&Label, TCLocalize("Download community assets for your game."), EditBoxFontSize, TEXTALIGN_ML);
+	SLabelProperties SubHeadProps;
+	SubHeadProps.m_MaxWidth = Label.w;
+	Ui()->DoLabel(&Label, TCLocalize("Download community assets for your game."), EditBoxFontSize, TEXTALIGN_ML, SubHeadProps);
 	MainView.HSplitTop(LineSize * 11.5f, &ProvidersArea, &StatusCard);
 	ProvidersArea.VSplitMid(&Left, &Right, MarginBetweenSections);
 	static CButtonContainer s_EnableDDStats, s_OpenDDStats, s_EnableDDNet, s_OpenDDNet;
@@ -1094,10 +1133,17 @@ void CMenus::RenderSettingsTClientGetAssets(CUIRect MainView)
 			TClientLiquidGlass::DrawIosGroupCard(Graphics(), View);
 			View.Margin(TClientLiquidGlass::Px(14.0f), &View);
 		}
+		else
+		{
+			View.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.22f), IGraphics::CORNER_ALL, 6.0f);
+			View.Margin(12.0f, &View);
+		}
 		View.HSplitTop(HeadlineHeight, &Label, &View);
 		Ui()->DoLabel(&Label, pTitle, HeadlineFontSize, TEXTALIGN_ML);
 		View.HSplitTop(LineSize * 3, &Label, &View);
-		Ui()->DoLabel(&Label, TCLocalize("Skins download as tees appear in game and are cached locally."), EditBoxFontSize, TEXTALIGN_TL);
+		SLabelProperties DescProps;
+		DescProps.m_MaxWidth = Label.w;
+		Ui()->DoLabel(&Label, TCLocalize("Skins download as tees appear in game and are cached locally."), EditBoxFontSize, TEXTALIGN_TL, DescProps);
 		View.HSplitTop(LineSize, &Label, &View);
 		Ui()->DoLabel(&Label, pUrl, EditBoxFontSize, TEXTALIGN_ML);
 		View.HSplitTop(LineSize, nullptr, &View);
@@ -1126,6 +1172,13 @@ void CMenus::RenderSettingsTClientGetAssets(CUIRect MainView)
 		TClientLiquidGlass::DrawIosGroupCard(Graphics(), CardWrap);
 		CardWrap.Margin(TClientLiquidGlass::Px(10.0f), &StatusCard);
 	}
+	else
+	{
+		CUIRect CardWrap = StatusCard;
+		CardWrap.HSplitTop(LineSize * 2.8f, &CardWrap, nullptr);
+		CardWrap.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.22f), IGraphics::CORNER_ALL, 6.0f);
+		CardWrap.Margin(8.0f, &StatusCard);
+	}
 	const auto Stats = GameClient()->m_Skins.DownloadStats();
 	const size_t Total = Stats.m_NumPending + Stats.m_NumLoading + Stats.m_NumLoaded + Stats.m_NumError + Stats.m_NumNotFound;
 	const size_t Complete = Stats.m_NumLoaded + Stats.m_NumError + Stats.m_NumNotFound;
@@ -1148,6 +1201,11 @@ void CMenus::RenderSettingsTClientGradient(CUIRect MainView)
 	{
 		TClientLiquidGlass::DrawIosGroupCard(Graphics(), LeftView);
 		LeftView.Margin(TClientLiquidGlass::Px(12.0f), &LeftView);
+	}
+	else
+	{
+		LeftView.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.22f), IGraphics::CORNER_ALL, 6.0f);
+		LeftView.Margin(10.0f, &LeftView);
 	}
 
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
@@ -1301,9 +1359,12 @@ void CMenus::RenderSettingsTClientGradient(CUIRect MainView)
 	g_Config.m_TcWhiteFeet = WhiteFeet ? 1 : 0;
 
 	CUIRect Note = RightView;
+	Note.VMargin(8.0f, &Note);
 	Note.y = TeePosition.y + 60.0f;
 	Note.h = 70.0f;
-	Ui()->DoLabel(&Note, TCLocalize("Player target only affects nicknames, clans and skins. All text gradient is global."), 12.0f, TEXTALIGN_TC);
+	SLabelProperties NoteProps;
+	NoteProps.m_MaxWidth = Note.w;
+	Ui()->DoLabel(&Note, TCLocalize("Player target only affects nicknames, clans and skins. All text gradient is global."), 12.0f, TEXTALIGN_TC, NoteProps);
 }
 
 void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
@@ -1331,6 +1392,8 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 	const bool LiquidGlassCards = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	for(CUIRect &Section : s_SectionBoxes)
 	{
+		if(Section.w <= 0.0f || Section.h <= 0.0f)
+			continue;
 		float Padding = MarginBetweenViews * 0.6666f;
 		Section.w += Padding;
 		Section.h += Padding;
@@ -2159,7 +2222,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 	if(g_Config.m_TcShowCenter)
 	{
 		static CButtonContainer s_ShowCenterLineColor;
-		DoLine_ColorPicker(&s_ShowCenterLineColor, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &Column, TCLocalize("Screen center line color"), &g_Config.m_TcShowCenterColor, DefaultConfig::TcShowCenterColor, false, nullptr, true);
+		DoLine_ColorPicker(&s_ShowCenterLineColor, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &Column, TCLocalize("Screen center line color"), &g_Config.m_TcShowCenterColor, color_cast<ColorRGBA>(ColorHSLA(DefaultConfig::TcShowCenterColor, true)), false, nullptr, true);
 		Column.HSplitTop(LineSize, &Button, &Column);
 		Ui()->DoScrollbarOption(&g_Config.m_TcShowCenterWidth, &g_Config.m_TcShowCenterWidth, &Button, TCLocalize("Screen center line width"), 0, 20);
 	}
@@ -2374,7 +2437,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 
 	auto DoOutlineType = [&](CButtonContainer &ButtonContainer, const char *pName, int &Enable, int &Width, unsigned int &Color, const unsigned int &ColorDefault) {
 		// Checkbox & Color
-		DoLine_ColorPicker(&ButtonContainer, ColorPickerLineSize, ColorPickerLabelSize, 0, &Column, pName, &Color, ColorDefault, true, &Enable, true);
+		DoLine_ColorPicker(&ButtonContainer, ColorPickerLineSize, ColorPickerLabelSize, 0, &Column, pName, &Color, color_cast<ColorRGBA>(ColorHSLA(ColorDefault, true)), true, &Enable, true);
 		// Width
 		Column.HSplitTop(LineSize, &Button, &Column);
 		Ui()->DoScrollbarOption(&Width, &Width, &Button, TCLocalize("Width", "Outlines"), 1, 16);
@@ -2693,6 +2756,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		}
 	}
 	Column.HSplitTop(MarginExtraSmall, nullptr, &Column);
+	s_SectionBoxes.back().h = Column.y - s_SectionBoxes.back().y;
 	// ***** END OF PAGE 1 SETTINGS ***** //
 	RightView = Column;
 
@@ -2742,7 +2806,7 @@ void CMenus::RenderSettingsTClientBindWheel(CUIRect MainView)
 
 	float MouseDist = distance(Center, Ui()->MousePos());
 	const int SegmentCount = GameClient()->m_BindWheel.m_vBinds.size();
-	if(MouseDist < Radius && MouseDist > Radius * 0.25f && SegmentCount > 0)
+	if(!Ui()->IsPopupOpen() && MouseDist < Radius && MouseDist > Radius * 0.25f && SegmentCount > 0)
 	{
 		float SegmentAngle = 2.0f * pi / SegmentCount;
 
@@ -2772,7 +2836,7 @@ void CMenus::RenderSettingsTClientBindWheel(CUIRect MainView)
 			s_SelectedBindIndex = HoveringIndex;
 		}
 	}
-	else if(MouseDist < Radius && Ui()->MouseButtonClicked(0))
+	else if(!Ui()->IsPopupOpen() && MouseDist < Radius && Ui()->MouseButtonClicked(0))
 	{
 		s_SelectedBindIndex = -1;
 		str_copy(s_aBindName, "");
@@ -2782,7 +2846,7 @@ void CMenus::RenderSettingsTClientBindWheel(CUIRect MainView)
 	const float Theta = pi * 2.0f / std::max<float>(1.0f, GameClient()->m_BindWheel.m_vBinds.size());
 	for(int i = 0; i < static_cast<int>(GameClient()->m_BindWheel.m_vBinds.size()); i++)
 	{
-		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.92f));
 
 		float SegmentFontSize = FontSize * 1.1f;
 		if(i == s_SelectedBindIndex)
@@ -2793,17 +2857,22 @@ void CMenus::RenderSettingsTClientBindWheel(CUIRect MainView)
 		else if(i == HoveringIndex)
 		{
 			SegmentFontSize = FontSize * 1.35f;
+			TextRender()->TextColor(ColorRGBA(1.0f, 0.93f, 0.70f, 1.0f));
 		}
 
 		const CBindWheel::CBind Bind = GameClient()->m_BindWheel.m_vBinds[i];
 		const float Angle = Theta * i;
 
 		const vec2 Pos = direction(Angle) * (Radius * 0.75f) + Center;
-		const CUIRect Rect = CUIRect{Pos.x - 50.0f, Pos.y - 50.0f, 100.0f, 100.0f};
-		Ui()->DoLabel(&Rect, Bind.m_aName, SegmentFontSize, TEXTALIGN_MC);
+		const float LabelSpan = std::max(64.0f, Radius * 0.62f);
+		const CUIRect Rect = CUIRect{Pos.x - LabelSpan * 0.5f, Pos.y - 30.0f, LabelSpan, 60.0f};
+		SLabelProperties SegProps;
+		SegProps.m_MaxWidth = Rect.w;
+		SegProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&Rect, Bind.m_aName, SegmentFontSize, TEXTALIGN_MC, SegProps);
 	}
 
-	TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
+	TextRender()->TextColor(TextRender()->DefaultTextColor());
 
 	LeftView.HSplitTop(LineSize, &Button, &LeftView);
 	Button.VSplitLeft(100.0f, &Label, &Button);
@@ -2902,6 +2971,8 @@ void CMenus::RenderSettingsTClientChatBinds(CUIRect MainView)
 	const bool LiquidGlassCards = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	for(CUIRect &Section : s_SectionBoxes)
 	{
+		if(Section.w <= 0.0f || Section.h <= 0.0f)
+			continue;
 		float Padding = MarginBetweenViews * 0.6666f;
 		Section.w += Padding;
 		Section.h += Padding;
@@ -3294,7 +3365,8 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 
-	Column2.HSplitBottom(150.0f, nullptr, &Column2);
+	const float WarSettingsH = HeadlineHeight + MarginSmall + 6.0f * (LineSize + MarginExtraSmall + 2.0f);
+	Column2.HSplitBottom(std::min(Column2.h, std::max(150.0f, WarSettingsH)), nullptr, &Column2);
 
 	Column2.HSplitTop(HeadlineHeight, &Label, &Column2);
 	Ui()->DoLabel(&Label, TCLocalize("Settings"), HeadlineFontSize, TEXTALIGN_ML);
@@ -3428,8 +3500,21 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 
 	CUIRect PlayerList;
 	Column4.HSplitBottom(0.0f, &PlayerList, &Column4);
+	std::vector<int> vOnlinePlayerIds;
+	vOnlinePlayerIds.reserve(MAX_CLIENTS);
+	for(int i = 0; i < MAX_CLIENTS; i++)
+	{
+		if(!GameClient()->m_Snap.m_apPlayerInfos[i])
+			continue;
+		const auto &ClientData = GameClient()->m_aClients[i];
+		if(!str_find_nocase(ClientData.m_aName, s_PlayerSearchInput.GetString()) &&
+			!str_find_nocase(ClientData.m_aClan, s_PlayerSearchInput.GetString()))
+			continue;
+		vOnlinePlayerIds.push_back(i);
+	}
+
 	static CListBox s_PlayerListBox;
-	s_PlayerListBox.DoStart(30.0f, MAX_CLIENTS, 1, 2, -1, &PlayerList, true, IGraphics::CORNER_ALL, true);
+	s_PlayerListBox.DoStart(30.0f, vOnlinePlayerIds.size(), 1, 2, -1, &PlayerList, true, IGraphics::CORNER_ALL, true);
 
 	static std::vector<unsigned char> s_vPlayerItemIds;
 	static std::vector<CButtonContainer> s_vNameButtons;
@@ -3439,17 +3524,9 @@ void CMenus::RenderSettingsTClientWarList(CUIRect MainView)
 	s_vNameButtons.resize(MAX_CLIENTS);
 	s_vClanButtons.resize(MAX_CLIENTS);
 
-	for(int i = 0; i < MAX_CLIENTS; i++)
+	for(const int i : vOnlinePlayerIds)
 	{
-		if(!GameClient()->m_Snap.m_apPlayerInfos[i])
-			continue;
-
 		const auto &Client = GameClient()->m_aClients[i];
-
-		if(!str_find_nocase(Client.m_aName, s_PlayerSearchInput.GetString()) &&
-			!str_find_nocase(Client.m_aClan, s_PlayerSearchInput.GetString()))
-			continue;
-
 		const CListboxItem Item = s_PlayerListBox.DoNextItem(&s_vPlayerItemIds[i], false);
 		if(!Item.m_Visible)
 			continue;
@@ -3603,7 +3680,8 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 	MainView.VSplitMid(&LeftView, &RightView, MarginBetweenViews);
 	LeftView.VSplitLeft(MarginSmall, nullptr, &LeftView);
 	RightView.VSplitRight(MarginSmall, &RightView, nullptr);
-	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	const bool GlassStatusBar = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	if(GlassStatusBar)
 	{
 		TClientLiquidGlass::DrawIosGroupCard(Graphics(), LeftView);
 		TClientLiquidGlass::DrawIosGroupCard(Graphics(), RightView);
@@ -3616,6 +3694,15 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 		StatusBar.Margin(TClientLiquidGlass::Px(8.0f), &StatusBar);
 	}
 
+	static CScrollRegion s_StatusLeftScroll;
+	CScrollRegionParams StatusScrollParams;
+	StatusScrollParams.m_ScrollUnit = TClientLiquidGlass::Px(42.0f);
+	StatusScrollParams.m_ScrollbarThickness = TClientLiquidGlass::Px(7.0f);
+	StatusScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(2.0f);
+	StatusScrollParams.m_GlassEdgeFadeSurface = -1;
+	s_StatusLeftScroll.Begin(&LeftView, &StatusScrollParams);
+	const float LeftStartY = LeftView.y;
+
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
 	Ui()->DoLabel(&Label, TCLocalize("Status Bar"), HeadlineFontSize, TEXTALIGN_ML);
 	LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
@@ -3625,14 +3712,14 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 	LeftView.HSplitTop(LineSize, &Button, &LeftView);
 	Ui()->DoScrollbarOption(&g_Config.m_TcStatusBarHeight, &g_Config.m_TcStatusBarHeight, &Button, TCLocalize("Status bar height"), 1, 16);
 
-	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
+	LeftView.HSplitTop(MarginBetweenSections, nullptr, &LeftView);
 
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
 	Ui()->DoLabel(&Label, TCLocalize("Local Time"), HeadlineFontSize, TEXTALIGN_ML);
 	LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcStatusBar12HourClock, TCLocalize("Use 12 hour clock"), &g_Config.m_TcStatusBar12HourClock, &LeftView, LineSize);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcStatusBarLocalTimeSeconds, TCLocalize("Show seconds on clock"), &g_Config.m_TcStatusBarLocalTimeSeconds, &LeftView, LineSize);
-	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
+	LeftView.HSplitTop(MarginBetweenSections, nullptr, &LeftView);
 
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
 	Ui()->DoLabel(&Label, TCLocalize("Colors"), HeadlineFontSize, TEXTALIGN_ML);
@@ -3645,6 +3732,16 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 	Ui()->DoScrollbarOption(&g_Config.m_TcStatusBarAlpha, &g_Config.m_TcStatusBarAlpha, &Button, TCLocalize("Status bar alpha"), 0, 100);
 	LeftView.HSplitTop(LineSize, &Button, &LeftView);
 	Ui()->DoScrollbarOption(&g_Config.m_TcStatusBarTextAlpha, &g_Config.m_TcStatusBarTextAlpha, &Button, TCLocalize("Text alpha"), 0, 100);
+
+	CUIRect LeftContent = LeftView;
+	LeftContent.y = LeftStartY;
+	LeftContent.h = std::max(0.0f, LeftView.y - LeftStartY + MarginSmall);
+	s_StatusLeftScroll.AddRect(LeftContent);
+	s_StatusLeftScroll.End();
+
+	static CScrollRegion s_StatusRightScroll;
+	s_StatusRightScroll.Begin(&RightView, &StatusScrollParams);
+	const float RightStartY = RightView.y;
 
 	RightView.HSplitTop(HeadlineHeight, &Label, &RightView);
 	Ui()->DoLabel(&Label, TCLocalize("Status Bar Codes:"), HeadlineFontSize, TEXTALIGN_ML);
@@ -3669,6 +3766,12 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 	Ui()->DoLabel(&Label, TCLocalize("z = Zoom"), FontSize, TEXTALIGN_ML);
 	RightView.HSplitTop(LineSize, &Label, &RightView);
 	Ui()->DoLabel(&Label, TCLocalize("_ or ' ' = Space"), FontSize, TEXTALIGN_ML);
+
+	CUIRect RightContent = RightView;
+	RightContent.y = RightStartY;
+	RightContent.h = std::max(0.0f, RightView.y - RightStartY + MarginSmall);
+	s_StatusRightScroll.AddRect(RightContent);
+	s_StatusRightScroll.End();
 	static int s_SelectedItem = -1;
 	static int s_TypeSelectedOld = -1;
 
@@ -3682,15 +3785,23 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 		Ui()->DoLabel(&ItemLabel, GameClient()->m_StatusBar.m_StatusItemTypes[s_TypeSelectedOld].m_aDesc, FontSize, TEXTALIGN_ML);
 
 	StatusScheme.VSplitMid(&StatusButtons, &StatusScheme, MarginSmall);
-	StatusScheme.VSplitMid(&Label, &StatusScheme, MarginSmall);
-	StatusScheme.VSplitMid(&StatusScheme, &Button, MarginSmall);
+	const float ApplyBtnW = std::min(StatusScheme.w * 0.24f, TClientLiquidGlass::Px(74.0f));
+	StatusScheme.VSplitRight(ApplyBtnW, &StatusScheme, &Button);
+	StatusScheme.VSplitRight(MarginSmall, &StatusScheme, nullptr);
+	const char *pSchemeLabel = TCLocalize("Status Scheme:");
+	const float SchemeLabelW = std::min(StatusScheme.w * 0.44f, TextRender()->TextWidth(FontSize, pSchemeLabel) + TClientLiquidGlass::Px(8.0f));
+	StatusScheme.VSplitLeft(SchemeLabelW, &Label, &StatusScheme);
+	StatusScheme.VSplitLeft(MarginExtraSmall, nullptr, &StatusScheme);
 	if(DoButton_Menu(&s_ApplyButton, TCLocalize("Apply"), 0, &Button))
 	{
 		GameClient()->m_StatusBar.ApplyStatusBarScheme(g_Config.m_TcStatusBarScheme);
 		GameClient()->m_StatusBar.UpdateStatusBarScheme(g_Config.m_TcStatusBarScheme);
 		s_SelectedItem = -1;
 	}
-	Ui()->DoLabel(&Label, TCLocalize("Status Scheme:"), FontSize, TEXTALIGN_MR);
+	SLabelProperties SchemeProps;
+	SchemeProps.m_MaxWidth = Label.w;
+	SchemeProps.m_EllipsisAtEnd = true;
+	Ui()->DoLabel(&Label, pSchemeLabel, FontSize, TEXTALIGN_MR, SchemeProps);
 	static CLineInput s_StatusScheme(g_Config.m_TcStatusBarScheme, sizeof(g_Config.m_TcStatusBarScheme));
 	s_StatusScheme.SetEmptyText("");
 	Ui()->DoEditBox(&s_StatusScheme, &StatusScheme, EditBoxFontSize);
@@ -3739,7 +3850,7 @@ void CMenus::RenderSettingsTClientStatusBar(CUIRect MainView)
 	// AvailableWidth -= (ItemCount - 1) * MarginSmall;
 	AvailableWidth -= MarginSmall;
 	StatusBar.VSplitLeft(MarginExtraSmall, nullptr, &StatusBar);
-	float ItemWidth = AvailableWidth / (float)ItemCount;
+	float ItemWidth = AvailableWidth / (float)std::max(1, ItemCount);
 	CUIRect StatusItemButton;
 	static std::vector<CButtonContainer *> s_pItemButtons;
 	static std::vector<CButtonContainer> s_ItemButtons;
@@ -3909,6 +4020,14 @@ void CMenus::RenderSettingsTClientInfo(CUIRect MainView)
 	}
 
 	// =======RIGHT VIEW========
+	static CScrollRegion s_InfoRightScroll;
+	CScrollRegionParams InfoScrollParams;
+	InfoScrollParams.m_ScrollUnit = TClientLiquidGlass::Px(46.0f);
+	InfoScrollParams.m_ScrollbarThickness = TClientLiquidGlass::Px(7.0f);
+	InfoScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(2.0f);
+	InfoScrollParams.m_GlassEdgeFadeSurface = -1;
+	s_InfoRightScroll.Begin(&RightView, &InfoScrollParams);
+	const float InfoRightStartY = RightView.y;
 
 	RightView.HSplitTop(HeadlineHeight, &Label, &RightView);
 	Ui()->DoLabel(&Label, TCLocalize("TClient Developers"), HeadlineFontSize, TEXTALIGN_ML);
@@ -3939,7 +4058,7 @@ void CMenus::RenderSettingsTClientInfo(CUIRect MainView)
 		Ui()->DoLabel(&Label, "SollyBunny / bun bun", LineSize, TEXTALIGN_ML);
 		if(Ui()->DoButton_FontIcon(&s_LinkButton3, FontIcon::ARROW_UP_RIGHT_FROM_SQUARE, 0, &Button, IGraphics::CORNER_ALL))
 			Client()->ViewLink("https://github.com/SollyBunny");
-		RenderDevSkin(TeeRect.Center(), 50.0f, "tuzi", "tuzi", false, 0, 0, 2, true, true, true);
+		RenderDevSkin(TeeRect.Center(), 50.0f, "tuzi", "tuzi", false, 0, 0, 2, true, true, ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
 	}
 	{
 		RightView.HSplitTop(CardSize, &DevCardRect, &RightView);
@@ -3989,7 +4108,7 @@ void CMenus::RenderSettingsTClientInfo(CUIRect MainView)
 		TCLocalize("Bind Wheel"),
 		TCLocalize("War List"),
 		TCLocalize("Chat Binds"),
-		"Ping",
+		TCLocalize("Ping", "TClient settings"),
 		TCLocalize("Info"),
 		TCLocalize("Statusbar"),
 		TCLocalize("Assets"),
@@ -4009,6 +4128,12 @@ void CMenus::RenderSettingsTClientInfo(CUIRect MainView)
 		DoButton_CheckBoxAutoVMarginAndSet(&s_aShowTabs[i], apTabNames[i], &s_aShowTabs[i], i % 2 == 0 ? &LeftSettings : &RightSettings, LineSize);
 		SetFlag(g_Config.m_TcTClientSettingsTabs, i, s_aShowTabs[i]);
 	}
+
+	CUIRect InfoRightContent = RightView;
+	InfoRightContent.y = InfoRightStartY;
+	InfoRightContent.h = std::max(0.0f, std::max(LeftSettings.y, RightSettings.y) - InfoRightStartY + MarginSmall);
+	s_InfoRightScroll.AddRect(InfoRightContent);
+	s_InfoRightScroll.End();
 
 	// RightView.HSplitTop(HeadlineHeight, &Label, &RightView);
 	// Ui()->DoLabel(&Label, TCLocalize("Integration"), HeadlineFontSize, TEXTALIGN_ML);
@@ -4133,16 +4258,22 @@ void CMenus::RenderSettingsTClientProfiles(CUIRect MainView)
 		}
 	};
 
+	const bool GlassProfiles = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	static int s_AllowDelete = 0;
 	{
 		CUIRect Top;
-		MainView.HSplitTop(160.0f, &Top, &MainView);
-		if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+		const float SettingsRowsH = 6.0f * (LineSize + MarginExtraSmall + 2.0f);
+		const float ActionsRowsH = (s_AllowDelete ? 4.0f : 2.0f) * 35.0f + LineSize + MarginExtraSmall;
+		const float PreviewRowsH = 2.0f * (LineSize + MarginSmall + 50.0f);
+		const float TopH = std::min(MainView.h * 0.56f, std::max({160.0f, SettingsRowsH, ActionsRowsH, PreviewRowsH}) + (GlassProfiles ? TClientLiquidGlass::Px(20.0f) : 0.0f));
+		MainView.HSplitTop(TopH, &Top, &MainView);
+		if(GlassProfiles)
 		{
 			TClientLiquidGlass::DrawIosGroupCard(Graphics(), Top);
 			Top.Margin(TClientLiquidGlass::Px(10.0f), &Top);
 		}
 		CUIRect Profiles, Settings, Actions;
-		Top.VSplitLeft(300.0f, &Profiles, &Top);
+		Top.VSplitLeft(std::min(Top.w * 0.42f, TClientLiquidGlass::Px(300.0f)), &Profiles, &Top);
 		{
 			CUIRect Skin;
 			Profiles.HSplitTop(LineSize, &Label, &Profiles);
@@ -4219,7 +4350,6 @@ void CMenus::RenderSettingsTClientProfiles(CUIRect MainView)
 			}
 			Actions.HSplitTop(5.0f, nullptr, &Actions);
 
-			static int s_AllowDelete;
 			DoButton_CheckBoxAutoVMarginAndSet(&s_AllowDelete, TCLocalize("Enable Deleting"), &s_AllowDelete, &Actions, LineSize);
 			Actions.HSplitTop(5.0f, nullptr, &Actions);
 
@@ -4288,7 +4418,6 @@ void CMenus::RenderSettingsTClientProfiles(CUIRect MainView)
 		}
 	}
 
-	const bool GlassProfiles = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	if(GlassProfiles)
 	{
 		TClientLiquidGlass::DrawIosGroupCard(Graphics(), MainView);
@@ -4296,13 +4425,15 @@ void CMenus::RenderSettingsTClientProfiles(CUIRect MainView)
 	}
 	const std::vector<CProfile> &ProfileList = GameClient()->m_SkinProfiles.m_Profiles;
 	static CListBox s_ListBox;
-	s_ListBox.DoStart(50.0f, ProfileList.size(), MainView.w / 200.0f, 3, s_SelectedProfile, &MainView, !GlassProfiles, IGraphics::CORNER_ALL, true);
+	const int ProfilesPerRow = std::max(1, (int)(MainView.w / (GlassProfiles ? TClientLiquidGlass::Px(200.0f) : 200.0f)));
+	s_ListBox.DoStart(GlassProfiles ? TClientLiquidGlass::Px(50.0f) : 50.0f, ProfileList.size(), ProfilesPerRow, 3, s_SelectedProfile, &MainView, !GlassProfiles, IGraphics::CORNER_ALL, true);
 
-	static bool s_Indexes[1024];
+	static std::vector<unsigned char> s_vProfileIds;
+	s_vProfileIds.resize(ProfileList.size());
 
 	for(size_t i = 0; i < ProfileList.size(); ++i)
 	{
-		CListboxItem Item = s_ListBox.DoNextItem(&s_Indexes[i], s_SelectedProfile >= 0 && (size_t)s_SelectedProfile == i);
+		CListboxItem Item = s_ListBox.DoNextItem(&s_vProfileIds[i], s_SelectedProfile >= 0 && (size_t)s_SelectedProfile == i);
 		if(!Item.m_Visible)
 			continue;
 
@@ -4415,8 +4546,9 @@ void CMenus::RenderSettingsTClientConfigs(CUIRect MainView)
 		Row.VSplitLeft(MarginSmall, nullptr, &Counter);
 
 		static CButtonContainer s_ApplyBtn, s_ClearBtn;
-		int DisabledStyle = ChangesCount > 0 ? 0 : -1;
-		const bool ApplyClicked = DoButton_Menu(&s_ApplyBtn, Localize("Apply Changes"), DisabledStyle, &ApplyBtn);
+		const int ApplyStyle = ChangesCount > 0 ? 1 : -1;
+		const int DisabledStyle = ChangesCount > 0 ? 0 : -1;
+		const bool ApplyClicked = DoButton_Menu(&s_ApplyBtn, Localize("Apply Changes"), ApplyStyle, &ApplyBtn);
 		if(ChangesCount > 0 && ApplyClicked)
 		{
 			// NOLINTBEGIN(bugprone-nondeterministic-pointer-iteration-order)
@@ -4668,7 +4800,11 @@ void CMenus::RenderSettingsTClientConfigs(CUIRect MainView)
 			Below.HSplitTop(TClientLiquidGlass::Px(2.0f), nullptr, &Below);
 			Help = Below;
 			Help.VSplitLeft(TClientLiquidGlass::Px(10.0f), nullptr, &Help);
-			const CLabelResult LabelResult = Ui()->DoLabel(&Help, pLocalizedHelp, TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML);
+			Help.VSplitRight(TClientLiquidGlass::Px(6.0f), &Help, nullptr);
+			SLabelProperties HelpProps;
+			HelpProps.m_MaxWidth = Help.w;
+			HelpProps.m_EllipsisAtEnd = true;
+			const CLabelResult LabelResult = Ui()->DoLabel(&Help, pLocalizedHelp, TClientLiquidGlass::Px(11.0f), TEXTALIGN_ML, HelpProps);
 			if(LabelResult.m_Truncated)
 				GameClient()->m_Tooltips.DoToolTip(pVar, &Help, pLocalizedHelp);
 		}
@@ -4976,6 +5112,15 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 			LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
 		}
 
+	const auto DoWrappedNote = [&](CUIRect &Col, const char *pNoteText, float NoteFontSize) {
+		const float MaxW = std::max(40.0f, Col.w);
+		const STextBoundingBox Box = TextRender()->TextBoundingBox(NoteFontSize, pNoteText, -1, MaxW);
+		Col.HSplitTop(std::max(LineSize, Box.m_H + 4.0f), &Label, &Col);
+		SLabelProperties NoteProps;
+		NoteProps.m_MaxWidth = Label.w;
+		Ui()->DoLabel(&Label, pNoteText, NoteFontSize, TEXTALIGN_TL, NoteProps);
+	};
+
 	{
 		CTClient &TC = GameClient()->m_TClient;
 		char aLine[256];
@@ -5029,8 +5174,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 			TC.UpdateInstallAndRestart();
 
 		LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
-		LeftView.HSplitTop(LineSize, &Label, &LeftView);
-		Ui()->DoLabel(&Label, TCLocalize("Updates are downloaded from the public GitHub releases of this client. Your config, demos and custom fonts are not touched."), EditBoxFontSize, TEXTALIGN_TL);
+		DoWrappedNote(LeftView, TCLocalize("Updates are downloaded from the public GitHub releases of this client. Your config, demos and custom fonts are not touched."), EditBoxFontSize);
 	}
 
 	// 落水榜（默认关闭）：只统计 落水/救援/钩人
@@ -5049,8 +5193,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 		Ui()->DoScrollbarOption(&g_Config.m_TcDrownBoardOpacity, &g_Config.m_TcDrownBoardOpacity, &Button, TCLocalize("Board opacity"), 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
 		LeftView.HSplitTop(LiquidGlass ? TClientLiquidGlass::Px(24.0f) : LineSize, &Button, &LeftView);
 		Ui()->DoScrollbarOption(&g_Config.m_TcDrownBoardScale, &g_Config.m_TcDrownBoardScale, &Button, TCLocalize("Drown board scale"), 50, 200, &CUi::ms_LinearScrollbarScale, 0, "%");
-		LeftView.HSplitTop(LineSize, &Label, &LeftView);
-	Ui()->DoLabel(&Label, TCLocalize("Counts drownings, saves (the tee leaves freeze) and player hooks for your DDRace team. Only shown on Gores maps."), EditBoxFontSize, TEXTALIGN_TL);
+		DoWrappedNote(LeftView, TCLocalize("Counts drownings, saves (the tee leaves freeze) and player hooks for your DDRace team. Only shown on Gores maps."), EditBoxFontSize);
 
 	// Keep the preference accessible offline, even without a Gores connection.
 	if((Client()->State() != IClient::STATE_ONLINE && Client()->State() != IClient::STATE_DEMOPLAYBACK) || GameClient()->m_TClient.IsGoresGameMode())
@@ -5066,8 +5209,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 			DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcMapProgressFollowAccent, TCLocalize("Follow the interface accent color"), &g_Config.m_TcMapProgressFollowAccent, &LeftView, LineSize);
 			LeftView.HSplitTop(LineSize, &Button, &LeftView);
 			Ui()->DoScrollbarOption(&g_Config.m_TcMapProgressFontSize, &g_Config.m_TcMapProgressFontSize, &Button, TCLocalize("Font size"), 50, 200, &CUi::ms_LinearScrollbarScale, 0, "%");
-			LeftView.HSplitTop(LineSize, &Label, &LeftView);
-			Ui()->DoLabel(&Label, TCLocalize("On Gores, shows your finish progress or that of the player you are watching. No target or route: --."), EditBoxFontSize, TEXTALIGN_TL);
+			DoWrappedNote(LeftView, TCLocalize("On Gores, shows your finish progress or that of the player you are watching. No target or route: --."), EditBoxFontSize);
 		}
 	}
 
@@ -5094,8 +5236,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	Ui()->DoLabel(&Label, TCLocalize("Spectator"), HeadlineFontSize, TEXTALIGN_ML);
 	LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_TcSpectatorFriendsFirst, TCLocalize("Show friends as a separate group in the spectator selector"), &g_Config.m_TcSpectatorFriendsFirst, &LeftView, LineSize);
-	LeftView.HSplitTop(LineSize, &Label, &LeftView);
-	Ui()->DoLabel(&Label, TCLocalize("Friends are listed first with their own group title, then everyone else."), EditBoxFontSize, TEXTALIGN_TL);
+	DoWrappedNote(LeftView, TCLocalize("Friends are listed first with their own group title, then everyone else."), EditBoxFontSize);
 
 	LeftView.HSplitTop(MarginBetweenSections, nullptr, &LeftView);
 	LeftView.HSplitTop(HeadlineHeight, &Label, &LeftView);
@@ -5110,8 +5251,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	Ui()->DoLabel(&Label, TCLocalize("Client badge"), HeadlineFontSize, TEXTALIGN_ML);
 	LeftView.HSplitTop(MarginSmall, nullptr, &LeftView);
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_MeClientBadge, TCLocalize("Show a penguin next to TClient players on the scoreboard"), &g_Config.m_MeClientBadge, &LeftView, LineSize);
-	LeftView.HSplitTop(LineSize, &Label, &LeftView);
-	Ui()->DoLabel(&Label, TCLocalize("TClient identity is always broadcast so other TClient users can recognise you; this option only controls whether you see the penguin."), EditBoxFontSize, TEXTALIGN_TL);
+	DoWrappedNote(LeftView, TCLocalize("TClient identity is always broadcast so other TClient users can recognise you; this option only controls whether you see the penguin."), EditBoxFontSize);
 
 	// [STEAM-HIDE] Steam 隐藏：不连 Steam，好友列表不再显示"正在玩"
 	LeftView.HSplitTop(MarginBetweenSections, nullptr, &LeftView);
@@ -5131,8 +5271,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 			GameClient()->Echo(TCLocalize("Steam reconnect failed; restart the client to connect again"));
 		}
 	}
-	LeftView.HSplitTop(LineSize, &Label, &LeftView);
-	Ui()->DoLabel(&Label, TCLocalize("Unchecking reconnects Steam immediately; if Steam is unavailable, restart the client."), EditBoxFontSize, TEXTALIGN_TL);
+	DoWrappedNote(LeftView, TCLocalize("Unchecking reconnects Steam immediately; if Steam is unavailable, restart the client."), EditBoxFontSize);
 
 	RightView.HSplitTop(HeadlineHeight, &Label, &RightView);
 	Ui()->DoLabel(&Label, TCLocalize("Message muting"), HeadlineFontSize, TEXTALIGN_ML);
@@ -5145,8 +5284,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_MeMuteFinishFeed, TCLocalize("Mute finish feed"), &g_Config.m_MeMuteFinishFeed, &RightView, LineSize);
 
 	RightView.HSplitTop(MarginSmall, nullptr, &RightView);
-	RightView.HSplitTop(LineSize * 3, &Label, &RightView);
-	Ui()->DoLabel(&Label, TCLocalize("Console commands: me_mute_team_chat / me_mute_whisper / me_mute_system_chat / me_mute_kill_feed / me_mute_finish_feed"), EditBoxFontSize, TEXTALIGN_TL);
+	DoWrappedNote(RightView, TCLocalize("Console commands: me_mute_team_chat / me_mute_whisper / me_mute_system_chat / me_mute_kill_feed / me_mute_finish_feed"), EditBoxFontSize);
 
 	// ***** 主播模式（2026-11-21 与客户端更新换位）***** //
 	RightView.HSplitTop(MarginBetweenSections, nullptr, &RightView);
@@ -5160,8 +5298,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	DoButton_CheckBoxAutoVMarginAndSet(&g_Config.m_MeStreamerHideSkins, TCLocalize("Non-friends use default skin"), &g_Config.m_MeStreamerHideSkins, &RightView, LineSize);
 	// 国旗不再是子开关：主播模式开启时始终不画（含记分板、名牌、服务器浏览器、
 	// 皮肤资料卡），避免"开了主播模式国旗还露"。
-	RightView.HSplitTop(LineSize, &Label, &RightView);
-	Ui()->DoLabel(&Label, TCLocalize("Country flags are always hidden while streamer mode is on"), FontSize, TEXTALIGN_ML);
+	DoWrappedNote(RightView, TCLocalize("Country flags are always hidden while streamer mode is on"), FontSize);
 
 	RightView.HSplitTop(MarginSmall, nullptr, &RightView);
 	if(RightView.w >= 280.0f)
@@ -5180,8 +5317,7 @@ void CMenus::RenderSettingsMe(CUIRect MainView)
 	Ui()->DoEditBox(&s_WordsFile, &Button, EditBoxFontSize);
 
 	RightView.HSplitTop(MarginSmall, nullptr, &RightView);
-	RightView.HSplitTop(LineSize, &Label, &RightView);
-	Ui()->DoLabel(&Label, TCLocalize("You and your friends are never hidden. Sub-options only apply while the master switch is on."), EditBoxFontSize, TEXTALIGN_TL);
+	DoWrappedNote(RightView, TCLocalize("You and your friends are never hidden. Sub-options only apply while the master switch is on."), EditBoxFontSize);
 
 	// The columns' remaining height may be negative after scrolling; only their consumed height is content.
 	// （冻结卡锤/卡钩高亮已于 2026-11-21 迁到 ME → 视觉页。）

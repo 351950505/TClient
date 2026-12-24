@@ -1317,6 +1317,15 @@ No matching settings
 Stack Tee
 == 疊 Tee
 
+Diff:
+== 差:
+
+L %.2f
+== 左 %.2f
+
+R %.2f
+== 右 %.2f
+
 Stack Tee hint toggle key
 == 疊 Tee 提示按鍵
 

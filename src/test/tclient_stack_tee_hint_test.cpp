@@ -126,3 +126,85 @@ TEST(ClientStackTeeHint, PlayerCollisionMatchesCharacterCoreGates)
 	EXPECT_FALSE(tclient_stack_tee::CanPlayersCollide(true, false, Normal, Normal));
 	EXPECT_TRUE(tclient_stack_tee::CanPlayersCollide(true, false, Super, Solo));
 }
+
+TEST(ClientStackTeeHint, NearbyRangeMatchesOneTileOnBothSides)
+{
+	EXPECT_FLOAT_EQ(tclient_stack_tee::NEARBY_MAX_X_TILES, 1.0f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::NEARBY_MAX_X_WORLD, 32.0f);
+
+	EXPECT_TRUE(tclient_stack_tee::IsWithinNearbyXRange(320.0f, 320.0f));
+	EXPECT_TRUE(tclient_stack_tee::IsWithinNearbyXRange(320.0f, 320.0f + 32.0f));
+	EXPECT_TRUE(tclient_stack_tee::IsWithinNearbyXRange(320.0f, 320.0f - 32.0f));
+	EXPECT_FALSE(tclient_stack_tee::IsWithinNearbyXRange(320.0f, 320.0f + 32.5f));
+	EXPECT_FALSE(tclient_stack_tee::IsWithinNearbyXRange(320.0f, 320.0f - 33.0f));
+	EXPECT_FALSE(tclient_stack_tee::IsWithinNearbyXRange(320.0f, 320.0f, -1.0f));
+}
+
+TEST(ClientStackTeeHint, WorldXToHudTileXMatchesHudTwoDecimalRounding)
+{
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldXToHudTileX(320.0f), 10.0f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldXToHudTileX(4556.0f), 142.38f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldXToHudTileX(4555.0f), 142.34f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldXToHudTileX(-16.0f), -0.5f);
+}
+
+TEST(ClientStackTeeHint, WorldDeltaXToHudTileOffsetNeverShowsZeroWhenUnaligned)
+{
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldDeltaXToHudTileOffset(320, 320), 0.0f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldDeltaXToHudTileOffset(320, 321), 0.03f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldDeltaXToHudTileOffset(320, 319), -0.03f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldDeltaXToHudTileOffset(4560, 4556), -0.13f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldDeltaXToHudTileOffset(320, 352), 1.0f);
+	EXPECT_FLOAT_EQ(tclient_stack_tee::WorldDeltaXToHudTileOffset(320, 288), -1.0f);
+}
+
+TEST(ClientStackTeeHint, CandidateEligibilityRequiresFrozenBelowWithinOneTileAndClearDrop)
+{
+	const CStackTeeHintCharacter Local(true, false, 1, 320, 200.0f);
+	const CStackTeeHintCharacter FrozenNearby(true, true, 2, 344, 300.0f);
+	const CStackTeeHintCharacter FrozenTooFar(true, true, 3, 384, 300.0f);
+	const CStackTeeHintCharacter UnfrozenNearby(true, false, 4, 336, 300.0f);
+	const CStackTeeHintCharacter FrozenAbove(true, true, 5, 336, 120.0f);
+
+	EXPECT_TRUE(tclient_stack_tee::IsCandidateStackable(true, Local, FrozenNearby, 320.0f, 344.0f, [] { return true; }));
+	EXPECT_FALSE(tclient_stack_tee::IsCandidateStackable(false, Local, FrozenNearby, 320.0f, 344.0f, [] { return true; }));
+	EXPECT_FALSE(tclient_stack_tee::IsCandidateStackable(true, Local, FrozenNearby, 320.0f, 344.0f, [] { return false; }));
+	EXPECT_FALSE(tclient_stack_tee::IsCandidateStackable(true, Local, FrozenTooFar, 320.0f, 384.0f, [] { return true; }));
+	EXPECT_FALSE(tclient_stack_tee::IsCandidateStackable(true, Local, UnfrozenNearby, 320.0f, 336.0f, [] { return true; }));
+	EXPECT_FALSE(tclient_stack_tee::IsCandidateStackable(true, Local, FrozenAbove, 320.0f, 336.0f, [] { return true; }));
+}
+
+TEST(ClientStackTeeHint, SortTargetsPrefersAlignedThenClosestXThenClosestY)
+{
+	tclient_stack_tee::SStackTeeTarget Far;
+	Far.m_ClientId = 5;
+	Far.m_DeltaXWorld = 80.0f;
+	Far.m_PosY = 260.0f;
+	Far.m_Aligned = false;
+
+	tclient_stack_tee::SStackTeeTarget NearLower;
+	NearLower.m_ClientId = 2;
+	NearLower.m_DeltaXWorld = -20.0f;
+	NearLower.m_PosY = 340.0f;
+	NearLower.m_Aligned = false;
+
+	tclient_stack_tee::SStackTeeTarget NearUpper;
+	NearUpper.m_ClientId = 4;
+	NearUpper.m_DeltaXWorld = 20.0f;
+	NearUpper.m_PosY = 280.0f;
+	NearUpper.m_Aligned = false;
+
+	tclient_stack_tee::SStackTeeTarget Aligned;
+	Aligned.m_ClientId = 9;
+	Aligned.m_DeltaXWorld = 0.0f;
+	Aligned.m_PosY = 400.0f;
+	Aligned.m_Aligned = true;
+
+	std::vector<tclient_stack_tee::SStackTeeTarget> vTargets = {Far, NearLower, NearUpper, Aligned};
+	tclient_stack_tee::SortTargets(vTargets);
+	ASSERT_EQ(vTargets.size(), 4u);
+	EXPECT_EQ(vTargets[0].m_ClientId, 9);
+	EXPECT_EQ(vTargets[1].m_ClientId, 4);
+	EXPECT_EQ(vTargets[2].m_ClientId, 2);
+	EXPECT_EQ(vTargets[3].m_ClientId, 5);
+}

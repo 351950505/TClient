@@ -12,6 +12,139 @@
 
 static constexpr int PICKUP_PHYSICS_RADIUS = 14;
 
+void CPickup::ApplyToCharacter(CGameWorld *pGameWorld, CCharacter *pChr, vec2 Pos, int Type, int Subtype, int Layer, int Number)
+{
+	if(!pGameWorld || !pChr)
+		return;
+	if(pGameWorld->m_WorldConfig.m_IsVanilla && distance(Pos, pChr->m_Pos) >= (ms_PickupPhysicsRadius + ms_CollisionExtraSize) * 2) // pickup distance is shorter on vanilla due to using ClosestEntity
+		return;
+	if(Layer == LAYER_SWITCH && Number > 0 && Number < (int)pGameWorld->Switchers().size() && !pGameWorld->Switchers()[Number].m_aStatus[pChr->Team()])
+		return;
+
+	bool CreateSound = false;
+	// player picked us up, is someone was hooking us, let them go
+	switch(Type)
+	{
+	case POWERUP_FREEZE:
+		if(!pGameWorld->m_WorldConfig.m_PredictDDRace)
+			return;
+		if(pChr->Freeze())
+			pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_HEALTH, pChr->GetCid());
+		break;
+
+	case POWERUP_ARMOR:
+		if(!pGameWorld->m_WorldConfig.m_IsDDRace || !pGameWorld->m_WorldConfig.m_PredictDDRace)
+			return;
+		if(pChr->IsSuper())
+			return;
+		for(int j = WEAPON_SHOTGUN; j < NUM_WEAPONS; j++)
+		{
+			if(pChr->GetWeaponGot(j))
+			{
+				pChr->SetWeaponGot(j, false);
+				pChr->SetWeaponAmmo(j, 0);
+				CreateSound = true;
+			}
+		}
+		pChr->SetNinjaActivationDir(vec2(0, 0));
+		pChr->SetNinjaActivationTick(-500);
+		pChr->SetNinjaCurrentMoveTime(0);
+		if(CreateSound)
+		{
+			pChr->SetLastWeapon(WEAPON_GUN);
+			pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
+		}
+		if(pChr->GetActiveWeapon() >= WEAPON_SHOTGUN)
+			pChr->SetActiveWeapon(WEAPON_HAMMER);
+		break;
+
+	case POWERUP_ARMOR_SHOTGUN:
+		if(!pGameWorld->m_WorldConfig.m_IsDDRace || !pGameWorld->m_WorldConfig.m_PredictDDRace)
+			return;
+		if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
+			return;
+		if(pChr->GetWeaponGot(WEAPON_SHOTGUN))
+		{
+			pChr->SetWeaponGot(WEAPON_SHOTGUN, false);
+			pChr->SetWeaponAmmo(WEAPON_SHOTGUN, 0);
+			pChr->SetLastWeapon(WEAPON_GUN);
+			pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
+		}
+		if(pChr->GetActiveWeapon() == WEAPON_SHOTGUN)
+			pChr->SetActiveWeapon(WEAPON_HAMMER);
+		break;
+
+	case POWERUP_ARMOR_GRENADE:
+		if(!pGameWorld->m_WorldConfig.m_IsDDRace || !pGameWorld->m_WorldConfig.m_PredictDDRace)
+			return;
+		if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
+			return;
+		if(pChr->GetWeaponGot(WEAPON_GRENADE))
+		{
+			pChr->SetWeaponGot(WEAPON_GRENADE, false);
+			pChr->SetWeaponAmmo(WEAPON_GRENADE, 0);
+			pChr->SetLastWeapon(WEAPON_GUN);
+			pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
+		}
+		if(pChr->GetActiveWeapon() == WEAPON_GRENADE)
+			pChr->SetActiveWeapon(WEAPON_HAMMER);
+		break;
+
+	case POWERUP_ARMOR_NINJA:
+		if(!pGameWorld->m_WorldConfig.m_IsDDRace || !pGameWorld->m_WorldConfig.m_PredictDDRace)
+			return;
+		if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
+			return;
+		pChr->SetNinjaActivationDir(vec2(0, 0));
+		pChr->SetNinjaActivationTick(-500);
+		pChr->SetNinjaCurrentMoveTime(0);
+		break;
+
+	case POWERUP_ARMOR_LASER:
+		if(!pGameWorld->m_WorldConfig.m_IsDDRace || !pGameWorld->m_WorldConfig.m_PredictDDRace)
+			return;
+		if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
+			return;
+		if(pChr->GetWeaponGot(WEAPON_LASER))
+		{
+			pChr->SetWeaponGot(WEAPON_LASER, false);
+			pChr->SetWeaponAmmo(WEAPON_LASER, 0);
+			pChr->SetLastWeapon(WEAPON_GUN);
+			pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
+		}
+		if(pChr->GetActiveWeapon() == WEAPON_LASER)
+			pChr->SetActiveWeapon(WEAPON_HAMMER);
+		break;
+
+	case POWERUP_WEAPON:
+		if(Subtype >= 0 && Subtype < NUM_WEAPONS && (!pChr->GetWeaponGot(Subtype) || pChr->GetWeaponAmmo(Subtype) != -1))
+		{
+			pChr->GiveWeapon(Subtype);
+
+			if(pGameWorld->m_WorldConfig.m_IsDDRace && pGameWorld->m_WorldConfig.m_PredictDDRace)
+			{
+				if(Subtype == WEAPON_GRENADE)
+					pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_GRENADE, pChr->GetCid());
+				else if(Subtype == WEAPON_SHOTGUN)
+					pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_SHOTGUN, pChr->GetCid());
+				else if(Subtype == WEAPON_LASER)
+					pGameWorld->CreatePredictedSound(Pos, SOUND_PICKUP_SHOTGUN, pChr->GetCid());
+			}
+		}
+		break;
+
+	case POWERUP_NINJA:
+	{
+		// activate ninja on target player
+		pChr->GiveNinja();
+		break;
+	}
+
+	default:
+		break;
+	};
+}
+
 void CPickup::Tick()
 {
 	Move();
@@ -22,134 +155,7 @@ void CPickup::Tick()
 	{
 		auto *pChr = static_cast<CCharacter *>(apEnts[i]);
 		if(pChr)
-		{
-			if(GameWorld()->m_WorldConfig.m_IsVanilla && distance(m_Pos, pChr->m_Pos) >= (GetProximityRadius() + ms_CollisionExtraSize) * 2) // pickup distance is shorter on vanilla due to using ClosestEntity
-				continue;
-			if(m_Layer == LAYER_SWITCH && m_Number > 0 && m_Number < (int)Switchers().size() && !Switchers()[m_Number].m_aStatus[pChr->Team()])
-				continue;
-			bool CreateSound = false;
-			// player picked us up, is someone was hooking us, let them go
-			switch(m_Type)
-			{
-			case POWERUP_FREEZE:
-				if(!GameWorld()->m_WorldConfig.m_PredictDDRace)
-					continue;
-				if(pChr->Freeze())
-					GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_HEALTH, pChr->GetCid());
-				break;
-
-			case POWERUP_ARMOR:
-				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
-					continue;
-				if(pChr->IsSuper())
-					continue;
-				for(int j = WEAPON_SHOTGUN; j < NUM_WEAPONS; j++)
-				{
-					if(pChr->GetWeaponGot(j))
-					{
-						pChr->SetWeaponGot(j, false);
-						pChr->SetWeaponAmmo(j, 0);
-						CreateSound = true;
-					}
-				}
-				pChr->SetNinjaActivationDir(vec2(0, 0));
-				pChr->SetNinjaActivationTick(-500);
-				pChr->SetNinjaCurrentMoveTime(0);
-				if(CreateSound)
-				{
-					pChr->SetLastWeapon(WEAPON_GUN);
-					GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
-				}
-				if(pChr->GetActiveWeapon() >= WEAPON_SHOTGUN)
-					pChr->SetActiveWeapon(WEAPON_HAMMER);
-				break;
-
-			case POWERUP_ARMOR_SHOTGUN:
-				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
-					continue;
-				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
-					continue;
-				if(pChr->GetWeaponGot(WEAPON_SHOTGUN))
-				{
-					pChr->SetWeaponGot(WEAPON_SHOTGUN, false);
-					pChr->SetWeaponAmmo(WEAPON_SHOTGUN, 0);
-					pChr->SetLastWeapon(WEAPON_GUN);
-					GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
-				}
-				if(pChr->GetActiveWeapon() == WEAPON_SHOTGUN)
-					pChr->SetActiveWeapon(WEAPON_HAMMER);
-				break;
-
-			case POWERUP_ARMOR_GRENADE:
-				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
-					continue;
-				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
-					continue;
-				if(pChr->GetWeaponGot(WEAPON_GRENADE))
-				{
-					pChr->SetWeaponGot(WEAPON_GRENADE, false);
-					pChr->SetWeaponAmmo(WEAPON_GRENADE, 0);
-					pChr->SetLastWeapon(WEAPON_GUN);
-					GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
-				}
-				if(pChr->GetActiveWeapon() == WEAPON_GRENADE)
-					pChr->SetActiveWeapon(WEAPON_HAMMER);
-				break;
-
-			case POWERUP_ARMOR_NINJA:
-				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
-					continue;
-				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
-					continue;
-				pChr->SetNinjaActivationDir(vec2(0, 0));
-				pChr->SetNinjaActivationTick(-500);
-				pChr->SetNinjaCurrentMoveTime(0);
-				break;
-
-			case POWERUP_ARMOR_LASER:
-				if(!GameWorld()->m_WorldConfig.m_IsDDRace || !GameWorld()->m_WorldConfig.m_PredictDDRace)
-					continue;
-				if(pChr->Team() == pChr->TeamsCore()->TeamSuper())
-					continue;
-				if(pChr->GetWeaponGot(WEAPON_LASER))
-				{
-					pChr->SetWeaponGot(WEAPON_LASER, false);
-					pChr->SetWeaponAmmo(WEAPON_LASER, 0);
-					pChr->SetLastWeapon(WEAPON_GUN);
-					GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_ARMOR, pChr->GetCid());
-				}
-				if(pChr->GetActiveWeapon() == WEAPON_LASER)
-					pChr->SetActiveWeapon(WEAPON_HAMMER);
-				break;
-
-			case POWERUP_WEAPON:
-				if(m_Subtype >= 0 && m_Subtype < NUM_WEAPONS && (!pChr->GetWeaponGot(m_Subtype) || pChr->GetWeaponAmmo(m_Subtype) != -1))
-				{
-					pChr->GiveWeapon(m_Subtype);
-
-					if(GameWorld()->m_WorldConfig.m_IsDDRace && GameWorld()->m_WorldConfig.m_PredictDDRace)
-					{
-						if(m_Subtype == WEAPON_GRENADE)
-							GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_GRENADE, pChr->GetCid());
-						else if(m_Subtype == WEAPON_SHOTGUN)
-							GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_SHOTGUN, pChr->GetCid());
-						else if(m_Subtype == WEAPON_LASER)
-							GameWorld()->CreatePredictedSound(m_Pos, SOUND_PICKUP_SHOTGUN, pChr->GetCid());
-					}
-				}
-				break;
-
-			case POWERUP_NINJA:
-			{
-				// activate ninja on target player
-				pChr->GiveNinja();
-				break;
-			}
-
-			default:
-				break;
-			};
-		}
+			ApplyToCharacter(GameWorld(), pChr, m_Pos, m_Type, m_Subtype, m_Layer, m_Number);
 	}
 }
 

@@ -56,7 +56,7 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 
 	if(LiquidGlass)
 	{
-		TClientLiquidGlass::DrawSurface(Graphics(), TabBar, TClientLiquidGlass::ESurface::DOCK, IGraphics::CORNER_ALL, TabBar.h * 0.5f);
+		TClientLiquidGlass::DrawSegPill(Graphics(), TabBar);
 		CUIRect Inner = TabBar;
 		Inner.Margin(TClientLiquidGlass::Px(3.0f), &Inner);
 		CUIRect aRects[NUMBER_OF_APPEARANCE_TABS];
@@ -525,32 +525,35 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		SetLineSkin(3, GameClient()->m_Skins.Find("cammostripes"));
 		SetLineSkin(4, GameClient()->m_Skins.Find("beast"));
 
-		if(LiquidGlass)
-		{
-			float PreviewHeight = 0.0f;
-			auto AddPreviewHeight = [&](int LineIndex) {
-				PreviewHeight += RenderPreview(LineIndex, 0, 0, false).y;
-			};
-			if(g_Config.m_ClShowChatSystem)
-				AddPreviewHeight(PREVIEW_SYS);
-			if(!g_Config.m_ClShowChatFriends)
+			CUIRect PreviewClip = PreviewBackground;
+			if(LiquidGlass)
 			{
+				float PreviewHeight = 0.0f;
+				auto AddPreviewHeight = [&](int LineIndex) {
+					PreviewHeight += RenderPreview(LineIndex, 0, 0, false).y;
+				};
+				if(g_Config.m_ClShowChatSystem)
+					AddPreviewHeight(PREVIEW_SYS);
+				if(!g_Config.m_ClShowChatFriends)
+				{
+					if(!g_Config.m_ClShowChatTeamMembersOnly)
+						AddPreviewHeight(PREVIEW_HIGHLIGHT);
+					AddPreviewHeight(PREVIEW_TEAM);
+				}
 				if(!g_Config.m_ClShowChatTeamMembersOnly)
-					AddPreviewHeight(PREVIEW_HIGHLIGHT);
-				AddPreviewHeight(PREVIEW_TEAM);
-			}
-			if(!g_Config.m_ClShowChatTeamMembersOnly)
-				AddPreviewHeight(PREVIEW_FRIEND);
-			if(!g_Config.m_ClShowChatFriends && !g_Config.m_ClShowChatTeamMembersOnly)
-				AddPreviewHeight(PREVIEW_SPAMMER);
-			if(g_Config.m_TcShowChatClient)
-				AddPreviewHeight(PREVIEW_CLIENT);
+					AddPreviewHeight(PREVIEW_FRIEND);
+				if(!g_Config.m_ClShowChatFriends && !g_Config.m_ClShowChatTeamMembersOnly)
+					AddPreviewHeight(PREVIEW_SPAMMER);
+				if(g_Config.m_TcShowChatClient)
+					AddPreviewHeight(PREVIEW_CLIENT);
 
-			CUIRect Background = PreviewBackground;
-			Background.h = PreviewHeight + 2.0f * MarginSmall;
-			TClientLiquidGlass::DrawSurface(Graphics(), Background, TClientLiquidGlass::ESurface::CARD, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(18.0f));
-			ContentBottom = Background.y + Background.h;
-		}
+				CUIRect Background = PreviewBackground;
+				Background.h = PreviewHeight + 2.0f * MarginSmall;
+				TClientLiquidGlass::DrawIosGroupCard(Graphics(), Background);
+				ContentBottom = Background.y + Background.h;
+				PreviewClip = Background;
+			}
+			Ui()->ClipEnable(&PreviewClip);
 
 		// Backgrounds first
 		if(!g_Config.m_ClChatOld)
@@ -627,11 +630,12 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 				RenderTools()->RenderTee(pIdleState, &s_vLines[PREVIEW_SPAMMER].m_RenderInfo, EMOTE_NORMAL, vec2(1, 0.1f), vec2(X + RealTeeSizeHalved, Y + OffsetTeeY + FullHeightMinusTee / 2.0f + TWSkinUnreliableOffset));
 			Y += RenderPreview(PREVIEW_SPAMMER, X, Y).y;
 		}
-		// Client
-		if(g_Config.m_TcShowChatClient)
-			RenderPreview(PREVIEW_CLIENT, X, Y);
+			// Client
+			if(g_Config.m_TcShowChatClient)
+				RenderPreview(PREVIEW_CLIENT, X, Y);
 
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
+			Ui()->ClipDisable();
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
 	}
 	else if(m_SettingsAppearanceSubTab == APPEARANCE_TAB_NAME_PLATE)
 	{
@@ -792,11 +796,14 @@ void CMenus::RenderSettingsAppearance(CUIRect MainView)
 		static CButtonContainer s_HookCollNoCollResetId, s_HookCollHookableCollResetId, s_HookCollTeeCollResetId, s_HookCollTipColorResetId;
 		static int s_HookCollToolTip;
 
-		Ui()->DoLabel_AutoLineSize(Localize("Colors of the hook collision line:"), 13.0f,
-			TEXTALIGN_ML, &LeftView, HeadlineHeight);
+			const CUIRect HookCollTitleStart = LeftView;
+			Ui()->DoLabel_AutoLineSize(Localize("Colors of the hook collision line:"), 13.0f,
+				TEXTALIGN_ML, &LeftView, HeadlineHeight);
+			CUIRect HookCollTitleRect = HookCollTitleStart;
+			HookCollTitleRect.h = std::max(HeadlineHeight, LeftView.y - HookCollTitleStart.y);
 
-		Ui()->DoButtonLogic(&s_HookCollToolTip, 0, &LeftView, BUTTONFLAG_NONE); // Just for the tooltip, result ignored
-		GameClient()->m_Tooltips.DoToolTip(&s_HookCollToolTip, &LeftView, Localize("Your movements are not taken into account when calculating the line colors"));
+			Ui()->DoButtonLogic(&s_HookCollToolTip, 0, &HookCollTitleRect, BUTTONFLAG_NONE); // Just for the tooltip, result ignored
+			GameClient()->m_Tooltips.DoToolTip(&s_HookCollToolTip, &HookCollTitleRect, Localize("Your movements are not taken into account when calculating the line colors"));
 		DoLine_ColorPicker(&s_HookCollNoCollResetId, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &LeftView, Localize("When nothing is hookable", "Hook collision line color"), &g_Config.m_ClHookCollColorNoColl, ColorRGBA(1.0f, 0.0f, 0.0f, 1.0f), false);
 		DoLine_ColorPicker(&s_HookCollHookableCollResetId, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &LeftView, Localize("When something is hookable", "Hook collision line color"), &g_Config.m_ClHookCollColorHookableColl, ColorRGBA(130.0f / 255.0f, 232.0f / 255.0f, 160.0f / 255.0f, 1.0f), false);
 		DoLine_ColorPicker(&s_HookCollTeeCollResetId, ColorPickerLineSize, ColorPickerLabelSize, ColorPickerLineSpacing, &LeftView, Localize("When a Tee is hookable", "Hook collision line color"), &g_Config.m_ClHookCollColorTeeColl, ColorRGBA(1.0f, 1.0f, 0.0f, 1.0f), false);

@@ -426,9 +426,9 @@ void CMenusStart::RenderLiquidGlassStartMenu(CUIRect MainView)
 			Card.HSplitTop(VersionHeight, &Version, &Card);
 			char aVersion[128];
 #if defined(CONF_AUTOUPDATE)
-			if(GameClient()->m_TClient.NeedUpdate())
-				str_format(aVersion, sizeof(aVersion), "v%s · %s", TCLIENT_APP_VERSION, Localize("Update available"));
-			else
+				if(GameClient()->m_TClient.NeedUpdate())
+					str_format(aVersion, sizeof(aVersion), "v%s · %s", TCLIENT_APP_VERSION, TCLocalize("Update available"));
+				else
 				str_format(aVersion, sizeof(aVersion), "v%s", TCLIENT_APP_VERSION);
 #else
 			str_format(aVersion, sizeof(aVersion), "v%s", TCLIENT_APP_VERSION);
@@ -503,42 +503,53 @@ void CMenusStart::RenderLiquidGlassStartMenu(CUIRect MainView)
 				static CButtonContainer s_Reconnect;
 				const bool ReconnectHot = Ui()->HotItem() == &s_Reconnect;
 				const CUIRect ReconnectDraw = TClientLiquidGlass::ScaleRectCenter(ReconnectPill, TClientLiquidGlass::SamplePressScale(&s_Reconnect, Ui()->CheckActiveItem(&s_Reconnect), ReconnectHot));
-					TClientLiquidGlass::DrawAccent(Graphics(), ReconnectDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
-					if(ReconnectHot)
-						ReconnectDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.12f), IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
-					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
-					Ui()->DoLabel(&ReconnectDraw, TCLocalize("Reconnect"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC);
-					TextRender()->TextColor(TextRender()->DefaultTextColor());
-				if(Ui()->DoButtonLogic(&s_Reconnect, 0, &ReconnectPill, BUTTONFLAG_LEFT))
-					Client()->Connect(g_Config.m_UiServerAddress);
-				Card.HSplitTop(Gap, nullptr, &Card);
-			}
+						TClientLiquidGlass::DrawAccent(Graphics(), ReconnectDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ReconnectDraw.h / 2.0f);
+						if(ReconnectHot)
+							TClientLiquidGlass::DrawHoverSpecular(Graphics(), ReconnectDraw, ReconnectDraw.h / 2.0f, 0.9f);
+						TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+						SLabelProperties ReconnectProps;
+						ReconnectProps.m_MaxWidth = std::max(0.0f, ReconnectDraw.w - TClientLiquidGlass::Px(10.0f));
+						ReconnectProps.m_EllipsisAtEnd = true;
+						Ui()->DoLabel(&ReconnectDraw, TCLocalize("Reconnect"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC, ReconnectProps);
+						TextRender()->TextColor(TextRender()->DefaultTextColor());
+					if(Ui()->DoButtonLogic(&s_Reconnect, 0, &ReconnectPill, BUTTONFLAG_LEFT))
+						Client()->Connect(g_Config.m_UiServerAddress);
+					Card.HSplitTop(Gap, nullptr, &Card);
+				}
 
-			// 主按钮：cta-primary 46px 高、16px 圆角、135° 渐变
-			Card.HSplitTop(CTAHeight, &Button, &Card);
-			static CButtonContainer s_Play;
-			const bool PlayHot = Ui()->HotItem() == &s_Play;
-			const CUIRect PlayDraw = TClientLiquidGlass::ScaleRectCenter(Button, TClientLiquidGlass::SamplePressScale(&s_Play, Ui()->CheckActiveItem(&s_Play), PlayHot));
-			TClientLiquidGlass::DrawAccent(Graphics(), PlayDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
-			if(PlayHot)
-				PlayDraw.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
-			{
-				CUIRect Label = PlayDraw;
-				Label.VMargin(TClientLiquidGlass::Px(18.0f), &Label);
-				CUIRect Right;
-				Label.VSplitRight(TClientLiquidGlass::Px(150.0f), &Label, &Right);
-				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
-				Ui()->DoLabel(&Label, TCLocalize("Browse servers"), TClientLiquidGlass::Px(14.0f), TEXTALIGN_ML);
-				const int NumServers = ServerBrowser()->NumSortedServers();
-				char aRight[64];
-				if(NumServers > 0)
-					str_format(aRight, sizeof(aRight), "%s %d →", TCLocalize("Loaded"), NumServers);
-				else
-					str_copy(aRight, "→");
-				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.90f));
-				Ui()->DoLabel(&Right, aRight, TClientLiquidGlass::Px(11.5f), TEXTALIGN_MR);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
-			}
+				// 主按钮：cta-primary 46px 高、16px 圆角、135° 渐变
+				Card.HSplitTop(CTAHeight, &Button, &Card);
+				static CButtonContainer s_Play;
+				const bool PlayHot = Ui()->HotItem() == &s_Play;
+				const CUIRect PlayDraw = TClientLiquidGlass::ScaleRectCenter(Button, TClientLiquidGlass::SamplePressScale(&s_Play, Ui()->CheckActiveItem(&s_Play), PlayHot));
+				TClientLiquidGlass::DrawAccent(Graphics(), PlayDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(16.0f));
+				if(PlayHot)
+					TClientLiquidGlass::DrawHoverSpecular(Graphics(), PlayDraw, TClientLiquidGlass::Px(16.0f), 0.9f);
+				{
+					CUIRect Label = PlayDraw;
+					Label.VMargin(TClientLiquidGlass::Px(18.0f), &Label);
+					const int NumServers = ServerBrowser()->NumSortedServers();
+					char aRight[64];
+					if(NumServers > 0)
+						str_format(aRight, sizeof(aRight), "%s %d →", TCLocalize("Loaded"), NumServers);
+					else
+						str_copy(aRight, "→");
+					const float RightFont = TClientLiquidGlass::Px(11.5f);
+					const float RightW = std::min(Label.w * 0.48f, TextRender()->TextWidth(RightFont, aRight) + TClientLiquidGlass::Px(10.0f));
+					CUIRect Right;
+					Label.VSplitRight(RightW, &Label, &Right);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+					SLabelProperties BrowseProps;
+					BrowseProps.m_MaxWidth = std::max(0.0f, Label.w - TClientLiquidGlass::Px(4.0f));
+					BrowseProps.m_EllipsisAtEnd = true;
+					Ui()->DoLabel(&Label, TCLocalize("Browse servers"), TClientLiquidGlass::Px(14.0f), TEXTALIGN_ML, BrowseProps);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 0.90f));
+					SLabelProperties RightProps;
+					RightProps.m_MaxWidth = std::max(0.0f, Right.w);
+					RightProps.m_EllipsisAtEnd = true;
+					Ui()->DoLabel(&Right, aRight, RightFont, TEXTALIGN_MR, RightProps);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
+				}
 		if(Ui()->DoButtonLogic(&s_Play, 0, &Button, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER) || CheckHotKey(KEY_P))
 		{
 			const int Page = g_Config.m_UiPage >= CMenus::PAGE_INTERNET && g_Config.m_UiPage <= CMenus::PAGE_FAVORITE_COMMUNITY_5 ? g_Config.m_UiPage : CMenus::PAGE_INTERNET;

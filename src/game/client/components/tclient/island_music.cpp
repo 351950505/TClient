@@ -118,6 +118,8 @@ public:
 	float m_NextLyricMaxW = -1.0f;
 	std::string m_NextLyricText;
 	std::string m_SongFitKey;          // 无词态歌名 FitText 缓存键
+	std::string m_SongFitFace;
+	float m_SongFitSize = -1.0f;
 	float m_SongFitMaxW = -1.0f;
 	std::string m_SongFitText;
 	// 常量/有界短串宽度缓存(2026-11-09):TextWidth 走的是全量字形布局
@@ -644,6 +646,29 @@ public:
 	std::map<SShapeKey, IGraphics::CTextureHandle> m_ShapeCache;
 	// 投影专用缓存：键里带扩边量，和实体形状缓存分开，避免键空间互相污染。
 	std::map<SShapeKey, IGraphics::CTextureHandle> m_ShadowCache;
+
+	void ReleaseGpuTextures()
+	{
+		if(m_pGraphics)
+		{
+			for(auto &Entry : m_ShapeCache)
+			{
+				if(Entry.second.IsValid())
+					m_pGraphics->UnloadTexture(&Entry.second);
+			}
+			for(auto &Entry : m_ShadowCache)
+			{
+				if(Entry.second.IsValid())
+					m_pGraphics->UnloadTexture(&Entry.second);
+			}
+			if(m_CoverTextureValid && m_CoverTexture.IsValid())
+				m_pGraphics->UnloadTexture(&m_CoverTexture);
+		}
+		m_ShapeCache.clear();
+		m_ShadowCache.clear();
+		m_CoverTextureValid = false;
+		m_LoadedCoverKey.clear();
+	}
 
 	static bool ShapeCovers(float Px, float Py, float W, float H, float R, int Corners)
 	{
@@ -3778,6 +3803,27 @@ public:
 		// nearest atlas size, so glyphs came out soft and the rim looked fuzzy.
 		// Rendering in real screen pixels (1 unit == 1 px) keeps glyph sizes
 		// integral and makes every hairline exactly as wide as it says.
+		const CScreenRect PrevScreen = m_pGraphics->GetScreen();
+		const ColorRGBA PrevTextColor = m_pTextRender->GetTextColor();
+		const ColorRGBA PrevOutlineColor = m_pTextRender->GetTextOutlineColor();
+		struct SRestoreIslandRenderState
+		{
+			IGraphics *m_pGraphics;
+			ITextRender *m_pTextRender;
+			CScreenRect m_PrevScreen;
+			ColorRGBA m_TextColor;
+			ColorRGBA m_OutlineColor;
+			std::function<void()> m_RestoreFace;
+			~SRestoreIslandRenderState()
+			{
+				m_pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+				m_pTextRender->TextColor(m_TextColor);
+				m_pTextRender->TextOutlineColor(m_OutlineColor);
+				m_RestoreFace();
+				m_pGraphics->MapScreen(m_PrevScreen);
+			}
+		} IslandRestoreGuard{m_pGraphics, m_pTextRender, PrevScreen, PrevTextColor, PrevOutlineColor, RestoreFace};
+
 		const int RealW = std::max(1, m_pGraphics->ScreenWidth());
 		const int RealH = std::max(1, m_pGraphics->ScreenHeight());
 		m_pGraphics->MapScreen(CScreenRect{0.0f, 0.0f, (float)RealW, (float)RealH});
@@ -3874,7 +3920,8 @@ public:
 			const float NextLyricGlyphSize = (DoubleLyrics ? 14.0f : 12.0f) * Scale;
 		const float LyricSize = LyricGlyphSize / LyricFontScale;
 		const float NextLyricSize = NextLyricGlyphSize / LyricFontScale;
-			const float TimerSize = 16.0f * Scale;
+			const float TimerGlyphSize = 16.0f * Scale;
+			const float TimerSize = TimerGlyphSize / LyricFontScale;
 
 		const int64_t LyricPosMs = CurrentPositionMs() - (int64_t)g_Config.m_TcIslandLyricOffset;
 		const int LyricIndex = g_Config.m_TcIslandShowLyrics ? FindLineIndex(LyricPosMs) : -1;
@@ -4143,6 +4190,7 @@ public:
 		}
 		else
 		{
+			m_pTextRender->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
 			DrawPanel(X, PillY, Width, Height, PillRounding, PillCorners, !NotchStyle,
 				MakeGradient(X, PillY, Width, Height));
 		}
@@ -4152,8 +4200,10 @@ public:
 		// 和"正在播"。
 		const float Dim = m_ClockPlaying ? 1.0f : 0.55f;
 		auto DrawMapProgressCell = [&](float CellX, float Alpha) {
+			const float RenderedProgressSize = MapProgressSize.m_TextSize * LyricFontScale;
+			const float RenderedIconSize = MapProgressSize.m_IconSize * LyricFontScale;
 			const auto ValueLayout = TClientHudMapProgress::IslandValueLayout(
-				CellX, PillY, MapProgressCellW, Height, MapProgressContentW, MapProgressSize.m_TextSize, MapProgressSize.m_Padding);
+				CellX, PillY, MapProgressCellW, Height, MapProgressContentW, RenderedProgressSize, MapProgressSize.m_Padding);
 			if(!ValueLayout.m_Visible)
 				return;
 			const float PixelToHud = 300.0f / RealH;
@@ -4162,7 +4212,7 @@ public:
 				ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
 			ProgressColor.a = Alpha;
 			m_MapProgressIcon.Render(m_pTextRender,
-				vec2(ValueLayout.m_ValueX, ValueLayout.m_ValueY + (MapProgressSize.m_TextSize - MapProgressSize.m_IconSize) * 0.5f), ProgressColor);
+				vec2(ValueLayout.m_ValueX, ValueLayout.m_ValueY + (RenderedProgressSize - RenderedIconSize) * 0.5f), ProgressColor);
 			m_MapProgressText.Render(m_pTextRender,
 				vec2(ValueLayout.m_ValueX + MapProgressIconW + MapProgressSize.m_IconGap, ValueLayout.m_ValueY), ProgressColor);
 		};
@@ -4178,11 +4228,13 @@ public:
 			// 音柱保持静止的递增台阶。1.7.8.37 曾让它跟着本地玩家的 hook 频率跳，
 			// 用户实测后又卡又吵，1.7.8.40 移除；这里只做右端点缀，不表达任何状态。
 			auto DrawSep = [&](float SepX) {
+				if(TransparentMode)
+					return;
 				m_pGraphics->DrawRect(SepX, SepTop, 1.0f, SepH,
 					ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_NONE, 0.0f);
 			};
 			float CursorX = X + (Width - IdleW) * 0.5f;
-			const float TextY = PillY + (Height - TimerSize) * 0.5f;
+			const float TextY = PillY + (Height - TimerGlyphSize) * 0.5f;
 			if(ShowLink)
 			{
 				DrawLinkCell(CursorX, 1.0f);
@@ -4270,8 +4322,9 @@ public:
 			if(RailW > RailH)
 			{
 				const float Rounding = RailH * 0.5f;
-				m_pGraphics->DrawRect(RailX, RailY, RailW, RailH,
-					ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, Rounding);
+				if(!TransparentMode)
+					m_pGraphics->DrawRect(RailX, RailY, RailW, RailH,
+						ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, Rounding);
 				if(Frac > 0.0f)
 					m_pGraphics->DrawRect(RailX, RailY, std::max(RailH, RailW * Frac), RailH,
 						AccentColor(0.9f * Dim), IGraphics::CORNER_ALL, Rounding);
@@ -4286,6 +4339,8 @@ public:
 		const float SepTop = PillY + Height * 0.19f;
 		const float SepH = Height * 0.62f;
 		auto DrawDivider = [&](float SepX) {
+			if(TransparentMode)
+				return;
 			m_pGraphics->DrawRect(SepX, SepTop, 1.0f, SepH,
 				ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_NONE, 0.0f);
 		};
@@ -4301,7 +4356,7 @@ public:
 		{
 			// game round time, dim white so it recedes next to the artwork
 			m_pTextRender->TextColor(1.0f, 1.0f, 1.0f, 0.80f);
-			m_pTextRender->Text(CellX + ClockPad + GameTextOffset, PillY + (Height - TimerSize) * 0.5f, TimerSize, aGameTime);
+			m_pTextRender->Text(CellX + ClockPad + GameTextOffset, PillY + (Height - TimerGlyphSize) * 0.5f, TimerSize, aGameTime);
 			m_pTextRender->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
 			CellX += ClockCellW;
 			DrawDivider(CellX);
@@ -4357,9 +4412,11 @@ public:
 			m_pGraphics->QuadsSetSubset(0.0f, 0.0f, 1.0f, 1.0f);
 			const IGraphics::CQuadItem CoverQuad(LabelX, LabelY, LabelD, LabelD);
 			m_pGraphics->QuadsBegin();
+			m_pGraphics->SetColor(Dim, Dim, Dim, 1.0f);
 			m_pGraphics->QuadsSetRotation(m_VinylAngle);
 			m_pGraphics->QuadsDrawTL(&CoverQuad, 1);
 			m_pGraphics->QuadsEnd();
+			m_pGraphics->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 			m_pGraphics->TextureClear();
 			m_pGraphics->QuadsSetRotation(0.0f);
 			// vinyl spindle hole at the centre (covers the artwork's centre point)
@@ -4394,7 +4451,7 @@ public:
 		{
 			DrawDivider(LocalClockCellX);
 			m_pTextRender->TextColor(1.0f, 1.0f, 1.0f, 0.92f);
-			m_pTextRender->Text(LocalClockCellX + ClockPad, PillY + (Height - TimerSize) * 0.5f, TimerSize, aLocalClock);
+			m_pTextRender->Text(LocalClockCellX + ClockPad, PillY + (Height - TimerGlyphSize) * 0.5f, TimerSize, aLocalClock);
 			m_pTextRender->TextColor(1.0f, 1.0f, 1.0f, 1.0f);
 		}
 		DrawDivider(EqCellX);
@@ -4423,7 +4480,7 @@ public:
 				const float SnappedH = std::max(2.0f, std::round(BarH * 0.5f) * 2.0f);
 				// 暂停态 0.35 在透明模式（无黑底）下几乎不可见，抬到 0.62；
 				// 播放态保持 0.85，两者的差异仍能看出"在动/没在动"。
-				const float BarAlpha = m_ClockPlaying ? 0.85f : 0.34f;
+				const float BarAlpha = m_ClockPlaying ? 0.85f : (TransparentMode ? 0.62f : 0.34f);
 				DrawShape(EqCellX + EqPadL + i * (EqBarW + EqBarGap), EqY + (EqH - SnappedH), EqBarW, SnappedH,
 					EqBarW * 0.5f, IGraphics::CORNER_ALL, AccentColor(BarAlpha));
 			}
@@ -4562,11 +4619,15 @@ m_NextLyricText = aNextLyric;
 				}
 				// 1) white full line clipped to visible window
 				FillRect(WinLeft, WinRight, ColorUnsung);
-				// 2) green sung portion, clipped to [window ∩ [DrawX, GreenEnd])
+				// 2) green sung portion, clipped to [window ∩ [DrawX, GreenEnd]); suppress
+				//    outline on the overlay pass so transparent-mode shadow is not doubled.
 				const float GreenEnd = GreenEndX(DrawX);
 				const float GL = std::max(WinLeft, DrawX);
 				const float GR = std::min(WinRight, GreenEnd);
+				const ColorRGBA PrevLineOutline = m_pTextRender->GetTextOutlineColor();
+				m_pTextRender->TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
 				FillRect(GL, GR, ColorSung);
+				m_pTextRender->TextOutlineColor(PrevLineOutline);
 			};
 
 			const int64_t NowTick = time_get();
@@ -4632,12 +4693,21 @@ m_NextLyricText = aNextLyric;
 		{
 			// no lyric: song title alone, vertically centred on the right
 			const float MaxTextW = TextRight - TextX;
-			if(m_SongFitKey != aSong || m_SongFitMaxW != MaxTextW || m_SongFitText.empty())
+			const char *pSongFace = g_Config.m_TcIslandFont[0] ? g_Config.m_TcIslandFont : g_Config.m_TcCustomFont;
+			if(!pSongFace[0])
+			{
+				const auto *pFaces = m_pTextRender->GetCustomFaces();
+				if(pFaces && !pFaces->empty())
+					pSongFace = pFaces->front().c_str();
+			}
+			if(m_SongFitKey != aSong || m_SongFitSize != LyricSize || m_SongFitFace != pSongFace || m_SongFitMaxW != MaxTextW || m_SongFitText.empty())
 			{
 				char aFitSong[512];
 				str_copy(aFitSong, aSong);
 				FitText(m_pTextRender, LyricSize, aFitSong, MaxTextW);
 				m_SongFitKey = aSong;
+				m_SongFitSize = LyricSize;
+				m_SongFitFace = pSongFace;
 				m_SongFitMaxW = MaxTextW;
 				m_SongFitText = aFitSong;
 			}
@@ -4759,6 +4829,7 @@ void CIslandMusic::OnShutdown()
 	{
 		m_pImpl->ResetLyrics();
 		m_pImpl->ResetMapProgressTextCache();
+		m_pImpl->ReleaseGpuTextures();
 	}
 #if TCLIENT_HAS_WINRT_MUSIC
 	if(m_pImpl)

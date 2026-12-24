@@ -146,6 +146,16 @@ void COutlines::OnRender()
 	if(!g_Config.m_TcOutline)
 		return;
 
+	const bool HasActiveOutline =
+		(g_Config.m_TcOutlineSolid && g_Config.m_TcOutlineWidthSolid > 0) ||
+		(g_Config.m_TcOutlineUnfreeze && g_Config.m_TcOutlineWidthUnfreeze > 0) ||
+		(g_Config.m_TcOutlineKill && g_Config.m_TcOutlineWidthKill > 0) ||
+		(!g_Config.m_TcOutlineTransparent &&
+			((g_Config.m_TcOutlineFreeze && g_Config.m_TcOutlineWidthFreeze > 0) ||
+				(g_Config.m_TcOutlineTele && g_Config.m_TcOutlineWidthTele > 0)));
+	if(!HasActiveOutline)
+		return;
+
 	const float Scale = 32.0f;
 
 	const CScreenRect ScreenRect = Graphics()->GetScreen();
@@ -176,9 +186,8 @@ void COutlines::OnRender()
 			const int Type = OutlineMap.TypeAt(x, y);
 			if(Type == OUTLINE_NONE)
 				continue;
-				// Transparent mode hides only freeze borders; map tiles and other outlines stay unchanged.
-				if(g_Config.m_TcOutlineTransparent && Type == OUTLINE_FREEZE)
-
+			// Transparent mode hides freeze and tele borders; map tiles and other outlines stay unchanged.
+			if(g_Config.m_TcOutlineTransparent && (Type == OUTLINE_FREEZE || Type == OUTLINE_TELE))
 				continue;
 			class COutlineConfig
 			{

@@ -837,7 +837,44 @@ void CGameClient::UpdatePositions()
 	}
 
 	// spectator position
-	if(m_Snap.m_SpecInfo.m_Active)
+	if(m_FastPractice.IsLocalSpectating() && Client()->State() != IClient::STATE_DEMOPLAYBACK && !m_Snap.m_ServerSpecInfo.m_Active)
+	{
+		m_Snap.m_SpecInfo.m_Active = true;
+		m_Snap.m_SpecInfo.m_SpectatorId = m_FastPractice.LocalSpectatorId();
+		m_Snap.m_SpecInfo.m_UsePosition = false;
+		m_Snap.m_SpecInfo.m_HasCameraInfo = false;
+		if(m_MultiViewActivated)
+		{
+			HandleMultiView();
+		}
+		else if(m_Snap.m_SpecInfo.m_SpectatorId >= 0 && m_Snap.m_SpecInfo.m_SpectatorId < MAX_CLIENTS)
+		{
+			const int SpecId = m_Snap.m_SpecInfo.m_SpectatorId;
+			if(m_FastPractice.Active() && m_FastPractice.IsPracticeParticipant(SpecId))
+			{
+				if(const CCharacter *pCur = m_FastPractice.PracticeWorld().GetCharacterById(SpecId))
+				{
+					const CCharacter *pPrev = m_FastPractice.PracticePrevWorld().GetCharacterById(SpecId);
+					const vec2 PrevPos = pPrev ? pPrev->Core()->m_Pos : pCur->Core()->m_Pos;
+					m_Snap.m_SpecInfo.m_Position = mix(PrevPos, pCur->Core()->m_Pos, Client()->PredIntraGameTick(g_Config.m_ClDummy));
+					m_Snap.m_SpecInfo.m_UsePosition = true;
+				}
+			}
+			if(!m_Snap.m_SpecInfo.m_UsePosition && m_Snap.m_aCharacters[SpecId].m_Active)
+			{
+				m_Snap.m_SpecInfo.m_Position = mix(
+					vec2(m_Snap.m_aCharacters[SpecId].m_Prev.m_X, m_Snap.m_aCharacters[SpecId].m_Prev.m_Y),
+					vec2(m_Snap.m_aCharacters[SpecId].m_Cur.m_X, m_Snap.m_aCharacters[SpecId].m_Cur.m_Y),
+					Client()->IntraGameTick(g_Config.m_ClDummy));
+				m_Snap.m_SpecInfo.m_UsePosition = true;
+			}
+			if(!m_Snap.m_SpecInfo.m_UsePosition)
+			{
+				m_Snap.m_SpecInfo.m_SpectatorId = SPEC_FREEVIEW;
+			}
+		}
+	}
+	else if(m_Snap.m_SpecInfo.m_Active)
 	{
 		if(m_MultiViewActivated)
 		{
@@ -2379,6 +2416,15 @@ void CGameClient::OnNewSnapshot(bool DummySwapped)
 		Client.UpdateSkinInfo();
 	}
 
+	m_Snap.m_ServerSpecInfo = m_Snap.m_SpecInfo;
+	if(m_FastPractice.IsLocalSpectating() && Client()->State() != IClient::STATE_DEMOPLAYBACK && !m_Snap.m_ServerSpecInfo.m_Active)
+	{
+		m_Snap.m_SpecInfo.m_Active = true;
+		m_Snap.m_SpecInfo.m_SpectatorId = m_FastPractice.LocalSpectatorId();
+		m_Snap.m_SpecInfo.m_UsePosition = false;
+		m_Snap.m_SpecInfo.m_HasCameraInfo = false;
+	}
+
 	// setup local pointers
 	if(m_Snap.m_LocalClientId >= 0)
 	{
@@ -3904,8 +3950,10 @@ void CGameClient::CClientData::CSixup::Reset()
 	}
 }
 
-void CGameClient::SendSwitchTeam(int Team) const
+void CGameClient::SendSwitchTeam(int Team)
 {
+	if(m_FastPractice.ConsumeSwitchTeam(Team))
+		return;
 	CNetMsg_Cl_SetTeam Msg;
 	Msg.m_Team = Team;
 	Client()->SendPackMsgActive(&Msg, MSGFLAG_VITAL);

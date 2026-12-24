@@ -469,7 +469,8 @@ public:
 			int m_Deadzone;
 			int m_FollowFactor;
 		};
-		CSpectateInfo m_SpecInfo;
+			CSpectateInfo m_SpecInfo;
+			CSpectateInfo m_ServerSpecInfo;
 
 		class CCharacterInfo
 		{
@@ -800,7 +801,7 @@ public:
 
 	// actions
 	// TODO: move these
-	void SendSwitchTeam(int Team) const;
+	void SendSwitchTeam(int Team);
 	void SendStartInfo7(bool Dummy);
 	void SendSkinChange7(bool Dummy);
 	// Returns true if the requested skin change got applied by the server
@@ -811,6 +812,7 @@ public:
 	void SendReadyChange7(); // NOLINT(readability-make-member-function-const)
 
 	void ApplyPreInputs(int Tick, bool Direct, CGameWorld &GameWorld);
+	bool IsDummySwapping() const { return m_IsDummySwapping != 0; }
 	bool GetDummyFastInput(CNetObj_PlayerInput &DummyFastInput, const CNetObj_PlayerInput *pDummyInputData, const class CCharacter *pDummyChar, int LocalTee, int DummyTee) const;
 
 	int m_aNextChangeInfo[NUM_DUMMIES];

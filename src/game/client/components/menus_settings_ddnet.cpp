@@ -185,11 +185,6 @@ void CMenus::RenderSettingsDDNet(CUIRect MainView)
 	Ui()->DoEditBox(&s_BackgroundEntitiesInput, &EditBox, BodyFont);
 
 	static CButtonContainer s_BackgroundEntitiesMapPicker, s_BackgroundEntitiesReload;
-	if(LiquidGlass)
-	{
-		TClientLiquidGlass::DrawPillButton(Graphics(), ReloadButton, Ui()->HotItem() == &s_BackgroundEntitiesReload, false, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(7.0f));
-		TClientLiquidGlass::DrawPillButton(Graphics(), PickerButton, Ui()->HotItem() == &s_BackgroundEntitiesMapPicker, false, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(7.0f));
-	}
 	if(Ui()->DoButton_FontIcon(&s_BackgroundEntitiesReload, FontIcon::ARROW_ROTATE_RIGHT, 0, &ReloadButton, BUTTONFLAG_LEFT))
 		GameClient()->m_Background.LoadBackground();
 	if(Ui()->DoButton_FontIcon(&s_BackgroundEntitiesMapPicker, FontIcon::FOLDER, 0, &PickerButton, BUTTONFLAG_LEFT))

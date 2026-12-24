@@ -619,6 +619,7 @@ CUi::EPopupMenuFunctionResult CUi::PopupColorPicker(void *pContext, CUIRect View
 	pUI->Graphics()->SetColor(PickerColorRGB);
 	pUI->Graphics()->DrawCircle(MarkerX, MarkerY, 3.5f, 32);
 	pUI->Graphics()->QuadsEnd();
+	pUI->Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
 
 	// Marker Hue Area
 	CUIRect HueMarker;

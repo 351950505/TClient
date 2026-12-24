@@ -157,7 +157,7 @@ struct UiStub
         return click;
     }
 };
-struct Config { int m_ClNamePlates = 1, m_ClNamePlatesOffset = 0, m_TcShowSettingsGear = 1, m_ClShowChatFriends = 0; } g_Config;
+struct Config { int m_ClNamePlates = 1, m_ClNamePlatesOffset = 0, m_TcShowSettingsGear = 1, m_ClShowChatFriends = 0, m_TcFontSize = 100; } g_Config;
 struct CNetObj_PlayerInfo { bool m_Local = false; };
 struct FriendList
 {
@@ -169,7 +169,7 @@ struct FriendList
 };
 struct GameStub
 {
-    struct Console { bool active = false; bool IsActive() const { return active; } } m_GameConsole;
+    struct Console { bool active = false; bool IsActive() const { return active; } } m_GameConsole, m_Menus;
     struct Camera { vec2 m_Center; float m_Zoom = 1; } m_Camera;
     struct Snap
     {

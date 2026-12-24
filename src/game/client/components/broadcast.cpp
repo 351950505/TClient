@@ -57,17 +57,28 @@ void CBroadcast::RenderServerBroadcast()
 
 	const float Height = 300.0f;
 	const float Width = Height * Graphics()->ScreenAspect();
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 	Graphics()->MapScreenToSize(Width, Height);
 
+	static int s_LastTcFontSize = -1;
+	static float s_LastWidth = -1.0f;
+	if(s_LastTcFontSize != g_Config.m_TcFontSize || std::abs(s_LastWidth - Width) > 0.5f)
+	{
+		s_LastTcFontSize = g_Config.m_TcFontSize;
+		s_LastWidth = Width;
+		m_BroadcastRenderOffset = -1.0f;
+		TextRender()->DeleteTextContainer(m_TextContainerIndex);
+	}
+
 	if(m_BroadcastRenderOffset < 0.0f)
-		m_BroadcastRenderOffset = Width / 2.0f - TextRender()->TextWidth(12.0f, m_aBroadcastText, -1, Width) / 2.0f;
+		m_BroadcastRenderOffset = std::max(0.0f, Width / 2.0f - TextRender()->TextWidth(12.0f, m_aBroadcastText, -1, Width) / 2.0f);
 
 	if(!m_TextContainerIndex.Valid())
 	{
 		CTextCursor Cursor;
 		Cursor.SetPosition(vec2(m_BroadcastRenderOffset, 40.0f));
 		Cursor.m_FontSize = 12.0f;
-		Cursor.m_LineWidth = Width;
+		Cursor.m_LineWidth = std::max(1.0f, Width - m_BroadcastRenderOffset);
 		TextRender()->CreateTextContainer(m_TextContainerIndex, &Cursor, m_aBroadcastText);
 	}
 	if(m_TextContainerIndex.Valid())
@@ -79,6 +90,7 @@ void CBroadcast::RenderServerBroadcast()
 		OutlineColor.a *= Alpha;
 		TextRender()->RenderTextContainer(m_TextContainerIndex, TextColor, OutlineColor);
 	}
+	Graphics()->MapScreen(PrevScreen);
 }
 
 void CBroadcast::OnMessage(int MsgType, void *pRawMsg)

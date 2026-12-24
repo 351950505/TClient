@@ -46,12 +46,12 @@ TEST(TClientFastPracticeInput, NeutralInputReleasesAllActionsButKeepsAimAndFlags
 
 TEST(TClientFastPracticeInput, PracticeCommandsUseAnExactAllowlist)
 {
-	for(const char *pCommand : {"kill", "solo", "unsolo", "practice", "unpractice", "practicecmdlist", "r", "rescue", "back", "rescuemode", "tp", "teleport", "tpxy", "lasttp", "tc", "telecursor", "totele", "totelecp", "deep", "undeep", "livefreeze", "unlivefreeze", "shotgun", "grenade", "laser", "rifle", "unshotgun", "ungrenade", "unlaser", "unrifle", "weapons", "unweapons", "addweapon", "removeweapon", "jetpack", "unjetpack", "infjump", "uninfjump", "endless", "unendless", "setjumps", "invincible", "invisbl", "invinsbl", "collision", "hookcollision", "hitothers"})
+	for(const char *pCommand : {"kill", "pause", "spec", "solo", "unsolo", "practice", "unpractice", "practicecmdlist", "r", "rescue", "back", "rescuemode", "tp", "teleport", "tpxy", "lasttp", "tc", "telecursor", "totele", "totelecp", "deep", "undeep", "livefreeze", "unlivefreeze", "shotgun", "grenade", "laser", "rifle", "unshotgun", "ungrenade", "unlaser", "unrifle", "weapons", "unweapons", "addweapon", "removeweapon", "jetpack", "unjetpack", "infjump", "uninfjump", "endless", "unendless", "setjumps", "invincible", "invisbl", "invinsbl", "collision", "hookcollision", "hitothers"})
 		EXPECT_TRUE(TClientFastPractice::IsLocalCommand(pCommand)) << pCommand;
 }
 
 TEST(TClientFastPracticeInput, ServerCommandsAndSimilarNamesRemainServerCommands)
 {
-	for(const char *pCommand : {"", "lock", "team0mode", "team", "pause", "spec", "timeout", "solo_extra", "xsolo", "killall", "/solo", "solo 1", "practicecmdlistx", "say"})
+	for(const char *pCommand : {"", "lock", "team0mode", "team", "timeout", "solo_extra", "xsolo", "killall", "/solo", "solo 1", "practicecmdlistx", "say", "paused", "spectate"})
 		EXPECT_FALSE(TClientFastPractice::IsLocalCommand(pCommand)) << pCommand;
 }

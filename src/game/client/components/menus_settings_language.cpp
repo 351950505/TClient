@@ -111,7 +111,7 @@ bool CMenus::RenderLanguageSelection(CUIRect MainView)
 				Bg.HMargin(Px(1.5f), &Bg);
 				TClientLiquidGlass::DrawOutlinedPill(Graphics(), Bg, AccentCol.WithAlpha(0.20f), AccentCol.WithAlpha(0.50f), IGraphics::CORNER_ALL, Px(9.0f), TClientLiquidGlass::OnePhysicalPixel(Graphics()));
 			}
-			else if(Ui()->MouseInside(&Row))
+			else if(!Ui()->IsPopupOpen() && Ui()->MouseInside(&Row))
 			{
 				CUIRect Bg = Row;
 				Bg.HMargin(Px(1.5f), &Bg);

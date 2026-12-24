@@ -59,6 +59,21 @@ void CScrollRegion::Begin(CUIRect *pClipRect, const CScrollRegionParams *pParams
 
 void CScrollRegion::End()
 {
+	if(!m_Params.m_ScrollHorizontal && m_Params.m_GlassEdgeFadeSurface >= 0 && ContentOverflows() &&
+		TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0) &&
+		m_ContentAreaRect.h > TClientLiquidGlass::Px(48.0f))
+	{
+		const float MaxS = MaxScroll();
+		const float Ramp = TClientLiquidGlass::Px(18.0f);
+		const float TopStrength = std::clamp(m_ScrollPos / Ramp, 0.0f, 1.0f);
+		const float BottomStrength = std::clamp((MaxS - m_ScrollPos) / Ramp, 0.0f, 1.0f);
+		TClientLiquidGlass::ESurface FadeSurface = TClientLiquidGlass::ESurface::PANEL;
+		if(m_Params.m_GlassEdgeFadeSurface == 1)
+			FadeSurface = TClientLiquidGlass::ESurface::PANEL_DEEP;
+		else if(m_Params.m_GlassEdgeFadeSurface == 2)
+			FadeSurface = TClientLiquidGlass::ESurface::POPOVER;
+		TClientLiquidGlass::DrawScrollEdgeFade(Graphics(), m_ContentAreaRect, TopStrength, BottomStrength, TClientLiquidGlass::Px(16.0f), 0.45f, FadeSurface);
+	}
 	Ui()->ClipDisable();
 	Ui()->SetCurrentScrollRegion(m_pParentScrollRegion);
 

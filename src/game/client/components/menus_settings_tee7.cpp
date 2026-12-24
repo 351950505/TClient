@@ -379,9 +379,15 @@ void CMenus::RenderSkinSelection7(CUIRect MainView)
 	static float s_LastSelectionTime = -10.0f;
 	static std::vector<const CSkins7::CSkin *> s_vpSkinList;
 	static CListBox s_ListBox;
+	static char s_aLastFilterString[sizeof(g_Config.m_ClSkinFilterString)] = "";
 
-	if(!m_SkinList7LastRefreshTime.has_value() || m_SkinList7LastRefreshTime.value() != m_SkinList7LastRefreshTime)
+	const auto Skins7RefreshTime = GameClient()->m_Skins7.LastRefreshTime();
+	if(!m_SkinList7LastRefreshTime.has_value() ||
+		m_SkinList7LastRefreshTime.value() != Skins7RefreshTime ||
+		str_comp(s_aLastFilterString, g_Config.m_ClSkinFilterString) != 0)
 	{
+		m_SkinList7LastRefreshTime = Skins7RefreshTime;
+		str_copy(s_aLastFilterString, g_Config.m_ClSkinFilterString);
 		s_vpSkinList.clear();
 		for(const CSkins7::CSkin &Skin : GameClient()->m_Skins7.GetSkins())
 		{

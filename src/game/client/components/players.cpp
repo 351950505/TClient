@@ -798,13 +798,28 @@ void CPlayers::HookTileHighlightReset()
 {
 	if(m_HookTileHighlightContainer != -1)
 	{
-		Graphics()->DeleteQuadContainer(m_HookTileHighlightContainer);
+		if(Graphics())
+			Graphics()->DeleteQuadContainer(m_HookTileHighlightContainer);
 		m_HookTileHighlightContainer = -1;
 	}
-	m_HookTileHighlightTileCount = 0;
+	for(int &Container : m_aHookTilePredictContainers)
+	{
+		if(Container != -1)
+		{
+			if(Graphics())
+				Graphics()->DeleteQuadContainer(Container);
+			Container = -1;
+		}
+	}
+	m_HookTileHighlightSpanX = 0;
+	m_HookTileHighlightSpanY = 0;
+	m_HookTileHighlightOriginX = 0;
+	m_HookTileHighlightOriginY = 0;
 	m_HookTileHighlightHookX = -1;
 	m_HookTileHighlightHookY = -1;
 	m_HookTileHighlightKey = 0;
+	m_HookTilePredictKey = 0;
+	m_HookTileHighlightLastRebuild = -1.0f;
 }
 
 void CPlayers::RenderHookTileHighlight(int ClientId)
@@ -813,10 +828,14 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 	// 三个开关各自独立：主开关=抓住时的砖块高亮，预测=出钩前的落点高亮，
 	// 冻结=钩到冻结玩家时的染色（独立跑模拟，见 HookLandingPrediction）。
 	// 砖块视觉参数（颜色/透明度/光晕/渐变方向）为抓住态与预判态共用。
-	if((!g_Config.m_TcHookTileHighlight && !Predict) || g_Config.m_TcHookTileHighlightOpacity == 0 ||
-		!in_range(ClientId, MAX_CLIENTS - 1) || !IsPlayerInfoAvailable(ClientId))
+	if((!g_Config.m_TcHookTileHighlight && !Predict) || g_Config.m_TcHookTileHighlightOpacity == 0)
 	{
 		HookTileHighlightReset();
+		return;
+	}
+	if(!in_range(ClientId, MAX_CLIENTS - 1) || !IsPlayerInfoAvailable(ClientId))
+	{
+		m_HookTileHighlightLastRebuild = -1.0f;
 		return;
 	}
 	const auto &Data = GameClient()->m_aClients[ClientId];
@@ -825,7 +844,7 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 	vec2 HookPos;
 	if(Character.m_HookedPlayer != -1)
 	{
-		HookTileHighlightReset();
+		m_HookTileHighlightLastRebuild = -1.0f;
 		return;
 	}
 	if(Character.m_HookState == HOOK_GRABBED)
@@ -833,7 +852,7 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 		// 抓住态归主开关：真实钩点（网络整数）。
 		if(!g_Config.m_TcHookTileHighlight)
 		{
-			HookTileHighlightReset();
+			m_HookTileHighlightLastRebuild = -1.0f;
 			return;
 		}
 		HookPos = vec2(Character.m_HookX, Character.m_HookY);
@@ -846,14 +865,14 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 		const SHookLandingPrediction *pPredicted = HookLandingPrediction(ClientId);
 		if(!pPredicted || pPredicted->m_PlayerId != -1)
 		{
-			HookTileHighlightReset();
+			m_HookTileHighlightLastRebuild = -1.0f;
 			return;
 		}
 		HookPos = pPredicted->m_Pos;
 	}
 	else
 	{
-		HookTileHighlightReset();
+		m_HookTileHighlightLastRebuild = -1.0f;
 		return;
 	}
 	const CCollision *pCollision = Collision();
@@ -863,107 +882,51 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 		});
 	if(Selection.m_Count == 0)
 	{
-		HookTileHighlightReset();
+		m_HookTileHighlightLastRebuild = -1.0f;
 		return;
 	}
 
+	const auto Bounds = tclient_hook_tile::SelectionBounds(Selection);
 	// 渐变方向决定烘焙到容器的顶点 alpha。动态颜色在绘制时调制，无需重建。
 	const bool VerticalGradient = g_Config.m_TcHookTileHighlightGradient != 0;
 	const auto Key = tclient_hook_tile::HighlightCacheKey(g_Config.m_TcHookTileHighlightOpacity,
 		g_Config.m_TcHookTileHighlightGlow != 0, Predict, VerticalGradient);
-	// 预判模式的几何只依赖所选砖块与配置（梯度焦点取区域中心），不比较钩点，
-	// 准星在同一块砖内微动不会触发逐帧重建。
-	bool SameSelection = m_HookTileHighlightContainer != -1 &&
-		m_HookTileHighlightTileCount == Selection.m_Count &&
-		(Predict || (m_HookTileHighlightHookX == (int)HookPos.x &&
-			m_HookTileHighlightHookY == (int)HookPos.y)) &&
-		m_HookTileHighlightKey == Key;
-	for(int Index = 0; SameSelection && Index < Selection.m_Count; ++Index)
-		SameSelection = m_HookTileHighlightTileX[Index] == Selection.m_aTiles[Index].m_X &&
-			m_HookTileHighlightTileY[Index] == Selection.m_aTiles[Index].m_Y;
-	// 重建节流（tc_hook_tile_highlight_throttle，默认 0 关）：快速扫墙时落点连续
-	// 跨砖会频繁重建；节流窗口内沿用旧容器继续渲染（内容短暂滞后），窗口过后
-	// 一次重建到位。首次构建和切换渐变方向时立即重建。
-	const float Now = Client()->LocalTime();
-	const float ThrottleSec = g_Config.m_TcHookTileHighlightThrottle / 1000.0f;
-	if(!SameSelection && m_HookTileHighlightContainer != -1 && ThrottleSec > 0.0f &&
-		tclient_hook_tile::CanThrottleRebuild(m_HookTileHighlightKey, Key) &&
-		Now - m_HookTileHighlightLastRebuild < ThrottleSec)
-		SameSelection = true;
-	if(!SameSelection)
-	{
-		HookTileHighlightReset();
-		m_HookTileHighlightContainer = Graphics()->CreateQuadContainer(false);
 
+	const auto BuildLocalHighlightContainer = [&](int SpanX, int SpanY, vec2 LocalContact) -> int {
+		const int Container = Graphics()->CreateQuadContainer(false);
 		// 顶点色白化：RGB 固定 1，alpha 承载晕染/光晕/边框的结构；实际颜色在
 		// 渲染时整体调制（见 HookTileHighlightColor），构建与颜色完全解耦。
-		// 接触晕染 × Nova 机制：钩子接触点附近更亮，向外平滑衰减为低强度底染。
-		// 混合模式为加法（BlendAdditive）：普通 alpha 混合下 src = 纹理×顶点色，
-		// 实心砖纹理是深灰(48,48,48)，浅色高亮乘上去只剩 ~18% 亮度，等于隐形——
-		// 加法让所选颜色真正"点亮"砖块区域，与 Nova 的发光观感一致。
 		const float Alpha = g_Config.m_TcHookTileHighlightOpacity / 100.0f;
-		float MinX = Selection.m_aTiles[0].m_X;
-		float MaxX = MinX;
-		float MinY = Selection.m_aTiles[0].m_Y;
-		float MaxY = MinY;
-		for(int Index = 1; Index < Selection.m_Count; ++Index)
-		{
-			MinX = std::min(MinX, (float)Selection.m_aTiles[Index].m_X);
-			MaxX = std::max(MaxX, (float)Selection.m_aTiles[Index].m_X);
-			MinY = std::min(MinY, (float)Selection.m_aTiles[Index].m_Y);
-			MaxY = std::max(MaxY, (float)Selection.m_aTiles[Index].m_Y);
-		}
-		// 梯度焦点：预判模式取所选区域中心（砖块量化，随砖块稳定，避免准星微动
-		// 每帧重建）；抓住模式为真实钩点。
-		const vec2 Contact = Predict ? vec2((MinX + MaxX + 1.0f) * 16.0f, (MinY + MaxY + 1.0f) * 16.0f) :
-				vec2(
-					std::clamp((float)Character.m_HookX, MinX * 32.0f, (MaxX + 1) * 32.0f),
-					std::clamp((float)Character.m_HookY, MinY * 32.0f, (MaxY + 1) * 32.0f));
-		// 顶点 alpha 结构（颜色仍由渲染时整体调制）。默认径向柔光：以钩点为圆心
-		// 分段线性衰减——中心全强度、55% 处 55%、边缘 12%（对齐对比稿
-		// softgradradial 的三段 stop，半径=区域最长边×0.95）；纵向柔光
-		// （tc_hook_tile_highlight_gradient=1）：组顶 28% 到组底 100% 线性，
-		// 接缝双砖按整组高度归一保证无缝。
-		const float RegionW = (MaxX - MinX + 1.0f) * 32.0f;
-		const float RegionH = (MaxY - MinY + 1.0f) * 32.0f;
+		const float RegionW = SpanX * 32.0f;
+		const float RegionH = SpanY * 32.0f;
 		const float FalloffRadius = std::max(RegionW, RegionH) * 0.95f;
-		const float GroupTop = MinY * 32.0f;
 		const float GroupHeight = std::max(1.0f, RegionH);
 		const auto FalloffAlpha = [&](vec2 Point) {
 			if(VerticalGradient)
-				return Alpha * (0.28f + 0.72f * std::clamp((Point.y - GroupTop) / GroupHeight, 0.0f, 1.0f));
-			const float T = std::clamp(distance(Point, Contact) / FalloffRadius, 0.0f, 1.0f);
+				return Alpha * (0.28f + 0.72f * std::clamp(Point.y / GroupHeight, 0.0f, 1.0f));
+			const float T = std::clamp(distance(Point, LocalContact) / FalloffRadius, 0.0f, 1.0f);
 			const float V = T <= 0.55f ? 1.0f - 0.45f * (T / 0.55f) : 0.55f - 0.43f * ((T - 0.55f) / 0.45f);
 			return Alpha * V;
 		};
 		constexpr int SubQuads = 4;
 		constexpr float CellSize = 32.0f / SubQuads;
 		const auto FillRect = [&](float X, float Y, float W, float H, const ColorRGBA &ColorTL, const ColorRGBA &ColorTR, const ColorRGBA &ColorBR, const ColorRGBA &ColorBL) {
-			// SetColor4 的 TL, TR, BR, BL 槽位序与容器顶点序一致，颜色在加入时
-			// 烘焙进容器顶点。
 			Graphics()->SetColor4(ColorTL, ColorTR, ColorBR, ColorBL);
 			IGraphics::CQuadItem Item(X, Y, W, H);
-			Graphics()->QuadContainerAddQuads(m_HookTileHighlightContainer, &Item, 1);
+			Graphics()->QuadContainerAddQuads(Container, &Item, 1);
 		};
-		// SetColor4 在非绘制状态有断言（graphics_threaded.cpp:850）：烘焙顶点色
-		// 需要 m_aColor 槽位，包进一个空 QuadsBegin/QuadsEnd 使其合法；批次保持
-		// 零顶点，QuadsEnd 不产生任何渲染命令（FlushVerticesImpl 零顶点早退）。
+		// SetColor4 在非绘制状态有断言（graphics_threaded.cpp:850）：包进空批次使其合法。
 		Graphics()->QuadsBegin();
 		if(g_Config.m_TcHookTileHighlightGlow)
 		{
-			// 外圈光晕：砖块外 14 单位按到砖块矩形的距离柔和衰减。
 			constexpr float GlowRange = 14.0f;
 			constexpr int GlowQuads = 8;
 			const float GlowBase = Alpha * 0.4f;
-			const float TileL = MinX * 32.0f;
-			const float TileT = MinY * 32.0f;
-			const float TileR = (MaxX + 1) * 32.0f;
-			const float TileB = (MaxY + 1) * 32.0f;
-			const float ExpW = (TileR - TileL) + GlowRange * 2.0f;
-			const float ExpH = (TileB - TileT) + GlowRange * 2.0f;
+			const float ExpW = RegionW + GlowRange * 2.0f;
+			const float ExpH = RegionH + GlowRange * 2.0f;
 			const auto GlowAlpha = [&](vec2 Point) {
-				const float DX = std::max(std::max(TileL - Point.x, Point.x - TileR), 0.0f);
-				const float DY = std::max(std::max(TileT - Point.y, Point.y - TileB), 0.0f);
+				const float DX = std::max(std::max(-Point.x, Point.x - RegionW), 0.0f);
+				const float DY = std::max(std::max(-Point.y, Point.y - RegionH), 0.0f);
 				const float T = std::clamp(std::sqrt(DX * DX + DY * DY) / GlowRange, 0.0f, 1.0f);
 				const float Smooth = T * T * (3.0f - 2.0f * T);
 				return GlowBase * (1.0f - Smooth);
@@ -972,8 +935,8 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 			{
 				for(int SubX = 0; SubX < GlowQuads; ++SubX)
 				{
-					const float CellX = TileL - GlowRange + SubX * ExpW / GlowQuads;
-					const float CellY = TileT - GlowRange + SubY * ExpH / GlowQuads;
+					const float CellX = -GlowRange + SubX * ExpW / GlowQuads;
+					const float CellY = -GlowRange + SubY * ExpH / GlowQuads;
 					const float CellW = ExpW / GlowQuads;
 					const float CellH = ExpH / GlowQuads;
 					FillRect(CellX, CellY, CellW, CellH,
@@ -984,50 +947,111 @@ void CPlayers::RenderHookTileHighlight(int ClientId)
 				}
 			}
 		}
-		for(int Index = 0; Index < Selection.m_Count; ++Index)
+		for(int TileY = 0; TileY < SpanY; ++TileY)
 		{
-			const auto Tile = Selection.m_aTiles[Index];
-			for(int SubY = 0; SubY < SubQuads; ++SubY)
+			for(int TileX = 0; TileX < SpanX; ++TileX)
 			{
-				for(int SubX = 0; SubX < SubQuads; ++SubX)
+				for(int SubY = 0; SubY < SubQuads; ++SubY)
 				{
-					const float CellX = Tile.m_X * 32.0f + SubX * CellSize;
-					const float CellY = Tile.m_Y * 32.0f + SubY * CellSize;
-					// 柔光渐变：钩点附近更亮，向外平滑衰减（TL, TR, BR, BL）。
-					FillRect(CellX, CellY, CellSize, CellSize,
-						ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX, CellY))),
-						ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX + CellSize, CellY))),
-						ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX + CellSize, CellY + CellSize))),
-						ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX, CellY + CellSize))));
+					for(int SubX = 0; SubX < SubQuads; ++SubX)
+					{
+						const float CellX = TileX * 32.0f + SubX * CellSize;
+						const float CellY = TileY * 32.0f + SubY * CellSize;
+						FillRect(CellX, CellY, CellSize, CellSize,
+							ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX, CellY))),
+							ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX + CellSize, CellY))),
+							ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX + CellSize, CellY + CellSize))),
+							ColorRGBA(1, 1, 1, FalloffAlpha(vec2(CellX, CellY + CellSize))));
+					}
 				}
 			}
 		}
 		Graphics()->QuadsEnd();
-		Graphics()->QuadContainerUpload(m_HookTileHighlightContainer);
-		Graphics()->QuadContainerChangeAutomaticUpload(m_HookTileHighlightContainer, true);
-		Graphics()->SetColor(1, 1, 1, 1); // 恢复构建期间被 SetColor4 改写的状态
+		Graphics()->QuadContainerUpload(Container);
+		Graphics()->QuadContainerChangeAutomaticUpload(Container, true);
+		Graphics()->SetColor(1, 1, 1, 1);
+		return Container;
+	};
 
-		m_HookTileHighlightTileCount = Selection.m_Count;
-		for(int Index = 0; Index < Selection.m_Count; ++Index)
+	int ActiveContainer = -1;
+	float DrawOffsetX = Bounds.m_MinX * 32.0f;
+	float DrawOffsetY = Bounds.m_MinY * 32.0f;
+	if(Predict)
+	{
+		// 预判焦点恒在所选砖组中心，局部几何仅取决于 (1x1, 2x1, 1x2) 三种形状与 Key，
+		// 烘焙到 [0, Span*32] 后由 RenderQuadContainerEx 平移到世界砖坐标，跨砖移动零重建。
+		if(m_HookTilePredictKey != Key)
 		{
-			m_HookTileHighlightTileX[Index] = Selection.m_aTiles[Index].m_X;
-			m_HookTileHighlightTileY[Index] = Selection.m_aTiles[Index].m_Y;
+			for(int &Container : m_aHookTilePredictContainers)
+			{
+				if(Container != -1)
+				{
+					Graphics()->DeleteQuadContainer(Container);
+					Container = -1;
+				}
+			}
+			m_HookTilePredictKey = Key;
 		}
-		m_HookTileHighlightHookX = (int)HookPos.x;
-		m_HookTileHighlightHookY = (int)HookPos.y;
-		m_HookTileHighlightKey = Key;
-		m_HookTileHighlightLastRebuild = Now;
+		int &ShapeContainer = m_aHookTilePredictContainers[Bounds.m_ShapeIndex];
+		if(ShapeContainer == -1)
+			ShapeContainer = BuildLocalHighlightContainer(Bounds.m_SpanX, Bounds.m_SpanY, vec2(Bounds.m_SpanX * 16.0f, Bounds.m_SpanY * 16.0f));
+		ActiveContainer = ShapeContainer;
+	}
+	else
+	{
+		const int LocalHookX = (int)HookPos.x - Bounds.m_MinX * 32;
+		const int LocalHookY = (int)HookPos.y - Bounds.m_MinY * 32;
+		const bool SameLocal = m_HookTileHighlightContainer != -1 &&
+			m_HookTileHighlightSpanX == Bounds.m_SpanX &&
+			m_HookTileHighlightSpanY == Bounds.m_SpanY &&
+			m_HookTileHighlightHookX == LocalHookX &&
+			m_HookTileHighlightHookY == LocalHookY &&
+			m_HookTileHighlightKey == Key;
+		const bool SameWorld = SameLocal &&
+			m_HookTileHighlightOriginX == Bounds.m_MinX &&
+			m_HookTileHighlightOriginY == Bounds.m_MinY;
+		const float Now = Client()->LocalTime();
+		const float ThrottleSec = g_Config.m_TcHookTileHighlightThrottle / 1000.0f;
+		if(!SameWorld && m_HookTileHighlightContainer != -1 && ThrottleSec > 0.0f &&
+			m_HookTileHighlightLastRebuild >= 0.0f &&
+			tclient_hook_tile::CanThrottleRebuild(m_HookTileHighlightKey, Key) &&
+			Now - m_HookTileHighlightLastRebuild < ThrottleSec)
+		{
+			DrawOffsetX = m_HookTileHighlightOriginX * 32.0f;
+			DrawOffsetY = m_HookTileHighlightOriginY * 32.0f;
+		}
+		else if(!SameLocal)
+		{
+			if(m_HookTileHighlightContainer != -1)
+				Graphics()->DeleteQuadContainer(m_HookTileHighlightContainer);
+			const vec2 LocalContact(
+				std::clamp((float)Character.m_HookX - Bounds.m_MinX * 32.0f, 0.0f, Bounds.m_SpanX * 32.0f),
+				std::clamp((float)Character.m_HookY - Bounds.m_MinY * 32.0f, 0.0f, Bounds.m_SpanY * 32.0f));
+			m_HookTileHighlightContainer = BuildLocalHighlightContainer(Bounds.m_SpanX, Bounds.m_SpanY, LocalContact);
+			m_HookTileHighlightSpanX = Bounds.m_SpanX;
+			m_HookTileHighlightSpanY = Bounds.m_SpanY;
+			m_HookTileHighlightOriginX = Bounds.m_MinX;
+			m_HookTileHighlightOriginY = Bounds.m_MinY;
+			m_HookTileHighlightHookX = LocalHookX;
+			m_HookTileHighlightHookY = LocalHookY;
+			m_HookTileHighlightKey = Key;
+			m_HookTileHighlightLastRebuild = Now;
+		}
+		else
+		{
+			m_HookTileHighlightOriginX = Bounds.m_MinX;
+			m_HookTileHighlightOriginY = Bounds.m_MinY;
+			if(!SameWorld)
+				m_HookTileHighlightLastRebuild = Now;
+		}
+		ActiveContainer = m_HookTileHighlightContainer;
 	}
 
-	// 动态颜色 + 整体调制渲染：Ex 路径把 SetColor 颜色作为 uniform 乘上容器
-	// 顶点色（彩虹钩同款管线，GL/Vulkan 均实现）。X=Y=0 不改变屏幕矩形与
-	// 顶点位置，rotationless 变体下与原 RenderQuadContainer 等价，仅多一次
-	// 调制乘法。QuadsSetRotation(0) 防止上一段渲染遗留的旋转影响几何。
 	Graphics()->QuadsSetRotation(0.0f);
 	Graphics()->SetColor(HookTileHighlightColor(Client()->LocalTime()));
 	Graphics()->BlendAdditive();
 	Graphics()->TextureClear();
-	Graphics()->RenderQuadContainerEx(m_HookTileHighlightContainer, 0, -1, 0.0f, 0.0f);
+	Graphics()->RenderQuadContainerEx(ActiveContainer, 0, -1, DrawOffsetX, DrawOffsetY);
 	Graphics()->BlendNormal();
 	Graphics()->SetColor(1, 1, 1, 1);
 }
@@ -1722,8 +1746,10 @@ inline bool CPlayers::IsPlayerInfoAvailable(int ClientId) const
 	       GameClient()->m_Snap.m_apPlayerInfos[ClientId] != nullptr;
 }
 
-void CPlayers::OnStateChange(int, int)
+void CPlayers::OnStateChange(int NewState, int)
 {
+	if(NewState != IClient::STATE_ONLINE && NewState != IClient::STATE_DEMOPLAYBACK)
+		HookTileHighlightReset();
 	for(int Dummy = 0; Dummy < NUM_DUMMIES; ++Dummy)
 	{
 		m_aLocalFreezeEntryHighlight[Dummy].Reset();
@@ -1733,11 +1759,17 @@ void CPlayers::OnStateChange(int, int)
 
 void CPlayers::OnMapLoad()
 {
+	HookTileHighlightReset();
 	for(int Dummy = 0; Dummy < NUM_DUMMIES; ++Dummy)
 	{
 		m_aLocalFreezeEntryHighlight[Dummy].Reset();
 		m_aFreezeEntryClientId[Dummy] = -1;
 	}
+}
+
+void CPlayers::OnShutdown()
+{
+	HookTileHighlightReset();
 }
 
 void CPlayers::OnRender()

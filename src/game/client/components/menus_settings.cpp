@@ -437,13 +437,10 @@ void CMenus::RenderSettings(CUIRect MainView)
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			TextRender()->SetRenderFlags(0);
 			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
-			TextRender()->TextColor(RowSelected ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
-			Ui()->DoLabel(&RowLabel, apTabs[SettingsIndex], TClientLiquidGlass::Px(12.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
 				if(HasSearchQuery)
 				{
 					CUIRect CountRect;
-					RowLabel.VSplitRight(TClientLiquidGlass::Px(24.0f), nullptr, &CountRect);
+					RowLabel.VSplitRight(TClientLiquidGlass::Px(26.0f), &RowLabel, &CountRect);
 					CountRect.VSplitRight(TClientLiquidGlass::Px(4.0f), &CountRect, nullptr);
 					char aCount[16];
 					str_format(aCount, sizeof(aCount), "%d", m_aSettingsSearchMatchCounts[SettingsIndex]);
@@ -451,6 +448,12 @@ void CMenus::RenderSettings(CUIRect MainView)
 					Ui()->DoLabel(&CountRect, aCount, TClientLiquidGlass::Px(10.0f), TEXTALIGN_MR);
 					TextRender()->TextColor(TextRender()->DefaultTextColor());
 				}
+				SLabelProperties RowProps;
+				RowProps.m_MaxWidth = RowLabel.w;
+				RowProps.m_EllipsisAtEnd = true;
+				TextRender()->TextColor(RowSelected ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
+				Ui()->DoLabel(&RowLabel, apTabs[SettingsIndex], TClientLiquidGlass::Px(12.5f), TEXTALIGN_ML, RowProps);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
 		}
 
 		if(HasSearchQuery && VisiblePages == 0)
@@ -546,11 +549,12 @@ void CMenus::RenderSettings(CUIRect MainView)
 					}
 					else
 					{
-						if(g_Config.m_UiSettingsPage == SETTINGS_ME)
-						{
-							CUIRect SegRect;
-							const float SegW = std::min(TClientLiquidGlass::Px(240.0f), Header.w * 0.48f);
-							Header.VSplitRight(SegW, &HeaderTitle, &SegRect);
+							if(g_Config.m_UiSettingsPage == SETTINGS_ME)
+							{
+								CUIRect SegRect;
+								const float SegW = std::min(TClientLiquidGlass::Px(240.0f), Header.w * 0.48f);
+								Header.VSplitRight(SegW, &HeaderTitle, &SegRect);
+								HeaderTitle.VSplitRight(TClientLiquidGlass::Px(8.0f), &HeaderTitle, nullptr);
 							SegRect.HMargin(TClientLiquidGlass::Px(7.0f), &SegRect);
 							TClientLiquidGlass::DrawSegPill(Graphics(), SegRect);
 							CUIRect Inner = SegRect;
@@ -592,9 +596,12 @@ void CMenus::RenderSettings(CUIRect MainView)
 						{
 							str_copy(aHeaderTitle, apTabs[std::clamp(g_Config.m_UiSettingsPage, 0, SETTINGS_LENGTH - 1)]);
 						}
-						TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
-						Ui()->DoLabel(&HeaderTitle, aHeaderTitle, TClientLiquidGlass::Px(24.0f), TEXTALIGN_ML);
-						TextRender()->TextColor(TextRender()->DefaultTextColor());
+							SLabelProperties HeaderProps;
+							HeaderProps.m_MaxWidth = HeaderTitle.w;
+							HeaderProps.m_EllipsisAtEnd = true;
+							TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
+							Ui()->DoLabel(&HeaderTitle, aHeaderTitle, TClientLiquidGlass::Px(24.0f), TEXTALIGN_ML, HeaderProps);
+							TextRender()->TextColor(TextRender()->DefaultTextColor());
 					}
 				}
 				MainView.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &MainView);
@@ -671,12 +678,15 @@ void CMenus::RenderSettings(CUIRect MainView)
 				OutCardInner.HMargin(CardPadY, &OutCardInner);
 			};
 
-			auto DoQuickToggleRow = [&](CUIRect &CardInner, const void *pId, const char *pTitle, const char *pDesc, int State, bool HasSeparator) -> bool {
-				CUIRect Row;
-				CardInner.HSplitTop(ToggleRowH, &Row, &CardInner);
-				const bool Visible = !s_QuickSettingsScroll.RectClipped(Row);
-				if(!Visible)
-					return Ui()->DoButtonLogic(pId, State != 0, &Row, BUTTONFLAG_LEFT) != 0;
+				auto DoQuickToggleRow = [&](CUIRect &CardInner, const void *pId, const char *pTitle, const char *pDesc, int State, bool HasSeparator) -> bool {
+					CUIRect Row;
+					CardInner.HSplitTop(ToggleRowH, &Row, &CardInner);
+					const bool Visible = !s_QuickSettingsScroll.RectClipped(Row);
+					if(!Visible)
+					{
+						ObserveSettingsSearchLabel(Row, pTitle);
+						return Ui()->DoButtonLogic(pId, State != 0, &Row, BUTTONFLAG_LEFT) != 0;
+					}
 
 				const bool Hot = Ui()->HotItem() == pId;
 				const bool Pressed = Ui()->CheckActiveItem(pId);
@@ -737,24 +747,23 @@ void CMenus::RenderSettings(CUIRect MainView)
 				Knob.y = Control.y + (Control.h - Knob.h) * 0.5f;
 				const float Travel = std::max(0.0f, Control.w - 2.0f * KnobPad - Knob.w);
 				Knob.x = Control.x + KnobPad + Travel * std::clamp(AnimPos, 0.0f, 1.0f);
-				CUIRect KnobShadow = Knob;
-				KnobShadow.y += TClientLiquidGlass::Px(1.0f);
-				const ColorRGBA ShadowCol(0.0f, 0.0f, 0.0f, 0.22f);
-				TClientLiquidGlass::DrawRoundedGradient(Graphics(), KnobShadow, ShadowCol, ShadowCol, ShadowCol, ShadowCol, IGraphics::CORNER_ALL, KnobShadow.h * 0.5f);
-				const ColorRGBA KnobCol(1.0f, 1.0f, 1.0f, Pressed ? 0.92f : 1.0f);
-				TClientLiquidGlass::DrawRoundedGradient(Graphics(), Knob, KnobCol, KnobCol, KnobCol, KnobCol, IGraphics::CORNER_ALL, Knob.h * 0.5f);
+						const float KnobGlass = std::clamp((StretchRatio - 1.0f) / 0.28f, 0.0f, 1.0f);
+						TClientLiquidGlass::DrawTransientGlassKnob(Graphics(), Knob, KnobGlass);
 
-				if(HasSeparator)
-					TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Row);
+					if(HasSeparator)
+						TClientLiquidGlass::DrawIosRowSeparator(Graphics(), Row);
 
-				return Ui()->DoButtonLogic(pId, State != 0, &Row, BUTTONFLAG_LEFT) != 0;
-			};
+					return Ui()->DoButtonLogic(pId, State != 0, &Row, BUTTONFLAG_LEFT) != 0;
+				};
 
-			auto DoQuickSliderRow = [&](CUIRect &CardInner, const void *pId, int *pOption, const char *pTitle, int Min, int Max, const IScrollbarScale *pScale, const char *pSuffix, bool HasSeparator) {
-				CUIRect Row;
-				CardInner.HSplitTop(SliderRowH, &Row, &CardInner);
-				if(s_QuickSettingsScroll.RectClipped(Row))
-					return;
+				auto DoQuickSliderRow = [&](CUIRect &CardInner, const void *pId, int *pOption, const char *pTitle, int Min, int Max, const IScrollbarScale *pScale, const char *pSuffix, bool HasSeparator) {
+					CUIRect Row;
+					CardInner.HSplitTop(SliderRowH, &Row, &CardInner);
+					if(s_QuickSettingsScroll.RectClipped(Row))
+					{
+						ObserveSettingsSearchLabel(Row, pTitle);
+						return;
+					}
 
 				CUIRect Inner = Row;
 				Inner.VMargin(TClientLiquidGlass::Px(14.0f), &Inner);

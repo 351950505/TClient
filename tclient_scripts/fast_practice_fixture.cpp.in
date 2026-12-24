@@ -31,6 +31,8 @@ const char *TCLocalize(const char *pText) { return pText; }
 struct CConfig
 {
 	int m_ClDummy = 0;
+	int m_FastInputMode = 0;
+	int m_TcFastInput = 0;
 } g_Config;
 
 struct CPlayerInfo
@@ -101,20 +103,39 @@ struct CSnapshot
 	CPlayerInfo *m_pLocalInfo = nullptr;
 	CNetObj_Character *m_pLocalCharacter = nullptr;
 	CGameInfo *m_pGameInfoObj = nullptr;
-	struct
+	struct CSpectateInfo
 	{
 		bool m_Active = false;
-	} m_SpecInfo;
+		int m_SpectatorId = SPEC_FREEVIEW;
+		bool m_UsePosition = false;
+		vec2 m_Position{};
+		bool m_HasCameraInfo = false;
+		float m_Zoom = 1.0f;
+		int m_Deadzone = 0;
+		int m_FollowFactor = 0;
+	};
+	CSpectateInfo m_SpecInfo;
+	CSpectateInfo m_ServerSpecInfo;
 	int m_LocalClientId = -1;
 	CCharacterSnapshot m_aCharacters[MAX_CLIENTS]{};
 };
 struct CControls
 {
 	vec2 m_aTargetPos[NUM_DUMMIES]{};
-	CNetObj_PlayerInput m_aInputData[NUM_DUMMIES]{};
+	vec2 m_aMousePos[NUM_DUMMIES]{};
+	int m_ClampCalls = 0;
+	void ClampMousePos() { ++m_ClampCalls; }
+		int m_ActiveFastInputMode = 0;
+		CNetObj_PlayerInput &GetFastInput(int Slot) { return m_ActiveFastInputMode > 0 && m_ActiveFastInputMode < 21 ? m_aaModeFastInput[m_ActiveFastInputMode][Slot] : m_aFastInput[Slot]; }
+		const CNetObj_PlayerInput &GetFastInput(int Slot) const { return FastInputForMode(m_ActiveFastInputMode, Slot); }
+		CNetObj_PlayerInput m_aInputData[NUM_DUMMIES]{};
 	CNetObj_PlayerInput m_aLastData[NUM_DUMMIES]{};
 	CNetObj_PlayerInput m_aFastInput[NUM_DUMMIES]{};
 	CNetObj_PlayerInput m_aaModeFastInput[21][NUM_DUMMIES]{};
+	const CNetObj_PlayerInput &FastInputForMode(int Mode, int Slot) const
+	{
+		return Mode > 0 && Mode < 21 ? m_aaModeFastInput[Mode][Slot] : m_aFastInput[Slot];
+	}
 	int m_aInputDirectionLeft[NUM_DUMMIES]{};
 	int m_aInputDirectionRight[NUM_DUMMIES]{};
 	bool m_FastInputHookAction[NUM_DUMMIES]{};
@@ -154,6 +175,7 @@ struct CGameClient
 	CPracticeChatBoundary m_FastPractice;
 	CRecorderBoundary m_Ghost, m_RaceDemo;
 	CCameraBoundary m_Camera;
+	bool m_MultiViewActivated = false;
 	CClient *Client();
 	CCharacterCore m_PredictedChar, m_PredictedPrevChar;
 	CSnapshot m_Snap;
@@ -163,11 +185,15 @@ struct CGameClient
 	CTeamsCore m_Teams{};
 	CSourceWorld m_GameWorld{};
 	std::vector<CSnapEntities> m_vSnapEntities;
-	CClientData m_aClients[MAX_CLIENTS]{};
-	int m_aLocalIds[NUM_DUMMIES]{-1, -1};
-	const std::vector<CSnapEntities> &SnapEntities() const { return m_vSnapEntities; }
+		CClientData m_aClients[MAX_CLIENTS]{};
+		int m_aLocalIds[NUM_DUMMIES]{-1, -1};
+		int m_IsDummySwapping = 0;
+		bool IsDummySwapping() const { return m_IsDummySwapping != 0; }
+		const std::vector<CSnapEntities> &SnapEntities() const { return m_vSnapEntities; }
 	bool IsTeamPlay() const { return false; }
 	bool IsFastInputLocal(int ClientId) const { return ClientId == m_Snap.m_LocalClientId; }
+	int FastInputMode() const { return g_Config.m_FastInputMode; }
+	bool GetDummyFastInput(CNetObj_PlayerInput &, const CNetObj_PlayerInput *, void *, int, int) const { return false; }
 } g_GameClient;
 CGameClient *GameClient() { return &g_GameClient; }
 
@@ -183,12 +209,15 @@ struct CClient
 	int m_PredictedTick = 100;
 	bool m_DummyConnected = false;
 	bool m_Sixup = false;
-	int m_ServerSendCalls = 0;
-	bool m_LastSendSixup = false;
-	std::string m_LastSentMessage;
-	int State() const { return m_State; }
-	int PredGameTick(int) const { return m_PredictedTick; }
-	bool DummyConnected() const { return m_DummyConnected; }
+		int m_ServerSendCalls = 0;
+		bool m_LastSendSixup = false;
+		std::string m_LastSentMessage;
+		std::array<std::array<CNetObj_PlayerInput, 200>, NUM_DUMMIES> m_aaInputHistory{};
+		int State() const { return m_State; }
+		int PredGameTick(int) const { return m_PredictedTick; }
+		CNetObj_PlayerInput *GetInput(int Tick, bool Dummy) { return &m_aaInputHistory[(Dummy ? 1 : 0) ^ g_Config.m_ClDummy][Tick % 200]; }
+		void SetInput(int Tick, bool Dummy, const CNetObj_PlayerInput &Input) { m_aaInputHistory[(Dummy ? 1 : 0) ^ g_Config.m_ClDummy][Tick % 200] = Input; }
+		bool DummyConnected() const { return m_DummyConnected; }
 	bool IsSixup() const { return m_Sixup; }
 	template<typename T>
 	void SendPackMsgActive(const T *pMsg, int, bool Sixup = false)
@@ -206,6 +235,10 @@ CClient *CGameClient::Client() { return &g_Client; }
 struct CCharacter
 {
 	CCharacterCore m_Core;
+	CNetObj_PlayerInput m_LatestInput{};
+	int m_Cid = 0;
+	int GetCid() const { return m_Cid; }
+	const CNetObj_PlayerInput *LatestInput() const { return &m_LatestInput; }
 	CCharacterCore *Core() { return &m_Core; }
 	const CCharacterCore *Core() const { return &m_Core; }
 	const CCharacterCore &GetCore() const { return m_Core; }
@@ -351,9 +384,13 @@ public:
 	int m_EnableLocalClientId = 3;
 	int m_EnableDummyClientId = 4;
 	bool m_Ready = false;
+	bool m_LocalSpectating = false;
+	int m_LocalSpectatorId = SPEC_FREEVIEW;
 	std::array<CNetObj_PlayerInput, NUM_DUMMIES> m_aLastSentInput{};
 	std::array<bool, NUM_DUMMIES> m_aHasLastSentInput{};
 	bool Active() const { return m_Enabled && m_Ready; }
+	bool IsLocalSpectating() const { return m_Enabled && m_LocalSpectating; }
+	int LocalSpectatorId() const { return m_LocalSpectatorId; }
 	int ControlledPracticeId() const { return m_EnableLocalClientId; }
 	std::array<std::array<vec2, INPUT_HISTORY_SIZE>, MAX_CLIENTS> m_aPracticePredPos{};
 	std::array<std::array<int, INPUT_HISTORY_SIZE>, MAX_CLIENTS> m_aPracticePredTick{};
@@ -374,6 +411,11 @@ public:
 	std::array<int, NUM_DUMMIES> m_aServerLockedNextWeapon{};
 	std::array<int, NUM_DUMMIES> m_aServerLockedPrevWeapon{};
 	std::array<bool, NUM_DUMMIES> m_aHasServerLockedTargets{};
+	std::array<bool, NUM_DUMMIES> m_aInputReleaseGate{};
+	std::array<bool, NUM_DUMMIES> m_aInputReleaseObserved{};
+	std::array<int, NUM_DUMMIES> m_aPracticeFireInputOffset{};
+	std::array<int, NUM_DUMMIES> m_aPracticeNextWeaponInputOffset{};
+	std::array<int, NUM_DUMMIES> m_aPracticePrevWeaponInputOffset{};
 	std::array<ivec2, MAX_CLIENTS> m_aFrozenTarget{};
 	std::array<bool, MAX_CLIENTS> m_aFrozenTargetValid{};
 	struct SStoredInput
@@ -393,8 +435,18 @@ public:
 	void ResetPracticeState()
 	{
 		++m_ResetStateCalls;
+		const bool WasLocalSpectating = m_LocalSpectating;
 		m_Enabled = false;
 		m_Ready = false;
+		m_LocalSpectating = false;
+		m_LocalSpectatorId = SPEC_FREEVIEW;
+		m_aInputReleaseGate.fill(false);
+		m_aInputReleaseObserved.fill(false);
+		if(WasLocalSpectating)
+		{
+			g_GameClient.m_Snap.m_SpecInfo = g_GameClient.m_Snap.m_ServerSpecInfo;
+			g_GameClient.m_MultiViewActivated = false;
+		}
 	}
 	bool Rebuild()
 	{
@@ -433,6 +485,30 @@ public:
 	void FinishMutation(int, int, CCharacter *, bool) { ++m_FinishCalls; }
 	// Every extracted method is declared exactly once by the generator.
 @METHOD_DECLARATIONS@
+
+		int FastInputMode() const { return GameClient()->FastInputMode(); }
+		bool GetDummyFastInput(CNetObj_PlayerInput &Out, const CNetObj_PlayerInput *pInput, void *pChar, int LocalTee, int DummyTee) const
+		{
+			return GameClient()->GetDummyFastInput(Out, pInput, pChar, LocalTee, DummyTee);
+		}
+		std::array<CNetObj_PlayerInput, NUM_DUMMIES> SelectTickInputs(bool Spectating, int Tick, int BaseGameTick, int FinalTickRegular, int FastInputTicks = 0)
+		{
+			auto *pLocalChar = &m_PracticeWorld.m_Local;
+			auto *pDummyChar = m_RequireDummy ? &m_PracticeWorld.m_Dummy : nullptr;
+	@PRACTICE_TICK_TEE_SELECTION@
+	@TICK_INPUT_SELECTION@
+			return {*pInputData, pDummyInputData ? *pDummyInputData : CNetObj_PlayerInput{}};
+		}
+		std::array<CNetObj_PlayerInput, NUM_DUMMIES> SelectNormalTickInputs(int Tick, int FinalTickRegular)
+		{
+			auto *pLocalChar = &m_PracticeWorld.m_Local;
+			auto *pDummyChar = m_RequireDummy ? &m_PracticeWorld.m_Dummy : nullptr;
+			const int m_IsDummySwapping = GameClient()->m_IsDummySwapping;
+			CControls &m_Controls = GameClient()->m_Controls;
+	@NORMAL_TICK_TEE_SELECTION@
+	@NORMAL_INPUT_SELECTION@
+			return {*pInputData, pDummyInputData ? *pDummyInputData : CNetObj_PlayerInput{}};
+		}
 };
 
 bool CPracticeChatBoundary::ConsumePracticeChatCommand(int Team, const char *pLine)
@@ -598,6 +674,14 @@ static bool NoPresses(const CNetObj_PlayerInput &Before, const CNetObj_PlayerInp
 	return CountInput(Before.m_Fire, After.m_Fire).m_Presses == 0 &&
 		CountInput(Before.m_NextWeapon, After.m_NextWeapon).m_Presses == 0 &&
 		CountInput(Before.m_PrevWeapon, After.m_PrevWeapon).m_Presses == 0;
+}
+
+static bool SameInput(const CNetObj_PlayerInput &A, const CNetObj_PlayerInput &B)
+{
+	return A.m_Direction == B.m_Direction && A.m_TargetX == B.m_TargetX && A.m_TargetY == B.m_TargetY &&
+		A.m_Jump == B.m_Jump && A.m_Fire == B.m_Fire && A.m_Hook == B.m_Hook &&
+		A.m_PlayerFlags == B.m_PlayerFlags && A.m_WantedWeapon == B.m_WantedWeapon &&
+		A.m_NextWeapon == B.m_NextWeapon && A.m_PrevWeapon == B.m_PrevWeapon;
 }
 
 static CNetObj_PlayerInput SendThroughHook(CFastPractice &Practice, CNetObj_PlayerInput Input, bool Dummy)
@@ -1581,13 +1665,11 @@ int main()
 				CFastPractice Practice;
 				CChat Chat;
 				g_GameClient.m_FastPractice.m_pPractice = &Practice;
-				Practice.Enable();
-				Practice.m_PracticeWorld.m_Local.m_Core.m_Pos = vec2(777.0f, 888.0f);
-				Chat.SendChat(0, Mode == 0 ? "/pause" : "/spec");
-				Check(g_Client.m_ServerSendCalls == 1 && !g_GameClient.m_FastPractice.m_LastConsumed,
-					"pause/spec remain real server commands rather than fake local spectator toggles");
-				const int Id = 3 + Active;
+					Practice.Enable();
+					Practice.m_PracticeWorld.m_Local.m_Core.m_Pos = vec2(777.0f, 888.0f);
+					const int Id = 3 + Active;
 				g_GameClient.m_Snap.m_SpecInfo.m_Active = true;
+				g_GameClient.m_Snap.m_ServerSpecInfo = g_GameClient.m_Snap.m_SpecInfo;
 				g_GameClient.m_Snap.m_pLocalCharacter = nullptr;
 				g_GameClient.m_Snap.m_aCharacters[Id].m_Active = false;
 				g_GameClient.m_aClients[Id].m_Paused = Mode == 0;
@@ -1611,6 +1693,7 @@ int main()
 				g_GameClient.m_aClients[Id].m_Paused = g_GameClient.m_aClients[Id].m_Spec = false;
 				g_GameClient.m_aClients[Id].m_Team = g_GameClient.m_Snap.m_LocalInfo.m_Team = TEAM_GAME;
 				g_GameClient.m_Snap.m_SpecInfo.m_Active = false;
+				g_GameClient.m_Snap.m_ServerSpecInfo = g_GameClient.m_Snap.m_SpecInfo;
 				g_GameClient.m_Snap.m_pLocalCharacter = &g_GameClient.m_Snap.m_LocalCharacter;
 				g_GameClient.m_Snap.m_aCharacters[Id].m_Active = true;
 				Practice.OnNewSnapshot();
@@ -1643,10 +1726,11 @@ int main()
 			g_GameClient.m_aClients[3 + SpectatorSlot].m_Spec = SpectatorSlot == 1;
 			for(int Active : {0, 1})
 			{
-				g_Config.m_ClDummy = Active;
-				g_GameClient.m_Snap.m_LocalClientId = 3 + Active;
-				g_GameClient.m_Snap.m_SpecInfo.m_Active = SpectatorSlot == Active;
-				for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
+					g_Config.m_ClDummy = Active;
+					g_GameClient.m_Snap.m_LocalClientId = 3 + Active;
+					g_GameClient.m_Snap.m_SpecInfo.m_Active = SpectatorSlot == Active;
+					g_GameClient.m_Snap.m_ServerSpecInfo = g_GameClient.m_Snap.m_SpecInfo;
+					for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
 				{
 					CNetObj_PlayerInput Source{};
 					Source.m_Direction = Source.m_Jump = Source.m_Hook = Source.m_WantedWeapon = 1;
@@ -1666,6 +1750,7 @@ int main()
 			g_GameClient.m_aClients[3 + SpectatorSlot].m_Paused = false;
 			g_GameClient.m_aClients[3 + SpectatorSlot].m_Spec = false;
 			g_GameClient.m_Snap.m_SpecInfo.m_Active = false;
+			g_GameClient.m_Snap.m_ServerSpecInfo = g_GameClient.m_Snap.m_SpecInfo;
 			for(int Slot = 0; Slot < NUM_DUMMIES; ++Slot)
 			{
 				CNetObj_PlayerInput Source{};
@@ -1700,10 +1785,263 @@ int main()
 			Practice.SyncFromPrediction();
 			Check(!Practice.m_Enabled && !Practice.Active() && !Practice.m_Ready && Practice.m_ResetStateCalls == 1,
 				"disconnect/map/reset/physical identity failure still invalidates the simulation once");
-			Check(Practice.m_RebuildCalls == 1 && Practice.m_TickCalls == 0,
-				"invalid retained world is not ticked or rebuilt into the new session");
+				Check(Practice.m_RebuildCalls == 1 && Practice.m_TickCalls == 0,
+					"invalid retained world is not ticked or rebuilt into the new session");
+			}
 		}
-	}
-	std::printf("tests=%d assertions=%d failures=%d\n", s_Tests, s_Assertions, s_Failures);
+		{
+			BeginTest("local spec, pause, team switch and spectate selection inside practice stay strictly local and isolate wire input");
+			constexpr int CameraFlags = PLAYERFLAG_SPEC_CAM | PLAYERFLAG_INPUT_ABSOLUTE | PLAYERFLAG_INPUT_MANUAL;
+			ResetFixture();
+			g_Client.m_DummyConnected = true;
+			g_GameClient.m_Snap.m_aCharacters[4].m_Active = true;
+			g_GameClient.m_aClients[7].m_Active = true;
+			mem_copy(g_GameClient.m_aClients[7].m_aName, "target tee", sizeof("target tee"));
+			g_GameClient.m_Snap.m_aCharacters[7].m_Active = true;
+			CFastPractice Practice;
+			CChat Chat;
+			g_GameClient.m_FastPractice.m_pPractice = &Practice;
+			Practice.Enable();
+			Practice.m_PracticeWorld.m_Local.m_Core.m_Pos = vec2(512.0f, 384.0f);
+			Practice.m_aHasServerLockedTargets[0] = true;
+			Practice.m_aServerLockedTargets[0] = ivec2(15, -25);
+			Practice.m_aServerLockedFire[0] = 6;
+			Practice.m_aServerLockedNextWeapon[0] = 8;
+			Practice.m_aServerLockedPrevWeapon[0] = 10;
+
+			Chat.SendChat(0, "/spec");
+			Check(g_Client.m_ServerSendCalls == 0 && g_GameClient.m_FastPractice.m_LastConsumed,
+				"/spec inside simulation practice stays strictly local without sending server chat");
+			Check(Practice.IsLocalSpectating() && Practice.LocalSpectatorId() == SPEC_FREEVIEW &&
+				g_GameClient.m_Snap.m_SpecInfo.m_Active && !g_GameClient.m_Snap.m_ServerSpecInfo.m_Active,
+				"/spec activates local freeview spectating while keeping authoritative server spec inactive");
+
+			// Even while local m_SpecInfo.m_Active is true, live tee wire packets must NOT leak freeview coordinates or SPEC_CAM.
+			CNetObj_PlayerInput SpecSource{};
+			SpecSource.m_Direction = -1;
+			SpecSource.m_Jump = 1;
+			SpecSource.m_Hook = 1;
+			SpecSource.m_Fire = 19;
+			SpecSource.m_TargetX = 4321;
+			SpecSource.m_TargetY = -8765;
+			SpecSource.m_PlayerFlags = PLAYERFLAG_PLAYING | CameraFlags;
+			g_Client.m_PredictedTick = 55;
+			const auto WireDuringLocalSpec = SendThroughHook(Practice, SpecSource, false);
+			Check(ActionsReleased(WireDuringLocalSpec) && CountersAre(WireDuringLocalSpec, 6, 8, 10) &&
+				WireDuringLocalSpec.m_TargetX == 15 && WireDuringLocalSpec.m_TargetY == -25 &&
+				WireDuringLocalSpec.m_PlayerFlags == PLAYERFLAG_PLAYING,
+				"local practice spectate never leaks freeview target or SPEC_CAM flags to live server tee");
+			Check(Practice.GetStoredInput(55, false) == nullptr,
+				"local practice spectate does not write freeview input into character stored input history");
+
+			// /tp and /tc during local freeview spectate use camera center instead of character cursor offset.
+			g_GameClient.m_Camera.m_Center = vec2(960.0f, 640.0f);
+			Chat.SendChat(0, "/tc");
+			Check(g_Client.m_ServerSendCalls == 0 && Practice.m_TeleportCalls == 1 &&
+				Practice.m_TeleportTarget == vec2(960.0f, 640.0f),
+				"/tc during local spectate teleports practice character to freeview camera center");
+
+			// /spec <name> follows player locally; repeating /spec <name> exits local spectate.
+			Chat.SendChat(0, "/spec target tee");
+			Check(g_Client.m_ServerSendCalls == 0 && Practice.IsLocalSpectating() && Practice.LocalSpectatorId() == 7 &&
+				g_GameClient.m_Snap.m_SpecInfo.m_SpectatorId == 7,
+				"/spec <player> switches local spectate target without server chat");
+			Chat.SendChat(0, "/spec target tee");
+			Check(g_Client.m_ServerSendCalls == 0 && !Practice.IsLocalSpectating() && !g_GameClient.m_Snap.m_SpecInfo.m_Active,
+				"repeating /spec <same player> exits local spectate and restores active play view");
+
+			// /pause toggles local spectate on and off without hitting server.
+			Chat.SendChat(0, "/pause");
+			Check(g_Client.m_ServerSendCalls == 0 && Practice.IsLocalSpectating() && Practice.LocalSpectatorId() == SPEC_FREEVIEW,
+				"/pause enters local spectate without server send");
+			Chat.SendChat(0, "/pause");
+			Check(g_Client.m_ServerSendCalls == 0 && !Practice.IsLocalSpectating() && !g_GameClient.m_Snap.m_SpecInfo.m_Active,
+				"second /pause exits local spectate cleanly");
+
+			// Menu/console team switch & +spectate wheel hooks stay local while live on server.
+			Check(Practice.ConsumeSwitchTeam(TEAM_SPECTATORS) && Practice.IsLocalSpectating() && Practice.LocalSpectatorId() == SPEC_FREEVIEW,
+				"SendSwitchTeam(TEAM_SPECTATORS) is intercepted into local spectate instead of killing server tee");
+			Check(Practice.ConsumeSpectate(7) && Practice.IsLocalSpectating() && Practice.LocalSpectatorId() == 7,
+				"CSpectator::Spectate target change is intercepted locally");
+			Check(Practice.ConsumeSpectateExit() && !Practice.IsLocalSpectating() && !g_GameClient.m_Snap.m_SpecInfo.m_Active,
+				"spectator dock exit button exits local spectate without sending server /pause or team change");
+			Check(Practice.ConsumeSwitchTeam(TEAM_SPECTATORS) && Practice.ConsumeSwitchTeam(TEAM_GAME) && !Practice.IsLocalSpectating(),
+				"SendSwitchTeam(TEAM_GAME) exits local spectate locally");
+
+			// Disabling practice while locally spectating restores authoritative server spec state immediately.
+			Check(Practice.ConsumeSwitchTeam(TEAM_SPECTATORS) && Practice.IsLocalSpectating(),
+				"re-entering local spectate before Disable succeeds");
+			Practice.Disable();
+			Check(!Practice.IsLocalSpectating() && !g_GameClient.m_Snap.m_SpecInfo.m_Active && g_Client.m_ServerSendCalls == 0,
+				"Disable clears local spectate overlay and never sends any server packet");
+		}
+		{
+			BeginTest("模拟练习未来 tick 消费当前启用的模式输入缓存");
+			for(const int Mode : {17, 20})
+			{
+				ResetFixture();
+				g_Config.m_FastInputMode = Mode;
+				g_GameClient.m_Controls.m_ActiveFastInputMode = Mode;
+				CFastPractice Practice;
+				Practice.Enable();
+				CNetObj_PlayerInput Stored{};
+				Stored.m_Direction = -1;
+				Stored.m_TargetX = 1000 + Mode;
+				Stored.m_TargetY = 10;
+				g_Client.m_PredictedTick = 200;
+				(void)SendThroughHook(Practice, Stored, false);
+
+				CNetObj_PlayerInput Fast{};
+				Fast.m_Direction = 1;
+				Fast.m_TargetX = 2000 + Mode;
+				Fast.m_TargetY = 20;
+				Fast.m_Hook = 1;
+				g_GameClient.m_Controls.m_aaModeFastInput[Mode][0] = Fast;
+
+				const auto Regular = Practice.SelectTickInputs(false, 200, 199, 200, 1);
+				Check(Regular[0].m_Direction == -1 && Regular[0].m_TargetX == Stored.m_TargetX,
+					"常规游戏 tick 保留原输入，不提前消费快速输入缓存");
+				const auto NoFast = Practice.SelectTickInputs(false, 201, 200, 200, 0);
+				Check(NoFast[0].m_Direction == -1 && NoFast[0].m_TargetX == Stored.m_TargetX,
+					"配置关闭或无快速 tick 时仍使用存储输入");
+				const auto FastTick = Practice.SelectTickInputs(false, 201, 200, 200, 1);
+				Check(FastTick[0].m_Direction == 1 && FastTick[0].m_TargetX == Fast.m_TargetX,
+					"未来练习 tick 读取当前模式专属输入缓存");
+			}
+			}
+			{
+				BeginTest("模拟练习快速输入逐 tick 复用普通预测的 tee 槽位");
+				for(const int Mode : {17, 20})
+					for(const int ClDummy : {0, 1})
+						for(const int DummySwapping : {0, 1})
+						{
+							ResetFixture();
+						g_Config.m_FastInputMode = Mode;
+						g_Config.m_TcFastInput = 1;
+						g_Config.m_ClDummy = ClDummy;
+						g_GameClient.m_Controls.m_ActiveFastInputMode = Mode;
+						g_GameClient.m_IsDummySwapping = DummySwapping;
+						CFastPractice Practice;
+						Practice.Enable();
+						CNetObj_PlayerInput aStored[NUM_DUMMIES]{};
+						for(int Dummy = 0; Dummy < NUM_DUMMIES; ++Dummy)
+						{
+							aStored[Dummy].m_Direction = Dummy ? 1 : -1;
+							aStored[Dummy].m_TargetX = 100 + Dummy * 100;
+							aStored[Dummy].m_TargetY = 10 + Dummy;
+							aStored[Dummy].m_Fire = 2 + Dummy * 2;
+							aStored[Dummy].m_Hook = Dummy ? 1 : 0;
+							aStored[Dummy].m_NextWeapon = 2 + Dummy * 2;
+							g_Client.m_PredictedTick = 200;
+							Practice.StoreInput(aStored[Dummy], Dummy != 0);
+							g_Client.SetInput(200, Dummy != 0, aStored[Dummy]);
+						}
+						for(int Tee = 0; Tee < NUM_DUMMIES; ++Tee)
+						{
+							CNetObj_PlayerInput Fast{};
+							Fast.m_Direction = Tee ? -1 : 1;
+							Fast.m_TargetX = 1000 + Tee * 100;
+							Fast.m_TargetY = 30 + Tee;
+							Fast.m_Fire = 6 + Tee * 2;
+							Fast.m_Hook = Tee ? 0 : 1;
+							Fast.m_NextWeapon = 6 + Tee * 2;
+							g_GameClient.m_Controls.m_aaModeFastInput[Mode][Tee] = Fast;
+						}
+						const auto Normal = Practice.SelectNormalTickInputs(200, 200);
+						const auto Simulated = Practice.SelectTickInputs(false, 200, 200, 200, 1);
+						Check(SameInput(Normal[0], Simulated[0]), "常规练习 tick 与普通预测取同一输入历史槽");
+						Check(SameInput(Normal[1], Simulated[1]), "dummy 常规练习 tick 与普通预测取同一输入历史槽");
+						const auto NormalFast = Practice.SelectNormalTickInputs(201, 200);
+						const auto SimulatedFast = Practice.SelectTickInputs(false, 201, 200, 200, 1);
+						Check(SameInput(NormalFast[0], SimulatedFast[0]), "快速练习 tick 与普通预测取同一 mode/tee 缓存");
+						Check(SameInput(NormalFast[1], SimulatedFast[1]), "dummy 快速练习 tick 与普通预测取同一 mode/tee 缓存");
+						}
+			}
+			{
+				BeginTest("本地旁观切回后持续按住的开火与钩子必须先松开");
+			ResetFixture();
+			CFastPractice Practice;
+			Practice.Enable();
+			CNetObj_PlayerInput Baseline{};
+			Baseline.m_TargetX = 1;
+			g_Client.m_PredictedTick = 100;
+			(void)SendThroughHook(Practice, Baseline, false);
+				Practice.EnterLocalSpectate(SPEC_FREEVIEW);
+				CNetObj_PlayerInput QFire{};
+				QFire.m_Fire = 1;
+				QFire.m_TargetX = 100;
+				const auto QWire = SendThroughHook(Practice, QFire, false);
+				const auto SpectatorInput = Practice.SelectTickInputs(true, 101, 100, 101);
+				Check(NoPresses(Practice.m_PracticeWorld.m_Local.m_LatestInput, QWire), "按 Q 映射的开火输入在本地 spec 期间不发出");
+				Check(NoPresses(Practice.m_PracticeWorld.m_Local.m_LatestInput, SpectatorInput[0]), "按 Q 映射的开火输入在本地 spec 期间不进入练习预测");
+				Practice.m_PracticeWorld.m_Local.m_LatestInput = SpectatorInput[0];
+				Practice.ExitLocalSpectate();
+				g_Client.m_PredictedTick = 102;
+				g_GameClient.m_Controls.m_aInputData[0] = QFire;
+				g_GameClient.m_Controls.m_aFastInput[0] = QFire;
+				(void)SendThroughHook(Practice, QFire, false);
+			auto AfterQSpec = Practice.SelectTickInputs(false, 102, 101, 102, 1);
+				Check(AfterQSpec[0].m_Fire == ReleasedButtonState(SpectatorInput[0].m_Fire) &&
+					!CountInput(SpectatorInput[0].m_Fire, AfterQSpec[0].m_Fire).m_Presses,
+					"Q 持续按住跨过本地 spec 退出时不得触发开火");
+				Practice.m_PracticeWorld.m_Local.m_LatestInput = AfterQSpec[0];
+
+				CNetObj_PlayerInput Held{};
+			Held.m_Fire = 1;
+			Held.m_Hook = 1;
+			Held.m_NextWeapon = 1;
+			Held.m_PrevWeapon = 1;
+			Held.m_TargetX = 100;
+			auto PublishInput = [&](const CNetObj_PlayerInput &Input, int Tick) {
+				g_Client.m_PredictedTick = Tick;
+				g_GameClient.m_Controls.m_aInputData[0] = Input;
+				g_GameClient.m_Controls.m_aFastInput[0] = Input;
+				(void)SendThroughHook(Practice, Input, false);
+			};
+			PublishInput(Held, 102);
+			auto Inputs = Practice.SelectTickInputs(false, 102, 101, 102, 1);
+			Check(Inputs[0].m_Hook == 0, "切回的首个常规 tick 不应再次按住钩子");
+			Check(NoPresses(Practice.m_PracticeWorld.m_Local.m_LatestInput, Inputs[0]), "切回的首个常规 tick 不应产生开火边沿");
+			Practice.m_PracticeWorld.m_Local.m_LatestInput = Inputs[0];
+			Inputs = Practice.SelectTickInputs(false, 103, 102, 102, 1);
+			Check(Inputs[0].m_Hook == 0, "同帧快速输入 tick 不应再次按住钩子");
+			Check(NoPresses(Practice.m_PracticeWorld.m_Local.m_LatestInput, Inputs[0]), "同帧快速输入 tick 不应产生开火边沿");
+			Practice.m_PracticeWorld.m_Local.m_LatestInput = Inputs[0];
+
+			PublishInput(Held, 104);
+			Inputs = Practice.SelectTickInputs(false, 104, 103, 104, 1);
+			Check(Inputs[0].m_Hook == 0, "第二个常规 tick 仍不得重放持续按住的钩子");
+			Check(NoPresses(Practice.m_PracticeWorld.m_Local.m_LatestInput, Inputs[0]), "第二个常规 tick 仍不得重放持续按住的开火");
+			Practice.m_PracticeWorld.m_Local.m_LatestInput = Inputs[0];
+			Inputs = Practice.SelectTickInputs(false, 105, 104, 104, 1);
+			const CInputCount HeldFire = CountInput(Practice.m_PracticeWorld.m_Local.m_LatestInput.m_Fire, Inputs[0].m_Fire);
+			Check(Inputs[0].m_Hook == 0, "两帧短暂抑制结束后按键仍按住时不得再次钩住");
+			Check(HeldFire.m_Presses == 0, "两帧短暂抑制结束后按键仍按住时不得再次开火");
+			Practice.m_PracticeWorld.m_Local.m_LatestInput = Inputs[0];
+
+			CNetObj_PlayerInput Released{};
+			Released.m_Fire = 2;
+			Released.m_NextWeapon = 2;
+			Released.m_PrevWeapon = 2;
+			Released.m_TargetX = 100;
+			PublishInput(Released, 106);
+			Inputs = Practice.SelectTickInputs(false, 106, 105, 106, 1);
+			Check(Inputs[0].m_Hook == 0 && !CountInput(Practice.m_PracticeWorld.m_Local.m_LatestInput.m_Fire, Inputs[0].m_Fire).m_Presses,
+				"物理按键松开后保持无动作");
+			Practice.m_PracticeWorld.m_Local.m_LatestInput = Inputs[0];
+
+			Held.m_Fire = 3;
+			Held.m_NextWeapon = 3;
+			Held.m_PrevWeapon = 3;
+			PublishInput(Held, 107);
+			Inputs = Practice.SelectTickInputs(false, 107, 106, 107, 1);
+			const CInputCount FreshFire = CountInput(Practice.m_PracticeWorld.m_Local.m_LatestInput.m_Fire, Inputs[0].m_Fire);
+			const CInputCount FreshNext = CountInput(Practice.m_PracticeWorld.m_Local.m_LatestInput.m_NextWeapon, Inputs[0].m_NextWeapon);
+			const CInputCount FreshPrev = CountInput(Practice.m_PracticeWorld.m_Local.m_LatestInput.m_PrevWeapon, Inputs[0].m_PrevWeapon);
+			Check(Inputs[0].m_Hook == 1, "完整松开后新的钩子输入仍可正常触发");
+			Check(FreshFire.m_Presses == 1 && FreshNext.m_Presses == 1 && FreshPrev.m_Presses == 1,
+				"完整松开后新的开火与切武器输入各只触发一次");
+		}
+		std::printf("tests=%d assertions=%d failures=%d\n", s_Tests, s_Assertions, s_Failures);
 	return s_Failures ? 1 : 0;
 }

@@ -168,6 +168,16 @@ void CPingWheel::OnReset()
 		Marker.m_StartTime = -1.0f;
 }
 
+void CPingWheel::OnShutdown()
+{
+	for(IGraphics::CTextureHandle &Tex : m_aSignalTextures)
+	{
+		if(Tex.IsValid())
+			Graphics()->UnloadTexture(&Tex);
+	}
+	m_IconsTried = false;
+}
+
 void CPingWheel::OnRelease()
 {
 	m_Active = false;
@@ -383,7 +393,7 @@ void CPingWheel::Ping(int Signal, vec2 WorldPos)
 	}
 	else
 	{
-		GameClient()->m_Chat.Echo("信令未连接（自动重试中），信号仅本地显示");
+		GameClient()->m_Chat.Echo(TCLocalize("Relay disconnected (retrying automatically), ping shown locally only"));
 		AddMarker(Signal, WorldPos);
 		PlaySignalSound(Signal, WorldPos);
 		return;
@@ -709,6 +719,7 @@ void CPingWheel::OnRender()
 	const float Phase = AnimationTime == 0.0f ? 1.0f : QuadEaseInOut(m_AnimationTime / AnimationTime);
 	const vec2 ScreenCenter = WorldToUi(m_PingWorldPos);
 
+	const CScreenRect PrevRect = Graphics()->GetScreen();
 	Ui()->MapScreen();
 
 	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
@@ -779,4 +790,6 @@ void CPingWheel::OnRender()
 	}
 
 	RenderTools()->RenderCursor(ScreenCenter + m_SelectorMouse, 24.0f, Phase);
+	Graphics()->SetColor(1.0f, 1.0f, 1.0f, 1.0f);
+	Graphics()->MapScreen(PrevRect);
 }

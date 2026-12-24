@@ -1014,25 +1014,6 @@ void CMenus::RenderServerbrowserStatusBox(CUIRect StatusBox, bool WasListboxItem
 			Client()->ServerBrowserUpdate();
 	}
 
-	// render status
-	{
-		CUIRect ServersOnline, PlayersOnline;
-		ServersPlayersOnline.HSplitMid(&PlayersOnline, &ServersOnline);
-
-		char aBuf[128];
-		if(ServerBrowser()->NumServers() != 1)
-			str_format(aBuf, sizeof(aBuf), Localize("%d of %d servers"), ServerBrowser()->NumSortedServers(), ServerBrowser()->NumServers());
-		else
-			str_format(aBuf, sizeof(aBuf), Localize("%d of %d server"), ServerBrowser()->NumSortedServers(), ServerBrowser()->NumServers());
-		Ui()->DoLabel(&ServersOnline, aBuf, 12.0f, TEXTALIGN_MR);
-
-		if(ServerBrowser()->NumSortedPlayers() != 1)
-			str_format(aBuf, sizeof(aBuf), Localize("%d players"), ServerBrowser()->NumSortedPlayers());
-		else
-			str_format(aBuf, sizeof(aBuf), Localize("%d player"), ServerBrowser()->NumSortedPlayers());
-		Ui()->DoLabel(&PlayersOnline, aBuf, 12.0f, TEXTALIGN_MR);
-	}
-
 	// status box
 	{
 		CUIRect ServersOnline, PlayersOnline;
@@ -1499,7 +1480,9 @@ void CMenus::RenderServerbrowserCommunitiesFilter(CUIRect View)
 		str_format(aNumPlayersLabel, sizeof(aNumPlayersLabel), "%d", Community.NumPlayers());
 		Ui()->DoLabel(&PlayerCountLabel, aNumPlayersLabel, 7.0f, TEXTALIGN_MR);
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING);
 		Ui()->DoLabel(&PlayerCountIcon, FontIcon::USER, 7.0f, TEXTALIGN_MC);
+		TextRender()->SetRenderFlags(0);
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 
@@ -1711,11 +1694,17 @@ void CMenus::RenderServerbrowserInfo(CUIRect View)
 					Client()->ServerBrowserUpdate();
 				}
 
-				const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtn, TClientLiquidGlass::SamplePressScale(&s_JoinBtn, Ui()->CheckActiveItem(&s_JoinBtn), Ui()->HotItem() == &s_JoinBtn));
-				TClientLiquidGlass::DrawPillButton(Graphics(), JoinDraw, Ui()->HotItem() == &s_JoinBtn, false, g_Config.m_TcUiLiquidGlass);
-				TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f));
-				Ui()->DoLabel(&JoinDraw, TCLocalize("Connect server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
-				TextRender()->TextColor(TextRender()->DefaultTextColor());
+					const bool JoinHot = Ui()->HotItem() == &s_JoinBtn;
+					const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtn, TClientLiquidGlass::SamplePressScale(&s_JoinBtn, Ui()->CheckActiveItem(&s_JoinBtn), JoinHot));
+					TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+					if(JoinHot)
+						TClientLiquidGlass::DrawHoverSpecular(Graphics(), JoinDraw, JoinDraw.h * 0.5f, 0.9f);
+					TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
+					SLabelProperties JoinProps;
+					JoinProps.m_MaxWidth = std::max(0.0f, JoinDraw.w - TClientLiquidGlass::Px(8.0f));
+					JoinProps.m_EllipsisAtEnd = true;
+					Ui()->DoLabel(&JoinDraw, TCLocalize("Connect server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC, JoinProps);
+					TextRender()->TextColor(TextRender()->DefaultTextColor());
 				if(Ui()->DoButtonLogic(&s_JoinBtn, 0, &JoinBtn, BUTTONFLAG_LEFT))
 					Connect(pSelectedServer ? pSelectedServer->m_aAddress : g_Config.m_UiServerAddress);
 			}
@@ -2130,9 +2119,11 @@ void CMenus::RenderServerbrowserFriends(CUIRect View)
 		Header.VSplitLeft(Header.h, &GroupIcon, &GroupLabel);
 		GroupIcon.Margin(2.0f, &GroupIcon);
 		TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+		TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING);
 		TextRender()->TextColor(Ui()->HotItem() == &s_aListExtended[FriendType] ? TextRender()->DefaultTextColor() : ColorRGBA(0.6f, 0.6f, 0.6f, 1.0f));
 		Ui()->DoLabel(&GroupIcon, s_aListExtended[FriendType] ? FontIcon::SQUARE_MINUS : FontIcon::SQUARE_PLUS, GroupIcon.h * CUi::ms_FontmodHeight, TEXTALIGN_MC);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		TextRender()->SetRenderFlags(0);
 		TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 		switch(FriendType)
 		{
@@ -2727,7 +2718,15 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 
 	const float SectionGap = TClientLiquidGlass::Px(8.0f);
 	const float RowGap = TClientLiquidGlass::Px(6.0f);
-	const float FieldLabelW = TClientLiquidGlass::Px(64.0f);
+	const float FieldLabelW = TClientLiquidGlass::Px(74.0f);
+	auto DrawFieldLabel = [&](const CUIRect &LabRect, const char *pText) {
+		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
+		SLabelProperties LabProps;
+		LabProps.m_MaxWidth = std::max(0.0f, LabRect.w - TClientLiquidGlass::Px(4.0f));
+		LabProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&LabRect, pText, TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML, LabProps);
+		TextRender()->TextColor(TextRender()->DefaultTextColor());
+	};
 
 	// Apple HIG liquid-glass.md › Color on glass & buttons.md › Style：
 	// 选项胶囊使用单色抬升选中态（而非大面积饱和色块），将品牌强调色留给单一主按钮「保存并应用」。
@@ -2736,7 +2735,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		const CUIRect DrawRect = TClientLiquidGlass::ScaleRectCenter(Rect, TClientLiquidGlass::SamplePressScale(pId, Ui()->CheckActiveItem(pId), Hot));
 		const ColorRGBA Fill = Active ? ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.25f : 0.20f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.12f : 0.055f);
 		const ColorRGBA Rim = Active ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.36f) : ColorRGBA(1.0f, 1.0f, 1.0f, Hot ? 0.20f : 0.10f);
-		TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawRect, Fill, Rim, IGraphics::CORNER_ALL, DrawRect.h * 0.5f, 1.0f);
+		TClientLiquidGlass::DrawOutlinedPill(Graphics(), DrawRect, Fill, Rim, IGraphics::CORNER_ALL, DrawRect.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
 		TextRender()->TextColor(Active ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.80f));
 		CUIRect TextRect = DrawRect;
 		if(Editing && DrawRect.w >= TClientLiquidGlass::Px(36.0f))
@@ -2745,7 +2744,9 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 			TextRect.VSplitLeft(TClientLiquidGlass::Px(19.0f), &Icon, &TextRect);
 			Icon.VSplitLeft(TClientLiquidGlass::Px(4.0f), nullptr, &Icon);
 			TextRender()->SetFontPreset(EFontPreset::ICON_FONT);
+			TextRender()->SetRenderFlags(ETextRenderFlags::TEXT_RENDER_FLAG_ONLY_ADVANCE_WIDTH | ETextRenderFlags::TEXT_RENDER_FLAG_NO_X_BEARING | ETextRenderFlags::TEXT_RENDER_FLAG_NO_Y_BEARING);
 			Ui()->DoLabel(&Icon, FontIcon::PENCIL, TClientLiquidGlass::Px(10.5f), TEXTALIGN_MC);
+			TextRender()->SetRenderFlags(0);
 			TextRender()->SetFontPreset(EFontPreset::DEFAULT_FONT);
 		}
 		SLabelProperties Props;
@@ -2845,9 +2846,28 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		}
 	}
 
+	// 先固定底部操作栏，再将中间三组卡片放入自适应滚动区，避免 1080p/高缩放下底栏叠到卡片上。
+	CUIRect FootRow;
+	Inner.HSplitBottom(TClientLiquidGlass::Px(32.0f), &Inner, &FootRow);
+	Inner.HSplitBottom(SectionGap, &Inner, nullptr);
+
+	static CScrollRegion s_FilterPopoverScroll;
+	CScrollRegionParams FilterScrollParams;
+	FilterScrollParams.m_ScrollbarThickness = TClientLiquidGlass::Px(6.0f);
+	FilterScrollParams.m_ScrollbarMargin = TClientLiquidGlass::Px(2.0f);
+	FilterScrollParams.m_SliderMinSize = TClientLiquidGlass::Px(20.0f);
+	FilterScrollParams.m_ScrollUnit = TClientLiquidGlass::Px(36.0f);
+	FilterScrollParams.m_RailBgColor = ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f);
+	FilterScrollParams.m_SliderColor = ColorRGBA(1.0f, 1.0f, 1.0f, 0.28f);
+	FilterScrollParams.m_SliderColorHover = ColorRGBA(1.0f, 1.0f, 1.0f, 0.44f);
+	FilterScrollParams.m_SliderColorGrabbed = ColorRGBA(1.0f, 1.0f, 1.0f, 0.56f);
+	FilterScrollParams.m_GlassEdgeFadeSurface = 2; // ESurface::POPOVER
+	s_FilterPopoverScroll.Begin(&Inner, &FilterScrollParams);
+
 	// 2. Card 1（iOS Inset Group）：已保存方案栏
 	CUIRect SavedCard;
 	Inner.HSplitTop(TClientLiquidGlass::Px(44.0f), &SavedCard, &Inner);
+	s_FilterPopoverScroll.AddRect(SavedCard);
 	Inner.HSplitTop(SectionGap, nullptr, &Inner);
 	TClientLiquidGlass::DrawIosGroupCard(Graphics(), SavedCard);
 	{
@@ -2856,9 +2876,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 
 		CUIRect LabelR, NewBtn, DelBtn;
 		SavedRow.VSplitLeft(FieldLabelW, &LabelR, &SavedRow);
-		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-		Ui()->DoLabel(&LabelR, TCLocalize("Saved presets"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
+		DrawFieldLabel(LabelR, TCLocalize("Saved presets"));
 
 		const int EditingExistingIdx = TClientBrowserFilters::FindPresetIndexById(m_vBrowserFilterPresets, m_BrowserFilterDraft.m_aId);
 		if(!m_BrowserFilterReplacing && EditingExistingIdx >= 0)
@@ -2959,6 +2977,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 	CUIRect RulesCard;
 	const float RulesCardH = TClientLiquidGlass::Px(28.0f * 6.0f + 6.0f * 5.0f + 20.0f);
 	Inner.HSplitTop(RulesCardH, &RulesCard, &Inner);
+	s_FilterPopoverScroll.AddRect(RulesCard);
 	Inner.HSplitTop(SectionGap, nullptr, &Inner);
 	TClientLiquidGlass::DrawIosGroupCard(Graphics(), RulesCard);
 	{
@@ -2972,8 +2991,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabL, EditL;
 			RowName.VSplitLeft(FieldLabelW, &LabL, &EditL);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabL, TCLocalize("Preset name"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
+			DrawFieldLabel(LabL, TCLocalize("Preset name"));
 			if(!m_BrowserFilterReplacing)
 			{
 				const char *pEditing = TCLocalize("Editing");
@@ -2983,6 +3001,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 				{
 					CUIRect StatusR;
 					EditL.VSplitRight(StatusWidth, &EditL, &StatusR);
+					TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
 					Ui()->DoLabel(&StatusR, pEditing, StatusFont, TEXTALIGN_MR);
 				}
 			}
@@ -2999,16 +3018,12 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 			CUIRect LeftPart, RightPart, LabL, EditL, LabR, EditR;
 			RowKw.VSplitMid(&LeftPart, &RightPart, TClientLiquidGlass::Px(10.0f));
 			LeftPart.VSplitLeft(FieldLabelW, &LabL, &EditL);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabL, TCLocalize("Include"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabL, TCLocalize("Include"));
 			m_BrowserFilterIncludeInput.SetEmptyText("CN; Gores; Novice");
 			Ui()->DoEditBox(&m_BrowserFilterIncludeInput, &EditL, TClientLiquidGlass::Px(12.0f));
 
-			RightPart.VSplitLeft(TClientLiquidGlass::Px(52.0f), &LabR, &EditR);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, TCLocalize("Exclude"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			RightPart.VSplitLeft(TClientLiquidGlass::Px(60.0f), &LabR, &EditR);
+			DrawFieldLabel(LabR, TCLocalize("Exclude"));
 			m_BrowserFilterExcludeInput.SetEmptyText("Test; Full");
 			Ui()->DoEditBox(&m_BrowserFilterExcludeInput, &EditR, TClientLiquidGlass::Px(12.0f));
 		}
@@ -3020,9 +3035,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabR, EditR;
 			RowPing.VSplitLeft(FieldLabelW, &LabR, &RowPing);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, TCLocalize("Max ping"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabR, TCLocalize("Max ping"));
 
 			RowPing.VSplitLeft(TClientLiquidGlass::Px(78.0f), &EditR, &RowPing);
 			RowPing.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &RowPing);
@@ -3057,9 +3070,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabR, EditR;
 			RowMinP.VSplitLeft(FieldLabelW, &LabR, &RowMinP);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, TCLocalize("Min players"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabR, TCLocalize("Min players"));
 
 			RowMinP.VSplitLeft(TClientLiquidGlass::Px(78.0f), &EditR, &RowMinP);
 			RowMinP.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &RowMinP);
@@ -3094,9 +3105,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabR, EditR, StrictBtn;
 			RowMode.VSplitLeft(FieldLabelW, &LabR, &RowMode);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, Localize("Type"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabR, Localize("Type"));
 
 			RowMode.VSplitLeft(TClientLiquidGlass::Px(132.0f), &EditR, &RowMode);
 			RowMode.VSplitLeft(TClientLiquidGlass::Px(6.0f), nullptr, &RowMode);
@@ -3136,9 +3145,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabR;
 			RowRegion.VSplitLeft(FieldLabelW, &LabR, &RowRegion);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, TCLocalize("Region"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabR, TCLocalize("Region"));
 
 			static const char *s_apRegions[TClientBrowserFilters::NUM_REGIONS] = {
 				"Any",
@@ -3167,7 +3174,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 	CUIRect OptCard;
 	const float OptCardH = TClientLiquidGlass::Px(28.0f + 6.0f + 30.0f + 16.0f);
 	Inner.HSplitTop(OptCardH, &OptCard, &Inner);
-	Inner.HSplitTop(SectionGap, nullptr, &Inner);
+	s_FilterPopoverScroll.AddRect(OptCard);
 	TClientLiquidGlass::DrawIosGroupCard(Graphics(), OptCard);
 	{
 		CUIRect OptIn = OptCard;
@@ -3180,9 +3187,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabR;
 			RowFlags.VSplitLeft(FieldLabelW, &LabR, &RowFlags);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, TCLocalize("Rules"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabR, TCLocalize("Rules"));
 
 			struct SFlagToggle
 			{
@@ -3217,9 +3222,7 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		{
 			CUIRect LabR, SegPill;
 			RowSort.VSplitLeft(FieldLabelW, &LabR, &SegPill);
-			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.72f));
-			Ui()->DoLabel(&LabR, TCLocalize("Sort by"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			DrawFieldLabel(LabR, TCLocalize("Sort by"));
 
 			TClientLiquidGlass::DrawSegPill(Graphics(), SegPill);
 			CUIRect SegIn = SegPill;
@@ -3253,13 +3256,17 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 				if(!Sel && Ui()->HotItem() == &s_aSortBtns[i])
 					aSegRects[i].Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.08f), IGraphics::CORNER_ALL, aSegRects[i].h * 0.5f);
 				TextRender()->TextColor(Sel ? ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f) : ColorRGBA(0.949f, 0.957f, 0.980f, 0.78f));
-				Ui()->DoLabel(&aSegRects[i], i == 0 ? TCLocalize(s_apSortLabels[i]) : Localize(s_apSortLabels[i]), TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC);
+				SLabelProperties SegProps;
+				SegProps.m_MaxWidth = std::max(0.0f, aSegRects[i].w - TClientLiquidGlass::Px(4.0f));
+				SegProps.m_EllipsisAtEnd = true;
+				Ui()->DoLabel(&aSegRects[i], i == 0 ? TCLocalize(s_apSortLabels[i]) : Localize(s_apSortLabels[i]), TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC, SegProps);
 				TextRender()->TextColor(TextRender()->DefaultTextColor());
 				if(Ui()->DoButtonLogic(&s_aSortBtns[i], Sel, &aSegRects[i], BUTTONFLAG_LEFT))
 					m_BrowserFilterDraft.m_SortMode = i;
 			}
 		}
 	}
+	s_FilterPopoverScroll.End();
 
 	// 5. 保存成功后才切换激活项和排序，替换必须单独点击确认。
 	const auto CommitPreset = [&](const char *pTargetId) {
@@ -3281,8 +3288,6 @@ void CMenus::RenderServerbrowserCustomFilterPopover(CUIRect MainView, const CUIR
 		m_BrowserFilterPopoverOpen = false;
 	};
 
-	CUIRect FootRow;
-	Inner.HSplitBottom(TClientLiquidGlass::Px(32.0f), nullptr, &FootRow);
 	const bool Enter = Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER);
 	if(m_BrowserFilterReplacing)
 	{
@@ -3602,15 +3607,16 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 		AddProps.m_EllipsisAtEnd = true;
 		Ui()->DoLabel(&AddDraw, TCLocalize("+ Add tab"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_MC, AddProps);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
-		if(Ui()->DoButtonLogic(&s_AddCatBtn, 0, &AddCatBtnRect, BUTTONFLAG_LEFT))
-		{
-			m_AddingBrowserCustomCategory = !m_AddingBrowserCustomCategory;
-			if(m_AddingBrowserCustomCategory)
+			if(Ui()->DoButtonLogic(&s_AddCatBtn, 0, &AddCatBtnRect, BUTTONFLAG_LEFT))
 			{
-				m_BrowserFilterPopoverOpen = false;
-				m_BrowserCustomCategoryInput.Set("");
+				m_AddingBrowserCustomCategory = !m_AddingBrowserCustomCategory;
+				if(m_AddingBrowserCustomCategory)
+				{
+					m_BrowserFilterPopoverOpen = false;
+					m_BrowserCustomCategoryInput.Set("");
+					Ui()->SetActiveItem(&m_BrowserCustomCategoryInput);
+				}
 			}
-		}
 	}
 
 	// 分类胶囊容器：基础 3 项（互联网/局域网/收藏）+ 收藏社区 + 自定义筛选标签
@@ -3765,14 +3771,23 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 
 	// ---- 第三行：地址框 + 复制地址 + 进入服务器 + 刷新列表 + 在线统计 ----
 	CUIRect AddrInputRect, CopyBtnRect, JoinBtnRect, RefreshBtnRect, StatsRect;
-	const float AddrW = std::min(TClientLiquidGlass::Px(260.0f), BottomRow.w * 0.32f);
+	const float BottomFont = TClientLiquidGlass::Px(12.0f);
+	const char *pCopyLabel = TCLocalize("Copy address");
+	const char *pJoinLabel = TCLocalize("Join server");
+	const bool Refreshing = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
+	char aRefLabel[64];
+	str_format(aRefLabel, sizeof(aRefLabel), Refreshing ? "%s…" : "%s", TCLocalize("Refresh list"));
+	const float CopyNeedW = std::max(TClientLiquidGlass::Px(84.0f), TextRender()->TextWidth(BottomFont, pCopyLabel) + TClientLiquidGlass::Px(22.0f));
+	const float JoinNeedW = std::max(TClientLiquidGlass::Px(104.0f), TextRender()->TextWidth(BottomFont, pJoinLabel) + TClientLiquidGlass::Px(24.0f));
+	const float RefNeedW = std::max(TClientLiquidGlass::Px(96.0f), TextRender()->TextWidth(BottomFont, aRefLabel) + TClientLiquidGlass::Px(22.0f));
+	const float AddrW = std::min(TClientLiquidGlass::Px(260.0f), BottomRow.w * 0.30f);
 	BottomRow.VSplitLeft(AddrW, &AddrInputRect, &BottomRow);
 	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
-	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(84.0f), BottomRow.w * 0.30f), &CopyBtnRect, &BottomRow);
+	BottomRow.VSplitLeft(std::min(CopyNeedW, BottomRow.w * 0.28f), &CopyBtnRect, &BottomRow);
 	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
-	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(104.0f), BottomRow.w * 0.45f), &JoinBtnRect, &BottomRow);
+	BottomRow.VSplitLeft(std::min(JoinNeedW, BottomRow.w * 0.42f), &JoinBtnRect, &BottomRow);
 	BottomRow.VSplitLeft(TClientLiquidGlass::Px(8.0f), nullptr, &BottomRow);
-	BottomRow.VSplitLeft(std::min(TClientLiquidGlass::Px(96.0f), BottomRow.w * 0.42f), &RefreshBtnRect, &StatsRect);
+	BottomRow.VSplitLeft(std::min(RefNeedW, BottomRow.w * 0.46f), &RefreshBtnRect, &StatsRect);
 
 	static CLineInput s_ServerAddressInput(g_Config.m_UiServerAddress, sizeof(g_Config.m_UiServerAddress));
 	s_ServerAddressInput.SetEmptyText("127.0.0.1:8303");
@@ -3782,16 +3797,20 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 	static CButtonContainer s_CopyAddrBtn, s_JoinManualBtn;
 	{
 		const CUIRect CopyDraw = TClientLiquidGlass::ScaleRectCenter(CopyBtnRect, TClientLiquidGlass::SamplePressScale(&s_CopyAddrBtn, Ui()->CheckActiveItem(&s_CopyAddrBtn), Ui()->HotItem() == &s_CopyAddrBtn));
-		const bool Hot = Ui()->HotItem() == &s_CopyAddrBtn;
+		const bool Hot = !AnyOverlayOpen && Ui()->HotItem() == &s_CopyAddrBtn;
 		TClientLiquidGlass::DrawPillButton(Graphics(), CopyDraw, Hot, false, g_Config.m_TcUiLiquidGlass);
 		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
-		Ui()->DoLabel(&CopyDraw, TCLocalize("Copy address"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		SLabelProperties CopyProps;
+		CopyProps.m_MaxWidth = std::max(0.0f, CopyDraw.w - TClientLiquidGlass::Px(8.0f));
+		CopyProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&CopyDraw, pCopyLabel, BottomFont, TEXTALIGN_MC, CopyProps);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		if(!AnyOverlayOpen && Ui()->DoButtonLogic(&s_CopyAddrBtn, 0, &CopyBtnRect, BUTTONFLAG_LEFT) && g_Config.m_UiServerAddress[0] != '\0')
 			Input()->SetClipboardText(g_Config.m_UiServerAddress);
 	}
 	{
-		const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtnRect, TClientLiquidGlass::SamplePressScale(&s_JoinManualBtn, Ui()->CheckActiveItem(&s_JoinManualBtn), Ui()->HotItem() == &s_JoinManualBtn));
+		const bool JoinHot = !AnyOverlayOpen && Ui()->HotItem() == &s_JoinManualBtn;
+		const CUIRect JoinDraw = TClientLiquidGlass::ScaleRectCenter(JoinBtnRect, TClientLiquidGlass::SamplePressScale(&s_JoinManualBtn, Ui()->CheckActiveItem(&s_JoinManualBtn), JoinHot));
 			if(AnyOverlayOpen)
 			{
 				TClientLiquidGlass::DrawPillButton(Graphics(), JoinDraw, false, false, g_Config.m_TcUiLiquidGlass);
@@ -3800,9 +3819,14 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 			else
 			{
 				TClientLiquidGlass::DrawAccent(Graphics(), JoinDraw, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, JoinDraw.h * 0.5f);
+				if(JoinHot)
+					TClientLiquidGlass::DrawHoverSpecular(Graphics(), JoinDraw, JoinDraw.h * 0.5f, 0.9f);
 				TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
 			}
-			Ui()->DoLabel(&JoinDraw, TCLocalize("Join server"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+			SLabelProperties JoinProps;
+			JoinProps.m_MaxWidth = std::max(0.0f, JoinDraw.w - TClientLiquidGlass::Px(8.0f));
+			JoinProps.m_EllipsisAtEnd = true;
+			Ui()->DoLabel(&JoinDraw, pJoinLabel, BottomFont, TEXTALIGN_MC, JoinProps);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		if(!AnyOverlayOpen && (Ui()->DoButtonLogic(&s_JoinManualBtn, 0, &JoinBtnRect, BUTTONFLAG_LEFT) || WasListboxItemActivated || (!Ui()->IsPopupOpen() && Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))))
 			Connect(g_Config.m_UiServerAddress);
@@ -3810,14 +3834,14 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 
 	{
 		static CButtonContainer s_RefreshBtn;
-		const bool Refreshing = ServerBrowser()->IsRefreshing() || ServerBrowser()->IsGettingServerlist();
-		const CUIRect RefreshDraw = TClientLiquidGlass::ScaleRectCenter(RefreshBtnRect, TClientLiquidGlass::SamplePressScale(&s_RefreshBtn, Ui()->CheckActiveItem(&s_RefreshBtn), Ui()->HotItem() == &s_RefreshBtn));
-		const bool Hot = Ui()->HotItem() == &s_RefreshBtn;
+		const bool Hot = !AnyOverlayOpen && Ui()->HotItem() == &s_RefreshBtn;
+		const CUIRect RefreshDraw = TClientLiquidGlass::ScaleRectCenter(RefreshBtnRect, TClientLiquidGlass::SamplePressScale(&s_RefreshBtn, Ui()->CheckActiveItem(&s_RefreshBtn), Hot));
 		TClientLiquidGlass::DrawPillButton(Graphics(), RefreshDraw, Hot, false, g_Config.m_TcUiLiquidGlass);
-		char aRefLabel[64];
-		str_format(aRefLabel, sizeof(aRefLabel), Refreshing ? "%s…" : "%s", TCLocalize("Refresh list"));
 		TextRender()->TextColor(ColorRGBA(1.0f, 1.0f, 1.0f, 0.96f));
-		Ui()->DoLabel(&RefreshDraw, aRefLabel, TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
+		SLabelProperties RefProps;
+		RefProps.m_MaxWidth = std::max(0.0f, RefreshDraw.w - TClientLiquidGlass::Px(8.0f));
+		RefProps.m_EllipsisAtEnd = true;
+		Ui()->DoLabel(&RefreshDraw, aRefLabel, BottomFont, TEXTALIGN_MC, RefProps);
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		if(!AnyOverlayOpen && (Ui()->DoButtonLogic(&s_RefreshBtn, 0, &RefreshBtnRect, BUTTONFLAG_LEFT) || (!Ui()->IsPopupOpen() && (Input()->KeyPress(KEY_F5) || (Input()->KeyPress(KEY_R) && Input()->ModifierIsPressed())))))
 			RefreshBrowserTab(true);
@@ -3843,78 +3867,88 @@ void CMenus::RenderServerbrowserLiquidGlass(CUIRect MainView)
 	if(m_AddingBrowserCustomCategory)
 	{
 		CUIRect Popover;
-		Popover.w = TClientLiquidGlass::Px(280.0f);
+		Popover.w = std::min(TClientLiquidGlass::Px(280.0f), std::max(TClientLiquidGlass::Px(160.0f), ShellView.w - TClientLiquidGlass::Px(12.0f)));
 		Popover.h = TClientLiquidGlass::Px(116.0f);
-		Popover.x = std::min(AddCatBtnRect.x, ShellView.x + ShellView.w - Popover.w);
+		const float MinPopX = ShellView.x + TClientLiquidGlass::Px(6.0f);
+		const float MaxPopX = std::max(MinPopX, ShellView.x + ShellView.w - Popover.w - TClientLiquidGlass::Px(6.0f));
+		Popover.x = std::clamp(AddCatBtnRect.x, MinPopX, MaxPopX);
 		Popover.y = TopRow.y + TopRow.h + TClientLiquidGlass::Px(6.0f);
-		TClientLiquidGlass::DrawSurface(Graphics(), Popover, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(20.0f));
-		Popover.Margin(TClientLiquidGlass::Px(12.0f), &Popover);
-
-		CUIRect TitleR, PresetR, InputRowR, EntryR, ConfirmR;
-		Popover.HSplitTop(TClientLiquidGlass::Px(16.0f), &TitleR, &Popover);
-		Popover.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &Popover);
-		Popover.HSplitTop(TClientLiquidGlass::Px(26.0f), &PresetR, &Popover);
-		Popover.HSplitTop(TClientLiquidGlass::Px(9.0f), nullptr, &Popover);
-		Popover.HSplitTop(TClientLiquidGlass::Px(30.0f), &InputRowR, &Popover);
-
-		TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
-		Ui()->DoLabel(&TitleR, TCLocalize("Add category / tag"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-
-		auto AddCustomTab = [&](const char *pRaw) {
-			char aNew[32];
-			str_utf8_truncate(aNew, sizeof(aNew), str_utf8_skip_whitespaces(pRaw), 24);
-			str_utf8_trim_right(aNew);
-			bool Dup = false;
-			for(int c = 0; c < NumCustomTabs; ++c)
-				Dup |= str_comp_nocase(aaCustomTabs[c], aNew) == 0;
-			const int Used = str_length(g_Config.m_TcBrCustomTabs);
-			if(aNew[0] != '\0' && str_find(aNew, ";") == nullptr && !Dup && NumCustomTabs < 5 && Used + str_length(aNew) + (Used > 0) < (int)sizeof(g_Config.m_TcBrCustomTabs))
-			{
-				if(Used > 0)
-					str_append(g_Config.m_TcBrCustomTabs, ";", sizeof(g_Config.m_TcBrCustomTabs));
-				str_append(g_Config.m_TcBrCustomTabs, aNew, sizeof(g_Config.m_TcBrCustomTabs));
-				str_copy(m_aBrowserCustomFilter, aNew);
-				SetMenuPage(PAGE_INTERNET);
-				m_AddingBrowserCustomCategory = false;
-			}
-			else
-				m_BrowserCustomCategoryInput.Set("");
-		};
-
-		static const char *apPresets[4] = {"Gores", "FNG", "CHN", "Novice"};
-		static CButtonContainer s_aPresetBtns[4];
-		for(int i = 0; i < 4; ++i)
+		static CButtonContainer s_AddCatScrimBtn;
+		if(!Ui()->MouseInside(&Popover) && !Ui()->MouseInside(&AddCatBtnRect) && Ui()->DoButtonLogic(&s_AddCatScrimBtn, 0, &ShellView, BUTTONFLAG_LEFT))
 		{
-			CUIRect Chip;
-			PresetR.VSplitLeft(PresetR.w / (4 - i), &Chip, &PresetR);
-			if(i < 3)
-				Chip.VSplitRight(TClientLiquidGlass::Px(4.0f), &Chip, nullptr);
-			TClientLiquidGlass::DrawOutlinedPill(Graphics(), Chip,
-				ColorRGBA(1.0f, 1.0f, 1.0f, Ui()->HotItem() == &s_aPresetBtns[i] ? 0.14f : 0.085f),
-				ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, Chip.h * 0.5f, 1.0f);
-			char aPresetLabel[32];
-			str_format(aPresetLabel, sizeof(aPresetLabel), "+ %s", apPresets[i]);
-			TextRender()->TextColor(ColorRGBA(0.949f, 0.957f, 0.980f, 0.86f));
-			Ui()->DoLabel(&Chip, aPresetLabel, TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC);
-			TextRender()->TextColor(TextRender()->DefaultTextColor());
-			if(Ui()->DoButtonLogic(&s_aPresetBtns[i], 0, &Chip, BUTTONFLAG_LEFT))
-				AddCustomTab(apPresets[i]);
+			m_AddingBrowserCustomCategory = false;
 		}
+		else
+		{
+			TClientLiquidGlass::DrawSurface(Graphics(), Popover, TClientLiquidGlass::ESurface::POPOVER, IGraphics::CORNER_ALL, TClientLiquidGlass::Px(20.0f));
+			Popover.Margin(TClientLiquidGlass::Px(12.0f), &Popover);
 
-		InputRowR.VSplitRight(TClientLiquidGlass::Px(54.0f), &EntryR, &ConfirmR);
-		EntryR.VSplitRight(TClientLiquidGlass::Px(6.0f), &EntryR, nullptr);
-		m_BrowserCustomCategoryInput.SetEmptyText(Localize("Search"));
-		Ui()->DoEditBox(&m_BrowserCustomCategoryInput, &EntryR, TClientLiquidGlass::Px(12.0f));
+			CUIRect TitleR, PresetR, InputRowR, EntryR, ConfirmR;
+			Popover.HSplitTop(TClientLiquidGlass::Px(16.0f), &TitleR, &Popover);
+			Popover.HSplitTop(TClientLiquidGlass::Px(8.0f), nullptr, &Popover);
+			Popover.HSplitTop(TClientLiquidGlass::Px(26.0f), &PresetR, &Popover);
+			Popover.HSplitTop(TClientLiquidGlass::Px(9.0f), nullptr, &Popover);
+			Popover.HSplitTop(TClientLiquidGlass::Px(30.0f), &InputRowR, &Popover);
+
+			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.64f));
+			Ui()->DoLabel(&TitleR, TCLocalize("Add category / tag"), TClientLiquidGlass::Px(11.5f), TEXTALIGN_ML);
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+
+			auto AddCustomTab = [&](const char *pRaw) {
+				char aNew[32];
+				str_utf8_truncate(aNew, sizeof(aNew), str_utf8_skip_whitespaces(pRaw), 24);
+				str_utf8_trim_right(aNew);
+				bool Dup = false;
+				for(int c = 0; c < NumCustomTabs; ++c)
+					Dup |= str_comp_nocase(aaCustomTabs[c], aNew) == 0;
+				const int Used = str_length(g_Config.m_TcBrCustomTabs);
+				if(aNew[0] != '\0' && str_find(aNew, ";") == nullptr && !Dup && NumCustomTabs < 5 && Used + str_length(aNew) + (Used > 0) < (int)sizeof(g_Config.m_TcBrCustomTabs))
+				{
+					if(Used > 0)
+						str_append(g_Config.m_TcBrCustomTabs, ";", sizeof(g_Config.m_TcBrCustomTabs));
+					str_append(g_Config.m_TcBrCustomTabs, aNew, sizeof(g_Config.m_TcBrCustomTabs));
+					str_copy(m_aBrowserCustomFilter, aNew);
+					SetMenuPage(PAGE_INTERNET);
+					m_AddingBrowserCustomCategory = false;
+				}
+				else
+					m_BrowserCustomCategoryInput.Set("");
+			};
+
+			static const char *apPresets[4] = {"Gores", "FNG", "CHN", "Novice"};
+			static CButtonContainer s_aPresetBtns[4];
+			for(int i = 0; i < 4; ++i)
+			{
+				CUIRect Chip;
+				PresetR.VSplitLeft(PresetR.w / (4 - i), &Chip, &PresetR);
+				if(i < 3)
+					Chip.VSplitRight(TClientLiquidGlass::Px(4.0f), &Chip, nullptr);
+				TClientLiquidGlass::DrawOutlinedPill(Graphics(), Chip,
+					ColorRGBA(1.0f, 1.0f, 1.0f, Ui()->HotItem() == &s_aPresetBtns[i] ? 0.14f : 0.085f),
+					ColorRGBA(1.0f, 1.0f, 1.0f, 0.10f), IGraphics::CORNER_ALL, Chip.h * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+				char aPresetLabel[32];
+				str_format(aPresetLabel, sizeof(aPresetLabel), "+ %s", apPresets[i]);
+				TextRender()->TextColor(ColorRGBA(0.949f, 0.957f, 0.980f, 0.86f));
+				Ui()->DoLabel(&Chip, aPresetLabel, TClientLiquidGlass::Px(11.0f), TEXTALIGN_MC);
+				TextRender()->TextColor(TextRender()->DefaultTextColor());
+				if(Ui()->DoButtonLogic(&s_aPresetBtns[i], 0, &Chip, BUTTONFLAG_LEFT))
+					AddCustomTab(apPresets[i]);
+			}
+
+			InputRowR.VSplitRight(TClientLiquidGlass::Px(54.0f), &EntryR, &ConfirmR);
+			EntryR.VSplitRight(TClientLiquidGlass::Px(6.0f), &EntryR, nullptr);
+			m_BrowserCustomCategoryInput.SetEmptyText(Localize("Search"));
+			Ui()->DoEditBox(&m_BrowserCustomCategoryInput, &EntryR, TClientLiquidGlass::Px(12.0f));
 			static CButtonContainer s_ConfirmAddBtn;
 			TClientLiquidGlass::DrawAccent(Graphics(), ConfirmR, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, ConfirmR.h * 0.5f);
 			TextRender()->TextColor(TClientLiquidGlass::TextColorOnAccent(g_Config.m_TcUiLiquidGlass, 1.0f));
 			Ui()->DoLabel(&ConfirmR, Localize("Add"), TClientLiquidGlass::Px(12.0f), TEXTALIGN_MC);
-		TextRender()->TextColor(TextRender()->DefaultTextColor());
-		if(Ui()->DoButtonLogic(&s_ConfirmAddBtn, 0, &ConfirmR, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
-			AddCustomTab(m_BrowserCustomCategoryInput.GetString());
-		else if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
-			m_AddingBrowserCustomCategory = false;
+			TextRender()->TextColor(TextRender()->DefaultTextColor());
+			if(Ui()->DoButtonLogic(&s_ConfirmAddBtn, 0, &ConfirmR, BUTTONFLAG_LEFT) || Ui()->ConsumeHotkey(CUi::HOTKEY_ENTER))
+				AddCustomTab(m_BrowserCustomCategoryInput.GetString());
+			else if(Ui()->ConsumeHotkey(CUi::HOTKEY_ESCAPE))
+				m_AddingBrowserCustomCategory = false;
+		}
 	}
 
 	// ---- 自定义筛选条件弹出层（最顶层）----

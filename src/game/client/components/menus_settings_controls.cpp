@@ -637,7 +637,7 @@ float CMenusSettingsControls::MeasureSettingsJoystickHeight() const
 			NumOptions += 3; // mode, ui sens, tolerance
 			if(!g_Config.m_InpControllerAbsolute)
 				NumOptions++; // ingame sens
-			NumOptions += Input()->GetActiveJoystick()->GetNumAxes() + 1; // axis selection + header
+			NumOptions += std::min(Input()->GetActiveJoystick()->GetNumAxes(), (int)NUM_JOYSTICK_AXES) + 1; // axis selection + header
 		}
 	}
 	return NumOptions * (BUTTON_HEIGHT + BUTTON_SPACING) + (NumOptions == 1 ? 0.0f : BUTTON_SPACING);
@@ -737,10 +737,11 @@ void CMenusSettingsControls::RenderSettingsJoystick(CUIRect View)
 
 void CMenusSettingsControls::RenderJoystickAxisPicker(CUIRect View)
 {
-	const float AxisWidth = 0.2f * View.w;
-	const float StatusWidth = 0.4f * View.w;
-	const float AimBindWidth = 90.0f;
-	const float SpacingV = (View.w - AxisWidth - StatusWidth - AimBindWidth) / 2.0f;
+	const float AimBindWidth = std::min(View.w * 0.42f, std::max(90.0f, TClientLiquidGlass::Px(136.0f)));
+	const float RemainingW = std::max(24.0f, View.w - AimBindWidth - 12.0f);
+	const float AxisWidth = 0.28f * RemainingW;
+	const float StatusWidth = 0.62f * RemainingW;
+	const float SpacingV = std::max(4.0f, (View.w - AxisWidth - StatusWidth - AimBindWidth) / 2.0f);
 
 	CUIRect Row, Axis, Status, AimBind;
 	View.HSplitTop(BUTTON_SPACING, nullptr, &View);
@@ -789,7 +790,7 @@ void CMenusSettingsControls::RenderJoystickAxisPicker(CUIRect View)
 
 		// Bind to X/Y
 		CUIRect AimBindX, AimBindY;
-		AimBind.VSplitMid(&AimBindX, &AimBindY);
+		AimBind.VSplitMid(&AimBindX, &AimBindY, 6.0f);
 		if(GameClient()->m_Menus.DoButton_CheckBox(&m_aaJoystickAxisCheckboxIds[i][0], "X", g_Config.m_InpControllerX == i, &AimBindX))
 		{
 			if(g_Config.m_InpControllerY == i)

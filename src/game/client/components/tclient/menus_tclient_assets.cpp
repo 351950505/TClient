@@ -332,12 +332,13 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 		s_State.m_ShowGrid = !s_State.m_ShowGrid;
 
 	// ---- 底部：选中槽位设置 + 导出 ------------------------------------------
-	const float BottomHeight = std::clamp(MainView.h * 0.26f, 84.0f, 110.0f);
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const float BottomChromeH = LiquidGlass ? TClientLiquidGlass::Px(24.0f) : 18.0f;
+	const float BottomHeight = std::max(std::clamp(MainView.h * 0.26f, 84.0f, 110.0f), 3.0f * (LineSize + 2.0f) + BottomChromeH);
 	CUIRect Content, Bottom;
 	MainView.HSplitBottom(BottomHeight, &Content, &Bottom);
 
 	// ---- 左右两栏 ---------------------------------------------------------
-	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
 	CUIRect LeftPanel, RightPanel;
 	Content.VSplitMid(&LeftPanel, &RightPanel, LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 8.0f);
 	if(LiquidGlass)
@@ -352,6 +353,9 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 	{
 		LeftPanel.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
 		RightPanel.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
+		Bottom.HSplitTop(6.0f, nullptr, &Bottom);
+		Bottom.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.06f), IGraphics::CORNER_ALL, 6.0f);
+		Bottom.Margin(6.0f, &Bottom);
 	}
 	LeftPanel.Margin(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 6.0f, &LeftPanel);
 	RightPanel.Margin(LiquidGlass ? TClientLiquidGlass::Px(10.0f) : 6.0f, &RightPanel);
@@ -640,12 +644,9 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 		Ui()->DoLabel(&SelectedLabel, aSelectedInfo, FontSize, TEXTALIGN_ML);
 
 		// 混合模式
-		static std::vector<const char *> s_vBlendNames;
-		if(s_vBlendNames.empty())
-		{
-			for(int i = 0; i < CAssetsEditor::BLEND_COUNT; i++)
-				s_vBlendNames.push_back(TCLocalize(s_apBlendNames[i]));
-		}
+		const char *apBlendNames[CAssetsEditor::BLEND_COUNT];
+		for(int i = 0; i < CAssetsEditor::BLEND_COUNT; i++)
+			apBlendNames[i] = TCLocalize(s_apBlendNames[i]);
 		static CUi::SDropDownState s_BlendDropDown;
 		static CScrollRegion s_BlendScrollRegion;
 		s_BlendDropDown.m_SelectionPopupContext.m_pScrollRegion = &s_BlendScrollRegion;
@@ -655,7 +656,7 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 		Ui()->DoLabel(&BlendLabel, TCLocalize("Blend:"), FontSize, TEXTALIGN_ML);
 		SettingsRow.VSplitLeft(116.0f, &BlendDropDown, &SettingsRow);
 		const int NewBlend = Ui()->DoDropDown(&BlendDropDown, std::clamp(Slot.m_BlendMode, 0, (int)CAssetsEditor::BLEND_COUNT - 1),
-			s_vBlendNames.data(), (int)s_vBlendNames.size(), s_BlendDropDown);
+			apBlendNames, (int)CAssetsEditor::BLEND_COUNT, s_BlendDropDown);
 		if(NewBlend != Slot.m_BlendMode)
 			Slot.m_BlendMode = NewBlend;
 
@@ -663,6 +664,24 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 		Ui()->DoScrollbarOption(&Slot.m_BlendStrength, &Slot.m_BlendStrength, &SettingsRow, TCLocalize("Strength"), 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
 
 		// 调色
+		const float ActionBtnW = LiquidGlass ? TClientLiquidGlass::Px(96.0f) : 96.0f;
+		static CButtonContainer s_ClearTintButton;
+		CUIRect ClearTint;
+		TintRow.VSplitRight(ActionBtnW, &TintRow, &ClearTint);
+		if(DoButton_Menu(&s_ClearTintButton, TCLocalize("Clear tint"), 0, &ClearTint))
+			Slot.m_Tint = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
+
+		static CButtonContainer s_ResetSlotButton;
+		CUIRect ResetSlotRect;
+		TintRow.VSplitRight(6.0f, &TintRow, nullptr);
+		TintRow.VSplitRight(ActionBtnW, &TintRow, &ResetSlotRect);
+		if(DoButton_Menu(&s_ResetSlotButton, TCLocalize("Reset slot"), 0, &ResetSlotRect))
+		{
+			Editor.ResetSlot(s_State.m_SelectedSlot);
+			str_copy(s_State.m_aMessage, TCLocalize("Part reset to default."));
+			s_State.m_MessageTime = Client()->LocalTime();
+		}
+
 		static CButtonContainer s_TintButton;
 		static unsigned TintPacked;
 		static int s_TintSlot = -1;
@@ -673,28 +692,12 @@ void CMenus::RenderSettingsTClientAssets(CUIRect MainView)
 			s_TintSlot = s_State.m_SelectedSlot;
 			s_TintType = Editor.Type();
 		}
+		TintRow.VSplitRight(8.0f, &TintRow, nullptr);
 		CUIRect TintPicker = TintRow;
-		TintPicker.VSplitLeft(360.0f, &TintPicker, nullptr);
+		TintPicker.VSplitLeft(std::min(360.0f, TintPicker.w), &TintPicker, nullptr);
 		DoLine_ColorPicker(&s_TintButton, LineSize, 12.0f, 2.0f, &TintPicker, TCLocalize("Tint"), &TintPacked,
 			ColorRGBA(1.0f, 1.0f, 1.0f), false);
 		Slot.m_Tint = color_cast<ColorRGBA>(ColorHSLA(TintPacked));
-
-		static CButtonContainer s_ClearTintButton;
-		CUIRect ClearTint;
-		TintRow.VSplitRight(96.0f, &TintRow, &ClearTint);
-		if(DoButton_Menu(&s_ClearTintButton, TCLocalize("Clear tint"), 0, &ClearTint))
-			Slot.m_Tint = ColorRGBA(1.0f, 1.0f, 1.0f, 1.0f);
-
-		static CButtonContainer s_ResetSlotButton;
-		CUIRect ResetSlotRect;
-		TintRow.VSplitRight(6.0f, &TintRow, nullptr);
-		TintRow.VSplitRight(96.0f, &TintRow, &ResetSlotRect);
-		if(DoButton_Menu(&s_ResetSlotButton, TCLocalize("Reset slot"), 0, &ResetSlotRect))
-		{
-			Editor.ResetSlot(s_State.m_SelectedSlot);
-			str_copy(s_State.m_aMessage, TCLocalize("Part reset to default."));
-			s_State.m_MessageTime = Client()->LocalTime();
-		}
 	}
 
 	// ---- 导出 -------------------------------------------------------------

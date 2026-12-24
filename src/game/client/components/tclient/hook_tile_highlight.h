@@ -16,11 +16,42 @@ namespace tclient_hook_tile
 		int m_Y = 0;
 	};
 
-	struct SSelection
-	{
-		std::array<STile, 2> m_aTiles{};
-		int m_Count = 0;
-	};
+		struct SSelection
+		{
+			std::array<STile, 2> m_aTiles{};
+			int m_Count = 0;
+		};
+
+		struct SSelectionBounds
+		{
+			int m_MinX = 0;
+			int m_MinY = 0;
+			int m_SpanX = 1;
+			int m_SpanY = 1;
+			int m_ShapeIndex = 0; // 0: 1x1, 1: 2x1, 2: 1x2
+		};
+
+		inline SSelectionBounds SelectionBounds(const SSelection &Selection)
+		{
+			SSelectionBounds Bounds;
+			if(Selection.m_Count <= 0)
+				return Bounds;
+			int MaxX = Selection.m_aTiles[0].m_X;
+			int MaxY = Selection.m_aTiles[0].m_Y;
+			Bounds.m_MinX = MaxX;
+			Bounds.m_MinY = MaxY;
+			for(int Index = 1; Index < Selection.m_Count; ++Index)
+			{
+				Bounds.m_MinX = std::min(Bounds.m_MinX, Selection.m_aTiles[Index].m_X);
+				MaxX = std::max(MaxX, Selection.m_aTiles[Index].m_X);
+				Bounds.m_MinY = std::min(Bounds.m_MinY, Selection.m_aTiles[Index].m_Y);
+				MaxY = std::max(MaxY, Selection.m_aTiles[Index].m_Y);
+			}
+			Bounds.m_SpanX = MaxX - Bounds.m_MinX + 1;
+			Bounds.m_SpanY = MaxY - Bounds.m_MinY + 1;
+			Bounds.m_ShapeIndex = Bounds.m_SpanX == 2 ? 1 : (Bounds.m_SpanY == 2 ? 2 : 0);
+			return Bounds;
+		}
 
 	inline constexpr uint64_t VERTICAL_GRADIENT_BIT = 1ULL << 9;
 

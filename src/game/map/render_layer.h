@@ -50,7 +50,9 @@ public:
 	int m_RenderType = 0;
 	int m_EntityOverlayVal = 0;
 	bool m_CutoutFreezeOutlines = false;
+	bool m_CutoutTeleOutlines = false;
 	int m_FreezeOutlineWidth = 0;
+	int m_TeleOutlineWidth = 0;
 	CFreezeOutlineMapView m_FreezeOutlineMap;
 	vec2 m_Center = vec2(0.0f, 0.0f);
 	float m_Zoom = 0.0f;
@@ -291,12 +293,48 @@ class CRenderLayerEntityBase : public CRenderLayerTile
 public:
 	CRenderLayerEntityBase(int GroupId, int LayerId, int Flags, CMapItemLayerTilemap *pLayerTilemap);
 	~CRenderLayerEntityBase() override = default;
+	void Init() override;
+	void Unload() override;
 	bool DoRender(const CRenderLayerParams &Params) override;
 
 protected:
+	struct SFreezeCutoutQuad
+	{
+		int m_TileX;
+		int m_TileY;
+		IGraphics::CQuadItem m_Quad;
+	};
+	struct SFreezeCutoutBucket
+	{
+		unsigned char m_Index = 0;
+		unsigned char m_Flags = 0;
+		unsigned char m_SubX = 0;
+		unsigned char m_SubY = 0;
+		unsigned char m_SubW = 32;
+		unsigned char m_SubH = 32;
+		int m_MinX = 0;
+		int m_MaxX = -1;
+		int m_MinY = 0;
+		int m_MaxY = -1;
+		std::vector<SFreezeCutoutQuad> m_vQuads;
+	};
+
+	bool m_FreezeCutoutCacheValid = false;
+	bool m_FreezeCutoutHasCutoutTiles = false;
+	const int *m_pFreezeCutoutCacheMap = nullptr;
+	int m_FreezeCutoutCacheMapWidth = 0;
+	int m_FreezeCutoutCacheMapHeight = 0;
+	int m_FreezeCutoutCacheWidth = 0;
+	std::vector<SFreezeCutoutBucket> m_vFreezeCutoutBuckets;
+	std::vector<IGraphics::CQuadItem> m_vFreezeCutoutScratch;
+
 	ColorRGBA GetRenderColor(const CRenderLayerParams &Params) const override { return ColorRGBA(1.0f, 1.0f, 1.0f, Params.m_EntityOverlayVal / 100.0f); }
 	IGraphics::CTextureHandle GetTexture() const override;
 	bool ShouldCutoutFreezeOutlines(const CRenderLayerParams &Params) const;
+	bool ShouldCutoutTeleOutlines(const CRenderLayerParams &Params) const;
+	void ClearFreezeCutoutCache();
+	void EnsureFreezeCutoutCache(const CRenderLayerParams &Params);
+	void RenderTilemapWithFreezeCutoutCached(const ColorRGBA &Color, const CRenderLayerParams &Params);
 	void RenderTilemapWithFreezeCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags);
 	void RenderTileBorderForCutout(const ColorRGBA &Color, const CRenderLayerParams &Params);
 };
@@ -341,8 +379,40 @@ protected:
 	void GetTileData(unsigned char *pIndex, unsigned char *pFlags, int *pAngleRotate, unsigned int x, unsigned int y, int CurOverlay) const override;
 
 private:
+	struct STeleCutoutQuad
+	{
+		int m_TileX;
+		int m_TileY;
+		IGraphics::CQuadItem m_Quad;
+	};
+	struct STeleCutoutBucket
+	{
+		unsigned char m_Index = 0;
+		unsigned char m_SubX = 0;
+		unsigned char m_SubY = 0;
+		unsigned char m_SubW = 32;
+		unsigned char m_SubH = 32;
+		int m_MinX = 0;
+		int m_MaxX = -1;
+		int m_MinY = 0;
+		int m_MaxY = -1;
+		std::vector<STeleCutoutQuad> m_vQuads;
+	};
+
 	std::optional<CRenderLayerTile::CTileLayerVisuals> m_VisualTeleNumbers;
 	CTeleTile *m_pTeleTiles;
+	bool m_TeleCutoutCacheValid = false;
+	bool m_TeleCutoutHasCutoutTiles = false;
+	const int *m_pTeleCutoutCacheMap = nullptr;
+	int m_TeleCutoutCacheMapWidth = 0;
+	int m_TeleCutoutCacheMapHeight = 0;
+	int m_TeleCutoutCacheWidth = 0;
+	std::vector<STeleCutoutBucket> m_vTeleCutoutBuckets;
+	std::vector<IGraphics::CQuadItem> m_vTeleCutoutScratch;
+	void ClearTeleCutoutCache();
+	void EnsureTeleCutoutCache(const CRenderLayerParams &Params);
+	void RenderTelemapWithCutoutCached(const ColorRGBA &Color, const CRenderLayerParams &Params);
+	void RenderTelemapWithCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags);
 };
 
 class CRenderLayerEntitySpeedup final : public CRenderLayerEntityBase

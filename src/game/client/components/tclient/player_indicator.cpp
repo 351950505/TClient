@@ -41,10 +41,12 @@ void CPlayerIndicator::OnRender()
 			if(!GameClient()->m_Snap.m_apPlayerInfos[i] || i == GameClient()->m_Snap.m_LocalClientId)
 				continue;
 
-			CGameClient::CClientData OtherTee = GameClient()->m_aClients[i];
-			CCharacterCore *pOtherCharacter = &GameClient()->m_aClients[i].m_Predicted;
+			const CGameClient::CClientData &OtherTee = GameClient()->m_aClients[i];
+			const CCharacterCore *pOtherCharacter = &GameClient()->m_aClients[i].m_Predicted;
+			const int LocalId = GameClient()->m_Snap.m_LocalClientId;
 			if(
-				OtherTee.m_Team == GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_Team &&
+				OtherTee.m_Team == GameClient()->m_aClients[LocalId].m_Team &&
+				(!g_Config.m_TcIndicatorTeamOnly || GameClient()->m_Teams.Team(i) == GameClient()->m_Teams.Team(LocalId)) &&
 				!OtherTee.m_Spec &&
 				GameClient()->m_Snap.m_aCharacters[i].m_Active)
 			{

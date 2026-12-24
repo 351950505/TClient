@@ -1656,12 +1656,12 @@ public:
 		m_RenderFlags = OldRenderFlags;
 		if(TextCont.Valid())
 		{
-			if((pCursor->m_Flags & TEXTFLAG_RENDER) != 0)
-			{
-				ColorRGBA TextColor = DefaultTextColor();
-				ColorRGBA TextColorOutline = DefaultTextOutlineColor();
-				RenderTextContainer(TextCont, TextColor, TextColorOutline);
-			}
+				if((pCursor->m_Flags & TEXTFLAG_RENDER) != 0)
+				{
+					ColorRGBA TextColor = DefaultTextColor();
+					ColorRGBA TextColorOutline = m_OutlineColor;
+					RenderTextContainer(TextCont, TextColor, TextColorOutline);
+				}
 			DeleteTextContainer(TextCont);
 		}
 	}

@@ -136,6 +136,10 @@ void CMenus::RenderGame(CUIRect MainView)
 			Paused = GameClient()->m_aClients[LocalId].m_Paused;
 			Spec = GameClient()->m_aClients[LocalId].m_Spec;
 		}
+		if(GameClient()->m_FastPractice.IsLocalSpectating())
+		{
+			Spec = true;
+		}
 		const bool HasLocalInfo = GameClient()->m_Snap.m_pLocalInfo != nullptr;
 		const int LocalTeam = HasLocalInfo ? GameClient()->m_Snap.m_pLocalInfo->m_Team : TEAM_SPECTATORS;
 		const bool InSpectators = LocalTeam == TEAM_SPECTATORS;
@@ -345,7 +349,7 @@ void CMenus::RenderGame(CUIRect MainView)
 		}
 
 		// 2. 暂停角色 / 继续游戏 (P)
-		const bool CanPause = GameClient()->m_ReceivedDDNetPlayer && HasLocalInfo && (!InSpectators || Paused || Spec);
+		const bool CanPause = (GameClient()->m_FastPractice.Enabled() || GameClient()->m_ReceivedDDNetPlayer) && HasLocalInfo && (!InSpectators || Paused || Spec);
 		if(DrawActionTile(&s_aActionTiles[1], aTileRects[1],
 			   (Paused || Spec) ? FontIcon::PLAY : FontIcon::PAUSE,
 			   (Paused || Spec) ? TCLocalize("Resume game") : TCLocalize("Pause tee"),
@@ -493,7 +497,7 @@ void CMenus::RenderGame(CUIRect MainView)
 			str_time((int64_t)RaceTimeSec * 100, ETimeFormat::HOURS_CENTISECS, aTimeStr, sizeof(aTimeStr));
 
 		char aProgressStr[32] = "--";
-		const TClientMapProgress::SEstimate ProgressEst = GameClient()->m_TClient.MapProgressEstimate(0);
+		const TClientMapProgress::SEstimate ProgressEst = GameClient()->m_TClient.MapProgressEstimate(g_Config.m_ClDummy);
 		if(ProgressEst.m_Valid)
 			str_format(aProgressStr, sizeof(aProgressStr), "%.1f%%", std::clamp(ProgressEst.m_Progress * 100.0f, 0.0f, 100.0f));
 
@@ -966,6 +970,10 @@ void CMenus::RenderGame(CUIRect MainView)
 		Paused = GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_Paused;
 		Spec = GameClient()->m_aClients[GameClient()->m_Snap.m_LocalClientId].m_Spec;
 	}
+	if(GameClient()->m_FastPractice.IsLocalSpectating())
+	{
+		Spec = true;
+	}
 
 	if(GameClient()->m_Snap.m_pLocalInfo && GameClient()->m_Snap.m_pGameInfoObj && !Paused && !Spec)
 	{
@@ -1039,7 +1047,7 @@ void CMenus::RenderGame(CUIRect MainView)
 		}
 	}
 
-	if(GameClient()->m_ReceivedDDNetPlayer && GameClient()->m_Snap.m_pLocalInfo && (ShowDDRaceButtons || !GameClient()->IsTeamPlay()))
+	if((GameClient()->m_FastPractice.Enabled() || GameClient()->m_ReceivedDDNetPlayer) && GameClient()->m_Snap.m_pLocalInfo && (ShowDDRaceButtons || !GameClient()->IsTeamPlay()))
 	{
 		if(GameClient()->m_Snap.m_pLocalInfo->m_Team != TEAM_SPECTATORS || Paused || Spec)
 		{
@@ -1451,7 +1459,7 @@ void CMenus::RenderPlayers(CUIRect MainView)
 		if(FilteredCount == 0)
 		{
 			TextRender()->TextColor(ColorRGBA(0.886f, 0.910f, 0.949f, 0.62f));
-			Ui()->DoLabel(&ListInner, TotalOtherPlayers == 0 ? Localize("No other players") : TCLocalize("No matching players"), Px(13.0f), TEXTALIGN_MC);
+			Ui()->DoLabel(&ListInner, TotalOtherPlayers == 0 ? TCLocalize("No other players") : TCLocalize("No matching players"), Px(13.0f), TEXTALIGN_MC);
 			TextRender()->TextColor(TextRender()->DefaultTextColor());
 			return;
 		}
@@ -1806,6 +1814,16 @@ void CMenus::RenderPlayers(CUIRect MainView)
 	s_ListBox.DoEnd();
 }
 
+static struct SServerInfoMotdLayoutCache
+{
+	int m_Mode = 0;
+	int64_t m_UpdateTime = -1;
+	float m_Width = 0.0f;
+	float m_Font = 0.0f;
+	int m_TcFontSize = -1;
+	float m_Height = 0.0f;
+} s_ServerInfoMotdCache;
+
 void CMenus::RenderServerInfo(CUIRect MainView)
 {
 	const float FontSizeTitle = 32.0f;
@@ -1827,9 +1845,9 @@ void CMenus::RenderServerInfo(CUIRect MainView)
 		BottomMotd.HSplitTop(Gap, nullptr, &BottomMotd);
 		TopSplit.VSplitMid(&ServerInfo, &GameInfo, Gap);
 
-		auto DrawKvRow = [&](CUIRect &CardInner, const char *pKey, const char *pVal, const ColorRGBA *pValColor, bool Sep) {
+		auto DrawKvRow = [&](CUIRect &CardInner, const char *pKey, const char *pVal, const ColorRGBA *pValColor, bool Sep, float RowH = -1.0f) {
 			CUIRect Row;
-			CardInner.HSplitTop(Px(29.0f), &Row, &CardInner);
+			CardInner.HSplitTop(RowH > 0.0f ? RowH : Px(29.0f), &Row, &CardInner);
 			if(Row.h <= 0.0f)
 				return;
 			CUIRect Inner = Row;
@@ -1959,28 +1977,42 @@ void CMenus::RenderServerInfo(CUIRect MainView)
 			CUIRect Card = GameInfo;
 			Card.HMargin(Px(8.0f), &Card);
 
+			const auto *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
+			int GameInfoRows = 3; // Game type, Map, Players
+			if(pGameInfoObj)
+			{
+				if(pGameInfoObj->m_ScoreLimit)
+					GameInfoRows++;
+				if(pGameInfoObj->m_TimeLimit)
+					GameInfoRows++;
+				if(pGameInfoObj->m_RoundCurrent && pGameInfoObj->m_RoundNum)
+					GameInfoRows++;
+			}
+			if(GameClient()->m_GameInfo.m_DDRaceTeam)
+				GameInfoRows++;
+			const float GameRowH = std::min(Px(29.0f), std::max(Px(18.0f), std::floor(Card.h / (float)std::max(1, GameInfoRows))));
+
 			const ColorRGBA AccentText = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass).WithAlpha(0.95f);
-			DrawKvRow(Card, Localize("Game type"), CurrentServerInfo.m_aGameType, &AccentText, true);
-			DrawKvRow(Card, Localize("Map"), CurrentServerInfo.m_aMap, nullptr, true);
+			DrawKvRow(Card, Localize("Game type"), CurrentServerInfo.m_aGameType, &AccentText, true, GameRowH);
+			DrawKvRow(Card, Localize("Map"), CurrentServerInfo.m_aMap, nullptr, true, GameRowH);
 
 			char aBuf[128];
-			const auto *pGameInfoObj = GameClient()->m_Snap.m_pGameInfoObj;
 			if(pGameInfoObj)
 			{
 				if(pGameInfoObj->m_ScoreLimit)
 				{
 					str_format(aBuf, sizeof(aBuf), "%d", pGameInfoObj->m_ScoreLimit);
-					DrawKvRow(Card, Localize("Score limit"), aBuf, nullptr, true);
+					DrawKvRow(Card, Localize("Score limit"), aBuf, nullptr, true, GameRowH);
 				}
 				if(pGameInfoObj->m_TimeLimit)
 				{
 					str_format(aBuf, sizeof(aBuf), "%d min", pGameInfoObj->m_TimeLimit);
-					DrawKvRow(Card, Localize("Time limit"), aBuf, nullptr, true);
+					DrawKvRow(Card, TCLocalize("Time limit"), aBuf, nullptr, true, GameRowH);
 				}
 				if(pGameInfoObj->m_RoundCurrent && pGameInfoObj->m_RoundNum)
 				{
 					str_format(aBuf, sizeof(aBuf), "%d / %d", pGameInfoObj->m_RoundCurrent, pGameInfoObj->m_RoundNum);
-					DrawKvRow(Card, Localize("Round"), aBuf, nullptr, true);
+					DrawKvRow(Card, TCLocalize("Round"), aBuf, nullptr, true, GameRowH);
 				}
 			}
 
@@ -2001,11 +2033,11 @@ void CMenus::RenderServerInfo(CUIRect MainView)
 					str_format(aBuf, sizeof(aBuf), "%s (%d–%d)", pTeamMode, MinTeamSize, MaxTeamSize);
 				else
 					str_copy(aBuf, pTeamMode);
-				DrawKvRow(Card, Localize("Teams"), aBuf, nullptr, true);
+				DrawKvRow(Card, Localize("Teams"), aBuf, nullptr, true, GameRowH);
 			}
 
 			str_format(aBuf, sizeof(aBuf), "%d / %d", GameClient()->m_Snap.m_NumPlayers, CurrentServerInfo.m_MaxClients);
-			DrawKvRow(Card, Localize("Players"), aBuf, nullptr, false);
+			DrawKvRow(Card, Localize("Players"), aBuf, nullptr, false, GameRowH);
 		}
 
 		// 下卡：服务器公告 MOTD
@@ -2034,22 +2066,22 @@ void CMenus::RenderServerInfo(CUIRect MainView)
 			ScrollParams.m_ScrollbarMargin = Px(4.0f);
 			s_GlassMotdScroll.Begin(&BottomMotd, &ScrollParams);
 
-			static float s_GlassMotdHeight = 0.0f;
-			static float s_GlassMotdWidth = 0.0f;
-			static int64_t s_GlassMotdUpdateTime = -1;
-			if(!m_MotdTextContainerIndex.Valid() || s_GlassMotdUpdateTime != GameClient()->m_Motd.ServerMotdUpdateTime() || std::abs(s_GlassMotdWidth - BottomMotd.w) > 1.0f)
+			if(!m_MotdTextContainerIndex.Valid() ||
+				s_ServerInfoMotdCache.m_Mode != 1 ||
+				s_ServerInfoMotdCache.m_UpdateTime != GameClient()->m_Motd.ServerMotdUpdateTime() ||
+				std::abs(s_ServerInfoMotdCache.m_Width - BottomMotd.w) > 1.0f ||
+				std::abs(s_ServerInfoMotdCache.m_Font - MotdFont) > 0.05f ||
+				s_ServerInfoMotdCache.m_TcFontSize != g_Config.m_TcFontSize)
 			{
 				CTextCursor Cursor;
 				Cursor.m_FontSize = MotdFont;
 				Cursor.m_LineWidth = BottomMotd.w;
 				TextRender()->RecreateTextContainer(m_MotdTextContainerIndex, &Cursor, GameClient()->m_Motd.ServerMotd());
-				s_GlassMotdHeight = Cursor.Height();
-				s_GlassMotdWidth = BottomMotd.w;
-				s_GlassMotdUpdateTime = GameClient()->m_Motd.ServerMotdUpdateTime();
+				s_ServerInfoMotdCache = {1, GameClient()->m_Motd.ServerMotdUpdateTime(), BottomMotd.w, MotdFont, g_Config.m_TcFontSize, Cursor.Height()};
 			}
 
 			CUIRect MotdTextArea;
-			BottomMotd.HSplitTop(s_GlassMotdHeight, &MotdTextArea, &BottomMotd);
+			BottomMotd.HSplitTop(s_ServerInfoMotdCache.m_Height, &MotdTextArea, &BottomMotd);
 			s_GlassMotdScroll.AddRect(MotdTextArea);
 			if(m_MotdTextContainerIndex.Valid())
 				TextRender()->RenderTextContainer(m_MotdTextContainerIndex, ColorRGBA(0.96f, 0.97f, 1.0f, 0.94f), ColorRGBA(0.0f, 0.0f, 0.0f, 0.0f), MotdTextArea.x, MotdTextArea.y);
@@ -2265,20 +2297,23 @@ void CMenus::RenderServerInfoMotd(CUIRect Motd)
 	ScrollParams.m_ScrollUnit = 5 * MotdFontSize;
 	s_ScrollRegion.Begin(&Motd, &ScrollParams);
 
-	static float s_MotdHeight = 0.0f;
-	static int64_t s_MotdLastUpdateTime = -1;
-	if(!m_MotdTextContainerIndex.Valid() || s_MotdLastUpdateTime == -1 || s_MotdLastUpdateTime != GameClient()->m_Motd.ServerMotdUpdateTime())
+	if(!m_MotdTextContainerIndex.Valid() ||
+		s_ServerInfoMotdCache.m_Mode != 2 ||
+		s_ServerInfoMotdCache.m_UpdateTime == -1 ||
+		s_ServerInfoMotdCache.m_UpdateTime != GameClient()->m_Motd.ServerMotdUpdateTime() ||
+		std::abs(s_ServerInfoMotdCache.m_Width - Motd.w) > 1.0f ||
+		std::abs(s_ServerInfoMotdCache.m_Font - MotdFontSize) > 0.05f ||
+		s_ServerInfoMotdCache.m_TcFontSize != g_Config.m_TcFontSize)
 	{
 		CTextCursor Cursor;
 		Cursor.m_FontSize = MotdFontSize;
 		Cursor.m_LineWidth = Motd.w;
 		TextRender()->RecreateTextContainer(m_MotdTextContainerIndex, &Cursor, GameClient()->m_Motd.ServerMotd());
-		s_MotdHeight = Cursor.Height();
-		s_MotdLastUpdateTime = GameClient()->m_Motd.ServerMotdUpdateTime();
+		s_ServerInfoMotdCache = {2, GameClient()->m_Motd.ServerMotdUpdateTime(), Motd.w, MotdFontSize, g_Config.m_TcFontSize, Cursor.Height()};
 	}
 
 	CUIRect MotdTextArea;
-	Motd.HSplitTop(s_MotdHeight, &MotdTextArea, &Motd);
+	Motd.HSplitTop(s_ServerInfoMotdCache.m_Height, &MotdTextArea, &Motd);
 	s_ScrollRegion.AddRect(MotdTextArea);
 
 	if(m_MotdTextContainerIndex.Valid())
@@ -2409,9 +2444,8 @@ bool CMenus::RenderServerControlKick(CUIRect MainView, bool FilterSpectators, bo
 		if(Index == GameClient()->m_Snap.m_LocalClientId || (FilterSpectators && pInfoByName->m_Team == TEAM_SPECTATORS))
 			continue;
 
-		const char *pDisplayName = IngameGlass ? GameClient()->StreamerName(Index) : GameClient()->m_aClients[Index].m_aName;
-		if(!str_utf8_find_nocase(pDisplayName, m_FilterInput.GetString()) &&
-			!str_utf8_find_nocase(GameClient()->m_aClients[Index].m_aName, m_FilterInput.GetString()))
+		const char *pDisplayName = GameClient()->StreamerName(Index);
+		if(!str_utf8_find_nocase(pDisplayName, m_FilterInput.GetString()))
 			continue;
 
 		if(m_CallvoteSelectedPlayer == Index)
@@ -2468,7 +2502,7 @@ bool CMenus::RenderServerControlKick(CUIRect MainView, bool FilterSpectators, bo
 
 			if(GameClient()->m_aClients[ClientId].m_Friend)
 			{
-				const char *pFriendTag = Localize("Friend");
+				const char *pFriendTag = TCLocalize("Friend");
 				const float TagW = TextRender()->TextWidth(Px(10.0f), pFriendTag) + Px(14.0f);
 				CUIRect TagSlot, TagPill;
 				Label.VSplitRight(TagW, &Label, &TagSlot);
@@ -2524,7 +2558,7 @@ bool CMenus::RenderServerControlKick(CUIRect MainView, bool FilterSpectators, bo
 
 		RenderTools()->RenderTee(pIdleState, &TeeInfo, EMOTE_NORMAL, vec2(1.0f, 0.0f), TeeRenderPos);
 
-		Ui()->DoLabel(&Label, GameClient()->m_aClients[aPlayerIds[i]].m_aName, 16.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Label, GameClient()->StreamerName(aPlayerIds[i]), 16.0f, TEXTALIGN_ML);
 	}
 
 	Selected = s_ListBox.DoEnd();

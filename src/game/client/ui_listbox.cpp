@@ -7,6 +7,7 @@
 #include <engine/config.h>
 #include <engine/shared/config.h>
 
+#include <game/client/components/tclient/liquid_glass.h>
 #include <game/localization.h>
 
 CListBox::CListBox()
@@ -63,9 +64,11 @@ void CListBox::DoStart(float RowHeight, int NumItems, int ItemsPerRow, int RowsP
 	else
 		View = m_ListBoxView;
 
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+
 	// background
 	m_BackgroundCorners = BackgroundCorners;
-	if(Background)
+	if(Background && !LiquidGlass)
 		View.Draw(ColorRGBA(0.0f, 0.0f, 0.0f, 0.15f), m_BackgroundCorners & (m_HasHeader ? IGraphics::CORNER_B : IGraphics::CORNER_ALL), 5.0f);
 
 	// setup the variables
@@ -108,6 +111,8 @@ void CListBox::DoStart(float RowHeight, int NumItems, int ItemsPerRow, int RowsP
 	ScrollParams.m_ScrollbarMargin = ScrollbarMargin();
 	ScrollParams.m_ScrollUnit = (m_ListBoxRowHeight + m_AutoSpacing) * RowsPerScroll;
 	ScrollParams.m_ForceShowScrollbar = ForceShowScrollbar;
+	if(LiquidGlass)
+		ScrollParams.m_GlassEdgeFadeSurface = -1;
 	m_ScrollRegion.Begin(&m_ListBoxView, &ScrollParams);
 }
 
@@ -155,8 +160,12 @@ CListboxItem CListBox::DoNextItem(const void *pId, bool Selected, float CornerRa
 		m_Active = true;
 	}
 
+	const bool LiquidGlass = TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
+	const bool IsSelected = m_ListBoxNewSelected == ThisItemIndex;
+	const bool IsHovered = Ui()->HotItem() == pId && !m_ScrollRegion.Animating();
+
 	// process input, regard selected index
-	if(m_ListBoxNewSelected == ThisItemIndex)
+	if(IsSelected)
 	{
 		if(m_Active)
 		{
@@ -167,13 +176,39 @@ CListboxItem CListBox::DoNextItem(const void *pId, bool Selected, float CornerRa
 			}
 		}
 
-			if(m_DrawDefaultHighlight)
+		if(m_DrawDefaultHighlight)
+		{
+			if(LiquidGlass)
+			{
+				const float R = std::min(TClientLiquidGlass::Px(8.0f), std::min(Item.m_Rect.w, Item.m_Rect.h) * 0.5f);
+				const ColorRGBA Accent = TClientLiquidGlass::Accent(g_Config.m_TcUiLiquidGlass);
+				TClientLiquidGlass::DrawOutlinedPill(
+					Graphics(),
+					Item.m_Rect,
+					Accent.WithAlpha(IsHovered ? 0.28f : 0.22f),
+					Accent.WithAlpha(m_Active ? 0.68f : 0.52f),
+					IGraphics::CORNER_ALL,
+					R,
+					TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+			}
+			else
+			{
 				Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, m_Active ? 0.5f : 0.33f), IGraphics::CORNER_ALL, CornerRadius);
+			}
 		}
-		if(m_DrawDefaultHighlight && Ui()->HotItem() == pId && !m_ScrollRegion.Animating())
+	}
+	else if(m_DrawDefaultHighlight && IsHovered)
+	{
+		if(LiquidGlass)
+		{
+			const float R = std::min(TClientLiquidGlass::Px(8.0f), std::min(Item.m_Rect.w, Item.m_Rect.h) * 0.5f);
+			Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.085f), IGraphics::CORNER_ALL, R);
+		}
+		else
 		{
 			Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.33f), IGraphics::CORNER_ALL, CornerRadius);
 		}
+	}
 
 	return Item;
 }
@@ -181,7 +216,15 @@ CListboxItem CListBox::DoNextItem(const void *pId, bool Selected, float CornerRa
 CListboxItem CListBox::DoSubheader()
 {
 	CListboxItem Item = DoNextRow();
-	Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.2f), IGraphics::CORNER_NONE, 0.0f);
+	if(TClientLiquidGlass::IsAnyActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0))
+	{
+		const float R = std::min(TClientLiquidGlass::Px(6.0f), Item.m_Rect.h * 0.5f);
+		Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.07f), IGraphics::CORNER_ALL, R);
+	}
+	else
+	{
+		Item.m_Rect.Draw(ColorRGBA(1.0f, 1.0f, 1.0f, 0.2f), IGraphics::CORNER_NONE, 0.0f);
+	}
 	return Item;
 }
 

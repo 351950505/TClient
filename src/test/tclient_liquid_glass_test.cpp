@@ -507,3 +507,34 @@ TEST(TClientLiquidGlass, BrowserFilterPresetMatchesRulesAndSortOrder)
 		EXPECT_EQ(DefaultConfig::TcBrInspectorCollapsed, 0);
 		EXPECT_STREQ(DefaultConfig::TcBrActiveFilterPreset, "");
 }
+
+TEST(TClientLiquidGlass, BrightBackdropHudGuardAndMouseState)
+{
+	const ColorRGBA White(1.0f, 1.0f, 1.0f, 1.0f);
+	const ColorRGBA Dark(0.08f, 0.10f, 0.14f, 1.0f);
+
+	const auto DarkHud = TClientLiquidGlass::HudGlassColors(Dark, Dark);
+	const auto BrightHud = TClientLiquidGlass::HudGlassColors(White, White);
+
+	// 极亮背景下 HUD 自动提高不透明度并压低合成明度，确保叠加在纯白底上白字对比度仍 ≥ 4.5:1
+	EXPECT_GT(BrightHud.m_Top.a, DarkHud.m_Top.a);
+	EXPECT_GT(BrightHud.m_Bottom.a, DarkHud.m_Bottom.a);
+
+	auto CompositeOverWhite = [](const ColorRGBA &C) {
+		return ColorRGBA(
+			C.r * C.a + (1.0f - C.a),
+			C.g * C.a + (1.0f - C.a),
+			C.b * C.a + (1.0f - C.a),
+			1.0f);
+	};
+	EXPECT_GE(TClientLiquidGlass::ContrastRatio(CompositeOverWhite(BrightHud.m_Top), White), 4.5f);
+	EXPECT_GE(TClientLiquidGlass::ContrastRatio(CompositeOverWhite(BrightHud.m_Bottom), White), 4.5f);
+
+	// 鼠标状态随帧激活写入并在帧结束自动清空
+	TClientLiquidGlass::SetFrameActive(true);
+	TClientLiquidGlass::SetFrameMousePos(vec2(120.0f, 45.0f));
+	EXPECT_TRUE(TClientLiquidGlass::FrameRenderState().m_HasMousePos);
+	EXPECT_FLOAT_EQ(TClientLiquidGlass::FrameRenderState().m_MousePos.x, 120.0f);
+	TClientLiquidGlass::SetFrameActive(false);
+		EXPECT_FALSE(TClientLiquidGlass::FrameRenderState().m_HasMousePos);
+	}

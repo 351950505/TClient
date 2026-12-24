@@ -178,7 +178,9 @@ void CMenus::RenderSettingsPlayer(CUIRect MainView)
 
 	int OldSelected = -1;
 	static CListBox s_ListBox;
-	s_ListBox.DoStart(48.0f, vFilteredFlags.size(), 10, 3, OldSelected, &MainView);
+	const float FlagCellH = LiquidGlass ? TClientLiquidGlass::Px(48.0f) : 48.0f;
+	const int FlagsPerRow = LiquidGlass ? std::max(1, (int)(MainView.w / TClientLiquidGlass::Px(54.0f))) : std::max(1, (int)(MainView.w / 54.0f));
+	s_ListBox.DoStart(FlagCellH, vFilteredFlags.size(), FlagsPerRow, 3, OldSelected, &MainView);
 
 	for(size_t i = 0; i < vFilteredFlags.size(); i++)
 	{

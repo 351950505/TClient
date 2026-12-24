@@ -53,9 +53,13 @@ def fixture_source():
     drawing = drown[drown.index("const int MaxRows ="):drown.rfind("}")]
     limits = "\n".join("constexpr int " + re.search(r"\b" + name + r"\s*=\s*\d+", protocol).group(0) + ";"
                        for name in ("MAX_CLIENTS", "MAX_NAME_LENGTH"))
+    score_structs = (extract_block(header, "struct SScoreInfo") + ";\n" +
+                     extract_block(header, "struct SDrownBoardCache") + ";\n" +
+                     extract_block(header, "struct SStackTeeHudCache") + ";")
+    stack_hud = extract_block(hud, "void CHud::RenderStackTeeHud(")
     return (FIXTURE.replace("@LIMITS@", limits)
-            .replace("@SCORE_INFO@", extract_block(header, "struct SScoreInfo") + ";")
-            .replace("@SCORE@", score).replace("@ANCHOR@", anchor)
+            .replace("@SCORE_INFO@", score_structs)
+            .replace("@SCORE@", score).replace("@STACK_HUD@", stack_hud).replace("@ANCHOR@", anchor)
             .replace("@BOARD_ALPHA@", alpha).replace("@COLUMNS@", columns)
             .replace("@ENTRY@", entries).replace("@DROWN_DRAWING@", drawing)
             .replace("@CONFIG@", config).replace("@SETTINGS@", settings))
@@ -124,26 +128,34 @@ void str_time(int64_t V,ETimeFormat Format,char *Dst,size_t N)
     else std::snprintf(Dst,N,"%02lld:%02lld:%02lld",V/360000,V/6000%60,V/100%60);
 }
 struct STextContainerIndex { int id=-1; bool Valid()const{return id>=0;} void Reset(){id=-1;} };
-struct CTextCursor { vec2 pos; float m_FontSize=0; std::vector<int> m_vColorSplits; void SetPosition(vec2 P){pos=P;} };
+struct CTextCursor { vec2 pos; float m_FontSize=0; float m_LineWidth=-1.0f; std::vector<int> m_vColorSplits; void SetPosition(vec2 P){pos=P;} };
 enum class EFontPreset { DEFAULT_FONT,ICON_FONT };
-struct Draw { std::string text; float x,y,w,h; bool gradient=false; ColorRGBA color,outline; EFontPreset font=EFontPreset::DEFAULT_FONT; };
+struct Draw { std::string text; float x,y,w,h; bool gradient=false; ColorRGBA color,outline; EFontPreset font=EFontPreset::DEFAULT_FONT; ColorRGBA baked={1,1,1,1}; float lineWidth=-1.0f; };
 struct ITextRender
 {
-    int creates=0,next=0; std::map<int,Draw> containers; std::vector<Draw> draws;
+    int creates=0,deletes=0,widths=0,next=0; std::map<int,Draw> containers; std::vector<Draw> draws;
     ColorRGBA color={0.2f,0.3f,0.4f,0.5f},outline={0.6f,0.7f,0.8f,0.9f};
     EFontPreset font=EFontPreset::DEFAULT_FONT;
     void SetFontPreset(EFontPreset F){font=F;}
     ColorRGBA GetTextColor(){return color;} ColorRGBA GetTextOutlineColor(){return outline;}
     ColorRGBA DefaultTextColor(){return {1,1,1,1};}
+    ColorRGBA DefaultTextOutlineColor(){return {0,0,0,0.3f};}
     void TextColor(ColorRGBA C){color=C;} void TextColor(float R,float G,float B,float A){color={R,G,B,A};}
     void TextOutlineColor(ColorRGBA C){outline=C;} void TextOutlineColor(float R,float G,float B,float A){outline={R,G,B,A};}
     void Text(float X,float Y,float Size,const char *S,float=-1)
     {draws.push_back({S,X,Y,Measure(Size,S),Size,false,color,outline,font});}
-    float TextWidth(float Size,const char *S,int=-1,float=-1) {return Measure(Size,S);}
+    float TextWidth(float Size,const char *S,int=-1,float=-1) {++widths; return Measure(Size,S);}
+    void DeleteTextContainer(STextContainerIndex &Index)
+    {
+        if(!Index.Valid()) return;
+        ++deletes;
+        containers.erase(Index.id);
+        Index.Reset();
+    }
     void RecreateTextContainer(STextContainerIndex &Index,CTextCursor *C,const char *S)
     {
         ++creates; if(!Index.Valid()) Index.id=next++;
-        containers[Index.id]={S,C->pos.x,C->pos.y,Measure(C->m_FontSize,S),C->m_FontSize,false};
+        containers[Index.id]={S,C->pos.x,C->pos.y,Measure(C->m_FontSize,S),C->m_FontSize,false,{},{},font,color,C->m_LineWidth};
     }
     void RenderTextContainer(STextContainerIndex I,ColorRGBA Color,ColorRGBA Outline)
     { Require(I.Valid() && containers.count(I.id),"uninitialized text container rendered");
@@ -157,6 +169,7 @@ namespace protocol7 { constexpr int GAMEFLAG_RACE=2; }
 namespace FinishTime { constexpr int NOT_FINISHED_MILLIS=-1, NOT_FINISHED_TIMESCORE=-9999; }
 struct Config {
     bool m_TcGradientName=false,m_ClShowhudScore=true,m_ClShowhudDummyActions=false;
+    int m_TcFontSize=100,m_MeStackTeeHint=0;
 #define MACRO_CONFIG_INT(Name,Script,Default,Minimum,Maximum,Flags,Description) int m_##Name=Default; static constexpr int Name##Min=Minimum,Name##Max=Maximum;
 @CONFIG@
 #undef MACRO_CONFIG_INT
@@ -168,6 +181,11 @@ const char *TCLocalize(const char *Text){return Text;}
 struct CUIRect {void HSplitTop(float,CUIRect *,CUIRect *){}};
 constexpr int TEXTALIGN_ML=0,TEXTALIGN_TL=1;
 namespace TClientLiquidGlass {float Px(float X){return X;}}
+namespace TClientHudMapProgress { inline constexpr float MOVEMENT_INFORMATION_BOX_WIDTH=62.0f,MOVEMENT_INFORMATION_TEXT_INSET=2.0f; }
+namespace tclient_stack_tee {
+    inline constexpr int MAX_DISPLAY_TARGETS=2;
+    struct SStackTeeTarget { int m_ClientId=-1,m_WorldX=0,m_DeltaWorldX=0; float m_PosX=0,m_PosY=0,m_TileX=0,m_DeltaXWorld=0,m_DeltaXTiles=0; bool m_Aligned=false; };
+}
 struct CUi
 {
     static constexpr int ms_LinearScrollbarScale=1;int change=-1,scaleCalls=0;
@@ -184,6 +202,7 @@ struct Settings
 {
     CUi ui;CUi *Ui(){return &ui;}
     void DoButton_CheckBoxAutoVMarginAndSet(int *,const char *,int *,CUIRect *,float){}
+    void DoWrappedNote(CUIRect &,const char *,float){}
     void Render(bool LiquidGlass)
     {
         CUIRect LeftView,Label,Button;constexpr float LineSize=20,MarginSmall=5,MarginBetweenSections=10,HeadlineHeight=20,HeadlineFontSize=14,EditBoxFontSize=12;
@@ -200,6 +219,12 @@ struct CGameClient
     struct { GameInfo *m_pGameInfoObj=nullptr; void *m_pGameDataObj=nullptr; int m_LocalClientId=-1;
         CNetObj_PlayerInfo *m_pLocalInfo=nullptr; CNetObj_PlayerInfo *m_apInfoByScore[MAX_CLIENTS]{}; } m_Snap;
     struct {bool m_TimeScore=false;} m_GameInfo;
+    struct {
+        std::vector<tclient_stack_tee::SStackTeeTarget> targets;
+        bool CollectStackTeeTargets(std::vector<tclient_stack_tee::SStackTeeTarget> &Out,bool &Aligned)const{
+            Out=targets;Aligned=!Out.empty()&&Out.front().m_Aligned;return !Out.empty();
+        }
+    } m_PlayerStatus;
     CClientData m_aClients[MAX_CLIENTS]; bool team=false,m_ReceivedDDNetPlayerFinishTimes=false;
     bool IsTeamPlay(){return team;}
     void StreamerName(int Id,char *Dst,size_t N){Require(Id>=0 && Id<MAX_CLIENTS,"invalid client");str_copy(Dst,m_aClients[Id].name.c_str(),N);}
@@ -234,11 +259,13 @@ struct IGraphics
 };
 struct CHud
 {
-    float m_Width=400; int m_LastLocalClientId=-1; SScoreInfo m_aScoreInfo[2];
+    static constexpr float MOVEMENT_INFORMATION_LINE_HEIGHT=8.0f;
+    float m_Width=400; int m_LastLocalClientId=-1; SScoreInfo m_aScoreInfo[2]; SDrownBoardCache m_DrownBoardCache; SStackTeeHudCache m_StackTeeHudCache;
     ITextRender text; CGameClient game; ClientStub client; CRenderTools render; IGraphics graphics;
     ITextRender *TextRender(){return &text;} CGameClient *GameClient(){return &game;}
     ClientStub *Client(){return &client;} CRenderTools *RenderTools(){return &render;} IGraphics *Graphics(){return &graphics;}
     void RenderScoreHud();
+    void RenderStackTeeHud(float &RightHudTop);
     bool m_SpectatorCountBoxShown=false; float m_SpectatorCountBoxHeight=0;
     float Anchor() { @ANCHOR@ return RightHudTop; }
     void Drown(const std::vector<CTClientDrownBoard::SPlayerStats> &Rows)
@@ -254,6 +281,7 @@ struct CHud
     }
 };
 @SCORE@
+@STACK_HUD@
 struct Scene
 {
     CHud hud; GameInfo info; std::array<CNetObj_PlayerInfo,MAX_CLIENTS> players;
@@ -388,20 +416,21 @@ void Drown()
         std::vector<float> Edges;
         for(const auto &D:T.draws)
         {
-            Require(Same(D.outline,{0,0,0,0.80f*Alpha}),"drown black outline too faint/wrong");
+            Require(Same(D.outline,{0,0,0,0.30f*Alpha}),"drown outline must match DefaultTextOutlineColor (0.30f * Alpha)");
+            Require(D.lineWidth<0.0f,"drown single-line container must use LineWidth -1 to prevent bearing shift or ellipsis wrap");
             Require(D.x>=0&&D.x+D.w<=H.m_Width,"drown right overflow in selected fixture");
             if(D.font==EFontPreset::ICON_FONT)
             {
-                Require(Near(D.h,6.5f)&&Near(D.color.a,0.95f*Alpha),"unified icon size/opacity");
+                Require(Near(D.h,5.4f)&&Near(D.color.a,0.88f*Alpha),"unified icon optical weight-matched size/opacity");
                 auto Points=Codepoints(D.text.c_str());Require(Points.size()==1&&Points[0]>=0xF000&&Points[0]<=0xF8FF,"icon is not a single Font Awesome glyph");
                 Edges.push_back(D.x+D.w);
             }
             else if(D.text=="Drown board"||D.text=="+1")
-                Require(Near(D.h,6)&&Near(D.color.a,0.90f*Alpha),"title/more text shrunk or faded");
+                Require(Near(D.h,5.4f)&&Near(D.color.a,0.72f*Alpha),"eyebrow title/more caption hierarchy");
             else if(D.text==std::string(6,'W')+u8"…"||D.text==u8"天地玄黄宇")
-                Require(Near(D.h,6.5f)&&D.w<=44&&Same(D.color,{1,1,1,Alpha}),"name size/budget/white opacity");
+                Require(Near(D.h,6.0f)&&D.w<=42&&Same(D.color,{0.98f,0.99f,1.0f,0.96f*Alpha}),"name size/budget/primary label opacity");
             else
-                Require(Near(D.h,6.5f)&&Near(D.color.a,(D.text==u8"·"?0.90f:1.0f)*Alpha),"zero/nonzero value size or opacity");
+                Require(Near(D.h,6.0f)&&Near(D.color.a,(D.text==u8"·"?0.42f:1.0f)*Alpha),"zero/nonzero value size or 4-tier hierarchy opacity");
         }
         Require(int(Edges.size())==Columns,"missing unified icons");
         // Actual render order is title, icons, name/cells per row, then more.
@@ -414,12 +443,12 @@ void Drown()
         }
         Require(Near(T.draws.back().x+T.draws.back().w,Edges.back()),"more indicator not right-aligned");
         Require(int(H.render.tees.size())==(ShowTee?2:0),"show-tee selection changed");
-        for(const auto &Tee:H.render.tees)Require(Near(Tee.w,8)&&Near(Tee.h,8)&&Near(Tee.color.a,Alpha),"tee size/opacity");
+        for(const auto &Tee:H.render.tees)Require(Near(Tee.w,7.5f)&&Near(Tee.h,7.5f)&&Near(Tee.color.a,Alpha),"tee size/opacity");
         if(Mask==133)
         {
-            Require(Near(T.draws[0].x,306)&&Near(T.draws[0].y,181.25f),"name44/columns11/gap3.5/header9.5 layout changed");
-            Require(Near(Edges[0],364)&&Near(Edges[1],378.5f)&&Near(Edges[2],393),"column minimum width/gap changed");
-            Require(Near(T.draws[4].y,190.5f)&&Near(T.draws[8].y,200),"row height9.5 changed");
+            Require(Near(T.draws[0].x,309.5f)&&Near(T.draws[0].y,184.15f),"name42/columns10.5/gap3.5/header8.5 layout changed");
+            Require(Near(Edges[0],365)&&Near(Edges[1],379)&&Near(Edges[2],393),"column minimum width/gap changed");
+            Require(Near(T.draws[4].y,192.6f)&&Near(T.draws[8].y,201.6f),"row height9.0 changed");
         }
     }
 }
@@ -446,9 +475,9 @@ void DrownScaling()
         const int Columns=Mask==133?3:11;
         Require(int(Base.text.size())==2+Columns+Count*(Columns+1),"selected columns were filtered");
         const auto &BaseName=Base.text[1+Columns];
-        Require(Near(BaseName.h,6.5f),"100 percent is not the clear-version reference");
-        const float BaseWidth=1997-BaseName.x+3.5f+(Tee?10.0f:0.0f);
-        const float BaseHeight=Base.bottom-Base.text[0].y+4.75f;
+        Require(Near(BaseName.h,6.0f),"100 percent row font size must align with 6.0f right HUD scale");
+        const float BaseWidth=1997-BaseName.x+3.5f+(Tee?9.5f:0.0f);
+        const float BaseHeight=Base.bottom-Base.text[0].y+4.05f;
         for(int Scale:{50,70,100,200})for(float Width:{168.75f,300.0f,400.0f,533.3333f})for(bool Stacked:{false,true})
         {
             auto Got=ReplayBoard(Width,Scale,70,Count,Mask,Stacked,Tee);
@@ -495,6 +524,99 @@ void SettingsChoices()
         Require(g_Config.m_TcDrownBoardOpacity==37&&g_Config.m_TcDrownBoardMaxPlayers==11&&g_Config.m_TcDrownBoardShowTee==0&&g_Config.m_TcDrownBoardIncludeTeam0==0,"scale slider changes unrelated settings");
     }
 }
+void DrownCache()
+{
+    Scene S;auto &H=S.hud;auto &T=H.text;
+    g_Config.m_TcDrownBoardColumns=133;g_Config.m_TcDrownBoardMaxPlayers=4;g_Config.m_TcDrownBoardOpacity=70;
+    std::vector<CTClientDrownBoard::SPlayerStats> Rows(5);
+    Rows[0].m_Freezes=12;Rows[0].m_Saves=5;Rows[0].m_PlayerHooks=21;
+    Rows[1].m_Freezes=4;Rows[1].m_Saves=9;Rows[1].m_PlayerHooks=0;
+    Rows[2].m_Freezes=0;Rows[2].m_Saves=2;Rows[2].m_PlayerHooks=7;
+    Rows[3].m_Freezes=1;Rows[3].m_Saves=0;Rows[3].m_PlayerHooks=3;
+    Rows[4].m_Freezes=8;
+    H.Drown(Rows);
+    const auto FirstDraws=T.draws;
+    const int FirstCreates=T.creates;
+    const int FirstWidths=T.widths;
+    Require(FirstCreates==int(FirstDraws.size()),"first drown frame should build one text container per text/icon item");
+    for(const auto &[Id,C]:T.containers)
+        Require(Same(C.baked,T.DefaultTextColor()),"cached drown text container must bake DefaultTextColor to avoid squaring tint");
+    // Steady frame: zero RecreateTextContainer and zero TextWidth calls, identical draw output.
+    T.draws.clear();H.render.tees.clear();
+    H.Drown(Rows);
+    Require(T.creates==FirstCreates && T.widths==FirstWidths,"steady drown frame must reuse cached text containers without TextWidth");
+    Require(T.draws.size()==FirstDraws.size(),"steady drown frame changed draw count");
+    for(size_t I=0;I<FirstDraws.size();++I)
+    {
+        const auto &A=FirstDraws[I];const auto &B=T.draws[I];
+        Require(A.text==B.text&&Near(A.x,B.x)&&Near(A.y,B.y)&&Near(A.w,B.w)&&Near(A.h,B.h)&&Same(A.color,B.color)&&Same(A.outline,B.outline)&&A.font==B.font,"steady cached drown draw drifted");
+    }
+    // Opacity-only change: still zero container rebuilds and zero TextWidth calls.
+    g_Config.m_TcDrownBoardOpacity=35;
+    T.draws.clear();H.render.tees.clear();
+    H.Drown(Rows);
+    Require(T.creates==FirstCreates && T.widths==FirstWidths,"opacity change must modulate cached containers without recreating them");
+    for(size_t I=0;I<FirstDraws.size();++I)
+        Require(Near(T.draws[I].color.a,FirstDraws[I].color.a*0.5f),"opacity change did not modulate cached container alpha");
+    // Stat change updates value immediately, then stabilizes again on next frame.
+    Rows[0].m_Saves=6;
+    T.draws.clear();
+    H.Drown(Rows);
+    const int AfterStatCreates=T.creates;
+    const int AfterStatWidths=T.widths;
+    Require(AfterStatCreates>FirstCreates,"stat change must refresh cached drown board");
+    T.draws.clear();
+    H.Drown(Rows);
+    Require(T.creates==AfterStatCreates && T.widths==AfterStatWidths,"post-update steady frame must settle back to zero rebuilds");
+    // Reset/cleanup frees all live text containers.
+    H.m_DrownBoardCache.Reset(&T);
+    Require(T.containers.empty(),"SDrownBoardCache::Reset leaked text containers");
+}
+void StackTeeCache()
+{
+    Scene S;auto &H=S.hud;auto &T=H.text;
+    g_Config.m_MeStackTeeHint=1;
+    tclient_stack_tee::SStackTeeTarget A,B,C;
+    A.m_ClientId=1;A.m_TileX=48.25f;A.m_DeltaWorldX=0;A.m_DeltaXTiles=0.0f;A.m_Aligned=true;
+    B.m_ClientId=2;B.m_TileX=47.75f;B.m_DeltaWorldX=-16;B.m_DeltaXTiles=-0.50f;B.m_Aligned=false;
+    C.m_ClientId=3;C.m_TileX=49.00f;C.m_DeltaWorldX=24;C.m_DeltaXTiles=0.75f;C.m_Aligned=false;
+    H.game.m_PlayerStatus.targets={A,B,C};
+    float Top=220.0f;
+    H.RenderStackTeeHud(Top);
+    Require(Top<220.0f,"RenderStackTeeHud must advance RightHudTop");
+    const auto FirstDraws=T.draws;
+    const int FirstCreates=T.creates;
+    const int FirstWidths=T.widths;
+    Require(int(FirstDraws.size())==10 && FirstCreates==10,"stack tee HUD with 3 targets must build 10 text containers");
+    for(const auto &D:FirstDraws)
+    {
+        Require(Same(D.outline,{0,0,0,0.30f}) && D.lineWidth<0.0f,"stack tee HUD must use DefaultTextOutlineColor and single-line LineWidth -1");
+        if(D.text=="Stack Tee:" || D.text=="+1")
+            Require(Near(D.h,5.4f) && Near(D.color.a,0.72f),"stack tee eyebrow/more caption hierarchy");
+    }
+    Require(FirstDraws[1].text=="X1:" && Same(FirstDraws[1].color,{0.290f,0.871f,0.502f,1.0f}),"aligned target row must highlight in vibrant green");
+    Require(FirstDraws[4].text=="0.00" && Near(FirstDraws[2].x+FirstDraws[2].w,H.m_Width-2.0f) && Near(FirstDraws[4].x+FirstDraws[4].w,H.m_Width-2.0f),"stack tee coordinates/deltas must right-align to HUD inset");
+    Require(FirstDraws[8].text=="L 0.50" && Near(FirstDraws[8].x+FirstDraws[8].w,H.m_Width-2.0f),"unaligned directional delta must right-align");
+    // Steady frame: zero container recreations and zero TextWidth calls.
+    T.draws.clear();
+    Top=220.0f;
+    H.RenderStackTeeHud(Top);
+    Require(T.creates==FirstCreates && T.widths==FirstWidths,"steady stack tee HUD frame must reuse cached text containers");
+    // Target offset change updates container and settles back to zero rebuilds.
+    H.game.m_PlayerStatus.targets[1].m_DeltaWorldX=8;
+    H.game.m_PlayerStatus.targets[1].m_DeltaXTiles=0.25f;
+    T.draws.clear();
+    Top=220.0f;
+    H.RenderStackTeeHud(Top);
+    const int AfterChangeCreates=T.creates;
+    Require(AfterChangeCreates>FirstCreates && T.draws[8].text=="R 0.25","stack tee delta change must refresh cached container");
+    T.draws.clear();
+    Top=220.0f;
+    H.RenderStackTeeHud(Top);
+    Require(T.creates==AfterChangeCreates,"stack tee post-update frame must settle back to zero rebuilds");
+    H.m_StackTeeHudCache.Reset(&T);
+    Require(T.containers.empty(),"SStackTeeHudCache::Reset leaked text containers");
+}
 int main(int Argc,char **Argv)
 {
     try
@@ -503,6 +625,7 @@ int main(int Argc,char **Argv)
         if(Case=="population")Population();else if(Case=="names")Names();else if(Case=="cache")CacheChanges();
         else if(Case=="gradients")Gradients();else if(Case=="anchor")Anchor();else if(Case=="drown")Drown();
         else if(Case=="scale")DrownScaling();else if(Case=="settings")SettingsChoices();
+        else if(Case=="drowncache")DrownCache();else if(Case=="stackteecache")StackTeeCache();
         else throw std::runtime_error("unknown fixture case");
         std::printf("PASS %s\n",Argv[1]);return 0;
     }
@@ -540,6 +663,12 @@ class HudRenderLayoutTest(unittest.TestCase):
 
     def test_uniform_scale_narrow_aspects_all_columns_and_stack_bounds(self):
         self.check_case("scale")
+
+    def test_drown_board_reuses_text_containers_across_steady_and_opacity_frames(self):
+        self.check_case("drowncache")
+
+    def test_stack_tee_hud_typography_alignment_and_container_cache(self):
+        self.check_case("stackteecache")
 
     def test_settings_scale_defaults_and_preserved_choices(self):
         self.check_case("settings")

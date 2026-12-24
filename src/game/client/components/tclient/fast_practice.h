@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+class CScreenRect;
+
 class CFastPractice : public CComponent
 {
 public:
@@ -39,8 +41,13 @@ public:
 	void Enable();
 	void Disable();
 	bool ConsumeKillCommand();
+	bool ConsumeSwitchTeam(int Team);
+	bool ConsumeSpectate(int SpectatorId);
+	bool ConsumeSpectateExit();
 	bool ConsumePracticeChatCommand(int Team, const char *pLine);
 	void ResetPracticeToAnchor();
+	bool IsLocalSpectating() const { return m_Enabled && m_LocalSpectating; }
+	int LocalSpectatorId() const { return m_LocalSpectatorId; }
 
 	void PrepareInputForSend(int *pData, int Size, bool Dummy);
 	void BuildNeutralInput(CNetObj_PlayerInput &OutInput, bool Dummy, bool UseFrozenTarget = true) const;
@@ -51,7 +58,8 @@ public:
 	bool ForcePredictPlayers() const;
 	bool HasPracticePickup(vec2 Pos, int Type, int Subtype);
 	bool UsingMapDoors() const { return m_MapEntitiesReady; }
-	void RenderMapDoors();
+	void RenderStaticMapPickups(const CScreenRect &ScreenRect, bool IsSuper, int SwitcherTeam, bool BlinkingPickup);
+	void RenderMapDoors(const CScreenRect &ScreenRect);
 	void InvalidateBufferedInputState();
 	bool IsPracticeParticipant(int ClientId) const;
 	bool ShouldShowPracticeFrozenSkin(int ClientId) const;
@@ -156,6 +164,8 @@ private:
 	bool m_Ready = false;
 	bool m_NeedsRebuild = false;
 	bool m_RequireDummy = false;
+	bool m_LocalSpectating = false;
+	int m_LocalSpectatorId = SPEC_FREEVIEW;
 	int m_EnableLocalClientId = -1;
 	int m_EnableDummyClientId = -1;
 	bool m_HasDummyAnchor = false;
@@ -169,6 +179,11 @@ private:
 	std::array<int, NUM_DUMMIES> m_aServerLockedNextWeapon{};
 	std::array<int, NUM_DUMMIES> m_aServerLockedPrevWeapon{};
 	std::array<bool, NUM_DUMMIES> m_aHasServerLockedTargets{};
+	std::array<bool, NUM_DUMMIES> m_aInputReleaseGate{};
+	std::array<bool, NUM_DUMMIES> m_aInputReleaseObserved{};
+	std::array<int, NUM_DUMMIES> m_aPracticeFireInputOffset{};
+	std::array<int, NUM_DUMMIES> m_aPracticeNextWeaponInputOffset{};
+	std::array<int, NUM_DUMMIES> m_aPracticePrevWeaponInputOffset{};
 	std::array<CNetObj_PlayerInput, NUM_DUMMIES> m_aLastSentInput{};
 	std::array<bool, NUM_DUMMIES> m_aHasLastSentInput{};
 	std::array<ivec2, MAX_CLIENTS> m_aFrozenTarget{};
@@ -204,7 +219,12 @@ private:
 	CGameWorld m_PracticeWorld;
 	CGameWorld m_PracticePrevWorld;
 	bool m_MapEntitiesReady = false;
-	std::vector<SMapPickup> m_vMapPickups;
+	int m_StaticPickupGridWidth = 0;
+	int m_StaticPickupGridHeight = 0;
+	std::vector<SMapPickup> m_vStaticMapPickups;
+	std::vector<SMapPickup> m_vMoverMapPickups;
+	std::vector<int> m_vStaticPickupTileHead;
+	std::vector<int> m_vStaticPickupNext;
 	std::vector<SMapDoor> m_vMapDoors;
 	// Mutable only to lend a private read/write grid to scoped collision queries.
 	mutable std::vector<CDoorTile> m_vExtraDoorTiles;
@@ -214,9 +234,13 @@ private:
 	static void ConFastPracticeToggle(IConsole::IResult *pResult, void *pUserData);
 
 	void ResetPracticeState();
+	void EnterLocalSpectate(int SpectatorId);
+	void ExitLocalSpectate();
 	void ClearMapEntities();
 	CDoorTile *PracticeDoorTiles() const { return m_MapEntitiesReady && !m_vExtraDoorTiles.empty() ? m_vExtraDoorTiles.data() : nullptr; }
 	void BuildMapEntities();
+	bool HasStaticMapPickupNear(vec2 Pos, int Type, int Subtype) const;
+	void TickStaticMapPickups(CGameWorld &World, int LocalClientId, int DummyClientId) const;
 	void SpawnMapPickups(CGameWorld &World) const;
 	void ResetCommandState();
 	void ResetPracticeRaceStates();
@@ -238,6 +262,8 @@ private:
 	void UpdateFreezeSkinDebounce();
 	void RenderGhost(const SGhostData &Ghost, float Alpha) const;
 	void ReleaseBufferedInputState(bool RestoreServerCounters = false);
+	void UpdateInputReleaseGate(bool Dummy, const CNetObj_PlayerInput &Input);
+	void ApplyInputReleaseGate(bool Dummy, CNetObj_PlayerInput &Input, const CNetObj_PlayerInput &PreviousInput);
 	void CaptureServerLockedTargets();
 	void CaptureFrozenTargets();
 	void ResetStoredInputs();
@@ -280,6 +306,7 @@ private:
 	bool IsSafeRescuePosition(const vec2 &Pos, float ProximityRadius) const;
 	void TrackSafeRescuePosition(int ClientId, CCharacter *pChar);
 	bool ExecutePracticeMetaCommand(const std::string &Cmd);
+	bool ExecutePracticeSpectateCommand(const std::string &Cmd, const std::vector<std::string> &vArgs);
 	bool ExecutePracticeRescueCommand(int LocalClientId, CCharacter *pChar, const std::string &Cmd, const std::vector<std::string> &vArgs);
 	bool ExecutePracticeTeleportCommand(int LocalClientId, CCharacter *pChar, const std::string &Cmd, const std::vector<std::string> &vArgs);
 	bool ExecutePracticeStateCommand(CCharacter *pChar, const std::string &Cmd);

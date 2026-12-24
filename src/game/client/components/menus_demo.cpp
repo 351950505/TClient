@@ -428,8 +428,8 @@ void CMenus::RenderDemoPlayer(CUIRect MainView)
 		float Amount = CurrentTick / (float)TotalTicks;
 		CUIRect FilledBar = SeekBar;
 		FilledBar.w = 2 * Rounding + (FilledBar.w - 2 * Rounding) * Amount;
-		if(GlassDemo)
-			TClientLiquidGlass::DrawAccent(Graphics(), FilledBar, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Rounding);
+			if(GlassDemo)
+				TClientLiquidGlass::DrawAccent(Graphics(), FilledBar, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Rounding, false);
 		else
 			FilledBar.Draw(ColorRGBA(1, 1, 1, 0.5f), IGraphics::CORNER_ALL, Rounding);
 
@@ -1465,68 +1465,89 @@ void CMenus::RenderDemoBrowserDetails(CUIRect DetailsView)
 	if(pItem == nullptr || pItem->m_IsDir)
 		return;
 
+	static CScrollRegion s_DemoDetailsScroll;
+	CScrollRegionParams DetailsScrollParams;
+	DetailsScrollParams.m_ScrollbarThickness = GlassDetails ? TClientLiquidGlass::Px(6.0f) : 10.0f;
+	DetailsScrollParams.m_ScrollbarMargin = GlassDetails ? TClientLiquidGlass::Px(2.0f) : 2.0f;
+	DetailsScrollParams.m_ScrollUnit = GlassDetails ? TClientLiquidGlass::Px(24.0f) : 24.0f;
+	DetailsScrollParams.m_GlassEdgeFadeSurface = -1;
+	s_DemoDetailsScroll.Begin(&Contents, &DetailsScrollParams);
+
+	const float RowH = GlassDetails ? TClientLiquidGlass::Px(16.5f) : 18.0f;
+	const float GapH = GlassDetails ? TClientLiquidGlass::Px(4.0f) : 4.0f;
+	const float SectionGapH = GlassDetails ? TClientLiquidGlass::Px(12.0f) : 16.0f;
+	const float ColOffset = GlassDetails ? TClientLiquidGlass::Px(24.0f) : 30.0f;
+	const float SubFontSize = GlassDetails ? TClientLiquidGlass::Px(10.5f) : (FontSize - 1.0f);
+	auto NextRow = [&](CUIRect &Out) {
+		Contents.HSplitTop(RowH, &Out, &Contents);
+		s_DemoDetailsScroll.AddRect(Out);
+	};
+
 	char aBuf[256];
 	CUIRect Left, Right;
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Left.VSplitLeft(Contents.w / 2.f + 30.f, &Left, &Right);
+	NextRow(Left);
+	Left.VSplitLeft(Contents.w / 2.f + ColOffset, &Left, &Right);
 	Ui()->DoLabel(&Left, Localize("Created"), FontSize, TEXTALIGN_ML);
 	if(pItem->m_Valid)
 		Ui()->DoLabel(&Right, Localize("Size"), FontSize, TEXTALIGN_ML);
 	str_timestamp_ex(pItem->m_Date, aBuf, sizeof(aBuf), TimestampFormat::SPACE);
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Left.VSplitLeft(Contents.w / 2.f + 30.f, &Left, &Right);
-	Ui()->DoLabel(&Left, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
+	NextRow(Left);
+	Left.VSplitLeft(Contents.w / 2.f + ColOffset, &Left, &Right);
+	Ui()->DoLabel(&Left, aBuf, SubFontSize, TEXTALIGN_ML);
 
 	if(!pItem->m_Valid)
+	{
+		s_DemoDetailsScroll.End();
 		return;
+	}
 
 	const float DemoSize = pItem->m_Size / 1024.0f;
 	if(DemoSize > 1024)
 		str_format(aBuf, sizeof(aBuf), Localize("%.2f MiB"), DemoSize / 1024.0f);
 	else
 		str_format(aBuf, sizeof(aBuf), Localize("%.2f KiB"), DemoSize);
-	Ui()->DoLabel(&Right, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
-	Contents.HSplitTop(4.0f, nullptr, &Contents);
+	Ui()->DoLabel(&Right, aBuf, SubFontSize, TEXTALIGN_ML);
+	Contents.HSplitTop(GapH, nullptr, &Contents);
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Left.VSplitLeft(Contents.w / 2.f + 30.f, &Left, &Right);
+	NextRow(Left);
+	Left.VSplitLeft(Contents.w / 2.f + ColOffset, &Left, &Right);
 	Ui()->DoLabel(&Left, Localize("Type"), FontSize, TEXTALIGN_ML);
 	Ui()->DoLabel(&Right, Localize("Version"), FontSize, TEXTALIGN_ML);
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Left.VSplitLeft(Contents.w / 2.f + 30.f, &Left, &Right);
-	Ui()->DoLabel(&Left, pItem->m_Info.m_aType, FontSize - 1.0f, TEXTALIGN_ML);
+	NextRow(Left);
+	Left.VSplitLeft(Contents.w / 2.f + ColOffset, &Left, &Right);
+	Ui()->DoLabel(&Left, pItem->m_Info.m_aType, SubFontSize, TEXTALIGN_ML);
 	str_format(aBuf, sizeof(aBuf), "%d", pItem->m_Info.m_Version);
-	Ui()->DoLabel(&Right, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
-	Contents.HSplitTop(4.0f, nullptr, &Contents);
+	Ui()->DoLabel(&Right, aBuf, SubFontSize, TEXTALIGN_ML);
+	Contents.HSplitTop(GapH, nullptr, &Contents);
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Left.VSplitLeft(Contents.w / 2.f + 30.f, &Left, &Right);
+	NextRow(Left);
+	Left.VSplitLeft(Contents.w / 2.f + ColOffset, &Left, &Right);
 	Ui()->DoLabel(&Left, Localize("Length"), FontSize, TEXTALIGN_ML);
 	Ui()->DoLabel(&Right, Localize("Markers"), FontSize, TEXTALIGN_ML);
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Left.VSplitLeft(Contents.w / 2.f + 30.f, &Left, &Right);
+	NextRow(Left);
+	Left.VSplitLeft(Contents.w / 2.f + ColOffset, &Left, &Right);
 	str_time((int64_t)pItem->Length() * 100, ETimeFormat::HOURS, aBuf, sizeof(aBuf));
-	Ui()->DoLabel(&Left, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
+	Ui()->DoLabel(&Left, aBuf, SubFontSize, TEXTALIGN_ML);
 	str_format(aBuf, sizeof(aBuf), "%d", pItem->NumMarkers());
-	Ui()->DoLabel(&Right, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
-	Contents.HSplitTop(4.0f, nullptr, &Contents);
+	Ui()->DoLabel(&Right, aBuf, SubFontSize, TEXTALIGN_ML);
+	Contents.HSplitTop(GapH, nullptr, &Contents);
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
+	NextRow(Left);
 	Ui()->DoLabel(&Left, Localize("Netversion"), FontSize, TEXTALIGN_ML);
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Ui()->DoLabel(&Left, pItem->m_Info.m_aNetversion, FontSize - 1.0f, TEXTALIGN_ML);
-	Contents.HSplitTop(16.0f, nullptr, &Contents);
+	NextRow(Left);
+	Ui()->DoLabel(&Left, pItem->m_Info.m_aNetversion, SubFontSize, TEXTALIGN_ML);
+	Contents.HSplitTop(SectionGapH, nullptr, &Contents);
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
+	NextRow(Left);
 	Ui()->DoLabel(&Left, Localize("Map"), FontSize, TEXTALIGN_ML);
-	Contents.HSplitTop(18.0f, &Left, &Contents);
-	Ui()->DoLabel(&Left, pItem->m_Info.m_aMapName, FontSize - 1.0f, TEXTALIGN_ML);
-	Contents.HSplitTop(4.0f, nullptr, &Contents);
+	NextRow(Left);
+	Ui()->DoLabel(&Left, pItem->m_Info.m_aMapName, SubFontSize, TEXTALIGN_ML);
+	Contents.HSplitTop(GapH, nullptr, &Contents);
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
+	NextRow(Left);
 	Ui()->DoLabel(&Left, Localize("Map size"), FontSize, TEXTALIGN_ML);
-	Contents.HSplitTop(18.0f, &Left, &Contents);
+	NextRow(Left);
 	const float MapSize = pItem->MapSize() / 1024.0f;
 	if(MapSize == 0.0f)
 		str_copy(aBuf, Localize("map not included", "Demo details"));
@@ -1534,30 +1555,31 @@ void CMenus::RenderDemoBrowserDetails(CUIRect DetailsView)
 		str_format(aBuf, sizeof(aBuf), Localize("%.2f MiB"), MapSize / 1024.0f);
 	else
 		str_format(aBuf, sizeof(aBuf), Localize("%.2f KiB"), MapSize);
-	Ui()->DoLabel(&Left, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
-	Contents.HSplitTop(4.0f, nullptr, &Contents);
+	Ui()->DoLabel(&Left, aBuf, SubFontSize, TEXTALIGN_ML);
+	Contents.HSplitTop(GapH, nullptr, &Contents);
 
-	Contents.HSplitTop(18.0f, &Left, &Contents);
+	NextRow(Left);
 	if(pItem->m_MapInfo.m_Sha256.has_value())
 	{
 		Ui()->DoLabel(&Left, "SHA256", FontSize, TEXTALIGN_ML);
-		Contents.HSplitTop(18.0f, &Left, &Contents);
+		NextRow(Left);
 		char aSha[SHA256_MAXSTRSIZE];
 		sha256_str(pItem->m_MapInfo.m_Sha256.value(), aSha, sizeof(aSha));
 		SLabelProperties Props;
 		Props.m_MaxWidth = Left.w;
 		Props.m_EllipsisAtEnd = true;
 		Props.m_EnableWidthCheck = false;
-		Ui()->DoLabel(&Left, aSha, FontSize - 1.0f, TEXTALIGN_ML, Props);
+		Ui()->DoLabel(&Left, aSha, SubFontSize, TEXTALIGN_ML, Props);
 	}
 	else
 	{
 		Ui()->DoLabel(&Left, "CRC32", FontSize, TEXTALIGN_ML);
-		Contents.HSplitTop(18.0f, &Left, &Contents);
+		NextRow(Left);
 		str_format(aBuf, sizeof(aBuf), "%08x", pItem->m_MapInfo.m_Crc);
-		Ui()->DoLabel(&Left, aBuf, FontSize - 1.0f, TEXTALIGN_ML);
+		Ui()->DoLabel(&Left, aBuf, SubFontSize, TEXTALIGN_ML);
 	}
-	Contents.HSplitTop(4.0f, nullptr, &Contents);
+	Contents.HSplitTop(GapH, nullptr, &Contents);
+	s_DemoDetailsScroll.End();
 }
 
 void CMenus::RenderDemoBrowserButtons(CUIRect ButtonsView, bool WasListboxItemActivated)

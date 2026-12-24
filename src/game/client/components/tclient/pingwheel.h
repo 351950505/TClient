@@ -109,6 +109,7 @@ public:
 	int Sizeof() const override { return sizeof(*this); }
 
 	void OnReset() override;
+	void OnShutdown() override;
 	void OnConsoleInit() override;
 	void OnRender() override;
 	void OnRelease() override;

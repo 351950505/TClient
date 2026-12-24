@@ -46,27 +46,33 @@ void CMenus::RenderSettingsSound(CUIRect MainView)
 			return Card;
 		};
 
-		auto DoToggle = [&](CUIRect &Card, int *pVar, const char *pText, bool Sep, bool UpdateMusic = false) {
-			CUIRect RowR;
-			Card.HSplitTop(RowH, &RowR, &Card);
-			if(s_SoundScroll.RectClipped(RowR))
-				return;
-			DrawIosSettingsRowFrame(pVar, RowR, nullptr, nullptr, Sep);
-			CUIRect Inner = RowR;
-			Inner.VMargin(Px(14.0f), &Inner);
-			if(DoButton_CheckBox_Common(pVar, pText, *pVar ? "X" : "", &Inner, BUTTONFLAG_LEFT))
-			{
-				*pVar ^= 1;
-				if(UpdateMusic)
-					UpdateMusicState();
-			}
-		};
+			auto DoToggle = [&](CUIRect &Card, int *pVar, const char *pText, bool Sep, bool UpdateMusic = false) {
+				CUIRect RowR;
+				Card.HSplitTop(RowH, &RowR, &Card);
+				if(s_SoundScroll.RectClipped(RowR))
+				{
+					ObserveSettingsSearchLabel(RowR, pText);
+					return;
+				}
+				DrawIosSettingsRowFrame(pVar, RowR, nullptr, nullptr, Sep);
+				CUIRect Inner = RowR;
+				Inner.VMargin(Px(14.0f), &Inner);
+				if(DoButton_CheckBox_Common(pVar, pText, *pVar ? "X" : "", &Inner, BUTTONFLAG_LEFT))
+				{
+					*pVar ^= 1;
+					if(UpdateMusic)
+						UpdateMusicState();
+				}
+			};
 
-		auto DoVolSlider = [&](CUIRect &Card, int *pVar, const char *pText, bool Sep) {
-			CUIRect RowR;
-			Card.HSplitTop(RowH, &RowR, &Card);
-			if(s_SoundScroll.RectClipped(RowR))
-				return;
+			auto DoVolSlider = [&](CUIRect &Card, int *pVar, const char *pText, bool Sep) {
+				CUIRect RowR;
+				Card.HSplitTop(RowH, &RowR, &Card);
+				if(s_SoundScroll.RectClipped(RowR))
+				{
+					ObserveSettingsSearchLabel(RowR, pText);
+					return;
+				}
 			DrawIosSettingsRowFrame(pVar, RowR, nullptr, nullptr, Sep);
 			CUIRect Inner = RowR;
 			Inner.VMargin(Px(14.0f), &Inner);

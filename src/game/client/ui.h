@@ -170,11 +170,12 @@ public:
 		float m_Rounding;
 		int m_Corners;
 
-		std::string m_Text;
-		int m_ReadCursorGlyphCount;
-		int m_GradientPhaseBucket;
+			std::string m_Text;
+			int m_ReadCursorGlyphCount;
+			int m_GradientPhaseBucket;
+			int m_FontSizeConfig;
 
-		CTextCursor m_Cursor;
+			CTextCursor m_Cursor;
 
 		ColorRGBA m_TextColor;
 		ColorRGBA m_TextOutlineColor;
@@ -320,6 +321,7 @@ class CCachedText
 	float m_MaxCharacterHeight = 0.0f;
 	bool m_Colored = false;
 	int m_ColorBucket = -1;
+	int m_FontSizeConfig = -1;
 
 public:
 	CCachedText() = default;

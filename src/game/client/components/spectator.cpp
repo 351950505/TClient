@@ -344,7 +344,7 @@ void CSpectator::OnRender()
 		SGlassSpectatorState &Glass = GlassSpecState();
 			if(!Glass.m_CursorInitialized)
 			{
-				Glass.m_CursorPos = vec2(FullScreen.w * 0.16f, FullScreen.h * 0.48f);
+				Glass.m_CursorPos = vec2(FullScreen.x + FullScreen.w * 0.84f, FullScreen.y + FullScreen.h * 0.48f);
 				Glass.m_CursorInitialized = true;
 			}
 		Glass.m_CursorPos.x = std::clamp(Glass.m_CursorPos.x, FullScreen.x + 2.0f, FullScreen.x + FullScreen.w - 2.0f);
@@ -407,8 +407,8 @@ void CSpectator::OnRender()
 		TotalDockW += Gap + ExitBtnW;
 		TotalDockW = std::min(TotalDockW, FullScreen.w - Px(28.0f));
 
-		const float DockH = Px(46.0f);
-		const float StatusInset = g_Config.m_TcStatusBar ? (float)g_Config.m_TcStatusBarHeight : 0.0f;
+			const float DockH = Px(46.0f);
+			const float StatusInset = g_Config.m_TcStatusBar ? (float)g_Config.m_TcStatusBarHeight * (FullScreen.h / 300.0f) : 0.0f;
 		CUIRect DockRect;
 		DockRect.w = TotalDockW;
 		DockRect.h = DockH;
@@ -515,6 +515,12 @@ void CSpectator::OnRender()
 			{
 				if(!IsDemo)
 				{
+					if(GameClient()->m_FastPractice.ConsumeSpectateExit())
+					{
+						OnRelease();
+						TextRender()->TextOutlineColor(TextRender()->DefaultTextOutlineColor());
+						return;
+					}
 					const int LocalId = GameClient()->m_Snap.m_LocalClientId;
 					const bool LocalPaused = LocalId >= 0 && LocalId < MAX_CLIENTS &&
 						(GameClient()->m_aClients[LocalId].m_Paused || GameClient()->m_aClients[LocalId].m_Spec);
@@ -609,17 +615,15 @@ void CSpectator::OnRender()
 			Track.HMargin((SliderHit.h - Px(5.0f)) * 0.5f, &Track);
 			Track.Draw(ColorRGBA(0.502f, 0.525f, 0.588f, 0.30f), IGraphics::CORNER_ALL, Track.h * 0.5f);
 
-			CUIRect FillTrack = Track;
-			FillTrack.w = std::max(Track.h, Track.w * NormVal);
-			TClientLiquidGlass::DrawAccent(Graphics(), FillTrack, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Track.h * 0.5f);
+				CUIRect FillTrack = Track;
+				FillTrack.w = std::max(Track.h, Track.w * NormVal);
+				TClientLiquidGlass::DrawAccent(Graphics(), FillTrack, g_Config.m_TcUiLiquidGlass, IGraphics::CORNER_ALL, Track.h * 0.5f, false);
 
-			const float ThumbD = Px(13.0f);
-			const float ThumbX = SliderHit.x + (SliderHit.w - ThumbD) * NormVal;
-			CUIRect Thumb = {ThumbX, SliderHit.y + (SliderHit.h - ThumbD) * 0.5f, ThumbD, ThumbD};
-			TClientLiquidGlass::DrawOutlinedPill(Graphics(), Thumb,
-				ColorRGBA(1.0f, 1.0f, 1.0f, 0.98f),
-				ColorRGBA(0.0f, 0.0f, 0.0f, 0.18f),
-				IGraphics::CORNER_ALL, ThumbD * 0.5f, TClientLiquidGlass::OnePhysicalPixel(Graphics()));
+				const float ThumbD = Px(13.0f);
+				const float ThumbX = SliderHit.x + (SliderHit.w - ThumbD) * NormVal;
+				CUIRect Thumb = {ThumbX, SliderHit.y + (SliderHit.h - ThumbD) * 0.5f, ThumbD, ThumbD};
+				const float ThumbGlass = Glass.m_DraggingZoom ? 1.0f : (HotSlider ? 0.35f : 0.0f);
+				TClientLiquidGlass::DrawTransientGlassKnob(Graphics(), Thumb, ThumbGlass, Glass.m_DraggingZoom);
 		}
 
 		// ================== 2. 右侧观战选人抽屉 (spec-drawer liquid-panel) ==================
@@ -642,11 +646,11 @@ void CSpectator::OnRender()
 			const float IdealDrawerH = DrawerPad * 2.0f + HeaderH + HeaderGap + WellPad * 2.0f + TotalContentH;
 			const float DrawerH = std::min(MaxDrawerH, IdealDrawerH);
 
-			CUIRect DrawerRect;
-			DrawerRect.w = DrawerW;
-			DrawerRect.h = DrawerH;
-			DrawerRect.x = FullScreen.x + Px(18.0f) - Px(16.0f) * (1.0f - EnterK);
-			DrawerRect.y = DrawerTopY;
+				CUIRect DrawerRect;
+				DrawerRect.w = DrawerW;
+				DrawerRect.h = DrawerH;
+				DrawerRect.x = FullScreen.x + FullScreen.w - Px(18.0f) - DrawerW + Px(16.0f) * (1.0f - EnterK);
+				DrawerRect.y = DrawerTopY;
 
 		if(!m_TouchState.m_AnyPressed && WasTouchPressed && !DrawerRect.Inside(Cursor) && !DockRect.Inside(Cursor))
 		{
@@ -1278,6 +1282,7 @@ void CSpectator::OnReset()
 	m_WasActive = false;
 	m_Active = false;
 	m_SelectedSpectatorId = NO_SELECTION;
+	GlassSpecState() = SGlassSpectatorState{};
 }
 
 void CSpectator::Spectate(int SpectatorId)
@@ -1291,6 +1296,9 @@ void CSpectator::Spectate(int SpectatorId)
 			GameClient()->m_Menus.DemoSeekTick(IDemoPlayer::TICK_CURRENT);
 		return;
 	}
+
+	if(GameClient()->m_FastPractice.ConsumeSpectate(SpectatorId))
+		return;
 
 	if(GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SpectatorId)
 		return;

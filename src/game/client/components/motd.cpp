@@ -71,7 +71,19 @@ void CMotd::OnRender()
 	const float FontSize = 32.0f; // also the size of the margin and rect rounding
 	const float ScreenHeight = 40.0f * FontSize; // multiple of the font size to get perfect alignment
 	const float ScreenWidth = ScreenHeight * Graphics()->ScreenAspect();
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 	Graphics()->MapScreenToSize(ScreenWidth, ScreenHeight);
+
+	static int s_MotdLastTcFontSize = -1;
+	static float s_MotdLastScreenWidth = -1.0f;
+	if(s_MotdLastTcFontSize != g_Config.m_TcFontSize || std::abs(s_MotdLastScreenWidth - ScreenWidth) > 0.5f)
+	{
+		if(std::abs(s_MotdLastScreenWidth - ScreenWidth) > 0.5f)
+			Graphics()->DeleteQuadContainer(m_RectQuadContainer);
+		TextRender()->DeleteTextContainer(m_TextContainerIndex);
+		s_MotdLastTcFontSize = g_Config.m_TcFontSize;
+		s_MotdLastScreenWidth = ScreenWidth;
+	}
 
 	const float RectHeight = (MaxLines + 2) * FontSize;
 	const float RectWidth = 630.0f + 2.0f * FontSize;
@@ -119,6 +131,7 @@ void CMotd::OnRender()
 		else
 			TextRender()->RenderTextContainer(m_TextContainerIndex, TextRender()->DefaultTextColor(), TextRender()->DefaultTextOutlineColor());
 	}
+	Graphics()->MapScreen(PrevScreen);
 }
 
 void CMotd::OnMessage(int MsgType, void *pRawMsg)

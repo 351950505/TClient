@@ -52,6 +52,100 @@ struct SScoreInfo
 	bool m_NameWasGradient;
 };
 
+struct SDrownBoardCache
+{
+	static constexpr int MAX_ROWS = 16;
+	static constexpr int MAX_COLS = 11;
+
+	bool m_Valid = false;
+	float m_ScreenWidth = -1.0f;
+	float m_BoardBottom = -1.0f;
+	float m_RequestedScale = -1.0f;
+	int m_FontSizeConfig = -1;
+	int m_ColumnsMask = -1;
+	int m_RowCount = 0;
+	int m_ColCount = 0;
+	int m_MoreCount = 0;
+	bool m_ShowTee = false;
+	float m_TeeLeftX = 0.0f;
+	float m_TeeSize = 0.0f;
+	float m_HeaderBottomY = 0.0f;
+	float m_RowHeight = 0.0f;
+	char m_aTitle[64] = {};
+	char m_aaRawNames[MAX_ROWS][MAX_NAME_LENGTH] = {};
+	char m_aaaCells[MAX_ROWS][MAX_COLS][16] = {};
+
+	STextContainerIndex m_TitleContainer;
+	STextContainerIndex m_aIconContainers[MAX_COLS];
+	STextContainerIndex m_aNameContainers[MAX_ROWS];
+	STextContainerIndex m_aaCellContainers[MAX_ROWS][MAX_COLS];
+	STextContainerIndex m_MoreContainer;
+
+	void Reset(ITextRender *pTextRender)
+	{
+		if(pTextRender)
+		{
+			pTextRender->DeleteTextContainer(m_TitleContainer);
+			for(auto &Icon : m_aIconContainers)
+				pTextRender->DeleteTextContainer(Icon);
+			for(int Row = 0; Row < MAX_ROWS; ++Row)
+			{
+				pTextRender->DeleteTextContainer(m_aNameContainers[Row]);
+				for(int Col = 0; Col < MAX_COLS; ++Col)
+					pTextRender->DeleteTextContainer(m_aaCellContainers[Row][Col]);
+			}
+			pTextRender->DeleteTextContainer(m_MoreContainer);
+		}
+		m_Valid = false;
+		m_RowCount = 0;
+		m_ColCount = 0;
+		m_MoreCount = 0;
+	}
+};
+
+struct SStackTeeHudCache
+{
+	static constexpr int MAX_ROWS = 2;
+
+	bool m_Valid = false;
+	float m_ScreenWidth = -1.0f;
+	float m_StartY = -1.0f;
+	int m_FontSizeConfig = -1;
+	int m_RowCount = 0;
+	int m_MoreCount = 0;
+	char m_aHeader[64] = {};
+	char m_aaXLabels[MAX_ROWS][16] = {};
+	char m_aaCoords[MAX_ROWS][32] = {};
+	char m_aDiffLabel[32] = {};
+	char m_aaDeltas[MAX_ROWS][32] = {};
+
+	STextContainerIndex m_HeaderContainer;
+	STextContainerIndex m_aXLabelContainers[MAX_ROWS];
+	STextContainerIndex m_aCoordContainers[MAX_ROWS];
+	STextContainerIndex m_aDiffLabelContainers[MAX_ROWS];
+	STextContainerIndex m_aDeltaContainers[MAX_ROWS];
+	STextContainerIndex m_MoreContainer;
+
+	void Reset(ITextRender *pTextRender)
+	{
+		if(pTextRender)
+		{
+			pTextRender->DeleteTextContainer(m_HeaderContainer);
+			for(int Row = 0; Row < MAX_ROWS; ++Row)
+			{
+				pTextRender->DeleteTextContainer(m_aXLabelContainers[Row]);
+				pTextRender->DeleteTextContainer(m_aCoordContainers[Row]);
+				pTextRender->DeleteTextContainer(m_aDiffLabelContainers[Row]);
+				pTextRender->DeleteTextContainer(m_aDeltaContainers[Row]);
+			}
+			pTextRender->DeleteTextContainer(m_MoreContainer);
+		}
+		m_Valid = false;
+		m_RowCount = 0;
+		m_MoreCount = 0;
+	}
+};
+
 class CHud : public CComponent
 {
 	float m_Width, m_Height;
@@ -72,8 +166,19 @@ class CHud : public CComponent
 	ColorRGBA m_FrozenHudTextOutlineColor;
 	unsigned m_FrozenHudTextFlags = 0;
 
-	int m_HudQuadContainerIndex;
-	SScoreInfo m_aScoreInfo[2];
+		int m_HudQuadContainerIndex;
+		int m_LastTcFontSize = -1;
+		struct SDDRaceEffectsCache
+		{
+			int m_Mode = 0;
+			int m_DDRaceTime = 0;
+			float m_Diff = 0.0f;
+			float m_Aspect = 0.0f;
+			int m_FontSize = -1;
+		} m_DDRaceEffectsCache;
+		SScoreInfo m_aScoreInfo[2];
+	SDrownBoardCache m_DrownBoardCache;
+	SStackTeeHudCache m_StackTeeHudCache;
 	// 稳定文本只在内容或布局变化时重建，颜色仍逐帧应用。
 	CCachedText m_GameTimerText;
 	CCachedText m_PauseNotificationText;
@@ -146,6 +251,7 @@ class CHud : public CComponent
 	IGraphics::CTextureHandle EnsureCapsuleMask(int W, int H, float Rounding, bool Sheen);
 	void RenderDummyActions(float RightHudTop);
 	void RenderMovementInformation(float &RightHudTop);
+	void RenderStackTeeHud(float &RightHudTop);
 	void CacheMapProgressHudText(int Tenths, float ProgressScale);
 	void RenderMapProgressHud(float MovementInformationTop, float ProgressScale);
 
@@ -183,8 +289,9 @@ public:
 	void OnReset() override;
 	void OnUpdate() override;
 	void OnRender() override;
-	void OnInit() override;
-	void OnNewSnapshot() override;
+		void OnInit() override;
+		void OnShutdown() override;
+		void OnNewSnapshot() override;
 
 	// Called after island rendering, with its occupied rectangle in HUD units.
 	void RenderFrozenHud(const CUIRect &Island);

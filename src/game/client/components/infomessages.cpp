@@ -403,8 +403,10 @@ void CInfoMessages::RenderKillMsg(const CInfoMsg &InfoMsg, float x, float y)
 		// render killer name
 		if(InfoMsg.m_KillerTextContainerIndex.Valid())
 		{
+			const int KillerDDTeam = (InfoMsg.m_KillerId >= 0 && InfoMsg.m_KillerId < MAX_CLIENTS) ? GameClient()->m_Teams.Team(InfoMsg.m_KillerId) : 0;
+			const ColorRGBA KillerTextColor = KillerDDTeam ? GameClient()->GetDDTeamColor(KillerDDTeam, 0.75f) : TextRender()->DefaultTextColor();
 			x -= TextRender()->GetBoundingBoxTextContainer(InfoMsg.m_KillerTextContainerIndex).m_W;
-			TextRender()->RenderTextContainer(InfoMsg.m_KillerTextContainerIndex, TextColor, TextRender()->DefaultTextOutlineColor(), x, y + (ROW_HEIGHT - FONT_SIZE) / 2.0f);
+			TextRender()->RenderTextContainer(InfoMsg.m_KillerTextContainerIndex, KillerTextColor, TextRender()->DefaultTextOutlineColor(), x, y + (ROW_HEIGHT - FONT_SIZE) / 2.0f);
 		}
 	}
 }

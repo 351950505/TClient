@@ -14,8 +14,10 @@
 #include <game/localization.h>
 #include <game/mapitems.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
+#include <unordered_map>
 
 /************************
  * Render Buffer Helper *
@@ -1470,6 +1472,18 @@ bool CRenderLayerQuads::DoRender(const CRenderLayerParams &Params)
 CRenderLayerEntityBase::CRenderLayerEntityBase(int GroupId, int LayerId, int Flags, CMapItemLayerTilemap *pLayerTilemap) :
 	CRenderLayerTile(GroupId, LayerId, Flags, pLayerTilemap) {}
 
+void CRenderLayerEntityBase::Init()
+{
+	ClearFreezeCutoutCache();
+	CRenderLayerTile::Init();
+}
+
+void CRenderLayerEntityBase::Unload()
+{
+	ClearFreezeCutoutCache();
+	CRenderLayerTile::Unload();
+}
+
 bool CRenderLayerEntityBase::DoRender(const CRenderLayerParams &Params)
 {
 	// skip rendering if we render background force or full design
@@ -1492,6 +1506,245 @@ bool CRenderLayerEntityBase::ShouldCutoutFreezeOutlines(const CRenderLayerParams
 {
 	return Params.m_CutoutFreezeOutlines && Params.m_EntityOverlayVal > 0 &&
 		Params.m_FreezeOutlineMap.m_pTypes && Params.m_FreezeOutlineWidth > 0;
+}
+
+bool CRenderLayerEntityBase::ShouldCutoutTeleOutlines(const CRenderLayerParams &Params) const
+{
+	return Params.m_CutoutTeleOutlines && Params.m_EntityOverlayVal > 0 &&
+		Params.m_FreezeOutlineMap.m_pTypes && Params.m_TeleOutlineWidth > 0;
+}
+
+void CRenderLayerEntityBase::ClearFreezeCutoutCache()
+{
+	m_FreezeCutoutCacheValid = false;
+	m_FreezeCutoutHasCutoutTiles = false;
+	m_pFreezeCutoutCacheMap = nullptr;
+	m_FreezeCutoutCacheMapWidth = 0;
+	m_FreezeCutoutCacheMapHeight = 0;
+	m_FreezeCutoutCacheWidth = 0;
+	m_vFreezeCutoutBuckets.clear();
+	m_vFreezeCutoutScratch.clear();
+}
+
+void CRenderLayerEntityBase::EnsureFreezeCutoutCache(const CRenderLayerParams &Params)
+{
+	const int ClampedWidth = std::clamp(Params.m_FreezeOutlineWidth, 1, 16);
+	if(m_FreezeCutoutCacheValid &&
+		m_pFreezeCutoutCacheMap == Params.m_FreezeOutlineMap.m_pTypes &&
+		m_FreezeCutoutCacheMapWidth == Params.m_FreezeOutlineMap.m_Width &&
+		m_FreezeCutoutCacheMapHeight == Params.m_FreezeOutlineMap.m_Height &&
+		m_FreezeCutoutCacheWidth == ClampedWidth)
+	{
+		return;
+	}
+
+	m_vFreezeCutoutBuckets.clear();
+	m_FreezeCutoutHasCutoutTiles = false;
+	m_FreezeCutoutCacheValid = true;
+	m_pFreezeCutoutCacheMap = Params.m_FreezeOutlineMap.m_pTypes;
+	m_FreezeCutoutCacheMapWidth = Params.m_FreezeOutlineMap.m_Width;
+	m_FreezeCutoutCacheMapHeight = Params.m_FreezeOutlineMap.m_Height;
+	m_FreezeCutoutCacheWidth = ClampedWidth;
+
+	const int Width = m_pLayerTilemap->m_Width;
+	const int Height = m_pLayerTilemap->m_Height;
+	if(!m_pTiles || Width <= 0 || Height <= 0)
+		return;
+
+	std::unordered_map<uint64_t, size_t> BucketByKey;
+	auto AddQuad = [&](unsigned char Index, unsigned char OrientFlags, int TileX, int TileY, int SubX, int SubY, int SubW, int SubH) {
+		if(SubW <= 0 || SubH <= 0)
+			return;
+		const uint64_t Key = (static_cast<uint64_t>(Index) << 32) |
+			(static_cast<uint64_t>(OrientFlags & 7) << 24) |
+			(static_cast<uint64_t>(SubX & 63) << 18) |
+			(static_cast<uint64_t>(SubY & 63) << 12) |
+			(static_cast<uint64_t>(SubW & 63) << 6) |
+			static_cast<uint64_t>(SubH & 63);
+		auto [It, Inserted] = BucketByKey.emplace(Key, m_vFreezeCutoutBuckets.size());
+		if(Inserted)
+		{
+			SFreezeCutoutBucket NewBucket;
+			NewBucket.m_Index = Index;
+			NewBucket.m_Flags = OrientFlags;
+			NewBucket.m_SubX = static_cast<unsigned char>(SubX);
+			NewBucket.m_SubY = static_cast<unsigned char>(SubY);
+			NewBucket.m_SubW = static_cast<unsigned char>(SubW);
+			NewBucket.m_SubH = static_cast<unsigned char>(SubH);
+			NewBucket.m_MinX = TileX;
+			NewBucket.m_MaxX = TileX;
+			NewBucket.m_MinY = TileY;
+			NewBucket.m_MaxY = TileY;
+			m_vFreezeCutoutBuckets.push_back(std::move(NewBucket));
+		}
+		SFreezeCutoutBucket &Bucket = m_vFreezeCutoutBuckets[It->second];
+		Bucket.m_MinX = std::min(Bucket.m_MinX, TileX);
+		Bucket.m_MaxX = std::max(Bucket.m_MaxX, TileX);
+		Bucket.m_MinY = std::min(Bucket.m_MinY, TileY);
+		Bucket.m_MaxY = std::max(Bucket.m_MaxY, TileY);
+		Bucket.m_vQuads.push_back({TileX, TileY, IGraphics::CQuadItem(TileX * 32.0f + SubX, TileY * 32.0f + SubY, static_cast<float>(SubW), static_cast<float>(SubH))});
+	};
+
+	for(int y = 0; y < Height; ++y)
+	{
+		for(int x = 0; x < Width; ++x)
+		{
+			const CTile &Tile = m_pTiles[y * Width + x];
+			const unsigned char Index = Tile.m_Index;
+			if(Index == 0)
+				continue;
+			const unsigned char OrientFlags = Tile.m_Flags & (TILEFLAG_XFLIP | TILEFLAG_YFLIP | TILEFLAG_ROTATE);
+
+			bool DidCutout = false;
+			if(Params.m_FreezeOutlineMap.m_pTypes &&
+				(Index == TILE_FREEZE || Index == TILE_DFREEZE || Index == TILE_LFREEZE) &&
+				Params.m_FreezeOutlineMap.TypeAt(x, y) == FREEZE_OUTLINE_FREEZE)
+			{
+				const auto Cutout = MakeFreezeOutlineGeometry(Params.m_FreezeOutlineMap, x, y, FREEZE_OUTLINE_FREEZE, ClampedWidth, false, true);
+				if(Cutout.m_NumBand > 0)
+				{
+					m_FreezeCutoutHasCutoutTiles = true;
+					for(int i = 0; i < Cutout.m_NumInterior; ++i)
+					{
+						const auto &Rect = Cutout.m_aInterior[i];
+						AddQuad(Index, OrientFlags, x, y, Rect.m_X, Rect.m_Y, Rect.m_Width, Rect.m_Height);
+					}
+					DidCutout = true;
+				}
+			}
+
+			if(!DidCutout)
+				AddQuad(Index, OrientFlags, x, y, 0, 0, 32, 32);
+		}
+	}
+}
+
+void CRenderLayerEntityBase::RenderTilemapWithFreezeCutoutCached(const ColorRGBA &Color, const CRenderLayerParams &Params)
+{
+	EnsureFreezeCutoutCache(Params);
+	if(m_vFreezeCutoutBuckets.empty())
+		return;
+
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
+	const int Width = m_pLayerTilemap->m_Width;
+	const int Height = m_pLayerTilemap->m_Height;
+	const int StartY = std::max(0, (int)(ScreenRect.m_TopLeft.y / 32.0f) - 1);
+	const int StartX = std::max(0, (int)(ScreenRect.m_TopLeft.x / 32.0f) - 1);
+	const int EndY = std::min(Height, (int)(ScreenRect.m_BottomRight.y / 32.0f) + 1);
+	const int EndX = std::min(Width, (int)(ScreenRect.m_BottomRight.x / 32.0f) + 1);
+	if(StartX >= EndX || StartY >= EndY)
+		return;
+
+	const bool TextureArrays = Graphics()->HasTextureArraysSupport();
+	float Frac = 0.0f;
+	float Nudge = 0.0f;
+	constexpr float TexSize = 1024.0f;
+	if(!TextureArrays)
+	{
+		const float TilePixelSize = 1024 / 32.0f;
+		const float ScreenW = ScreenRect.Width();
+		const float FinalTileSize = ScreenW > 0.0f ? (32.0f / ScreenW * Graphics()->ScreenWidth()) : TilePixelSize;
+		const float FinalTilesetScale = FinalTileSize > 0.0f ? (FinalTileSize / TilePixelSize) : 1.0f;
+		Frac = (1.25f / TexSize) * (1.0f / FinalTilesetScale);
+		Nudge = (0.5f / TexSize) * (1.0f / FinalTilesetScale);
+	}
+
+	if(TextureArrays)
+		Graphics()->QuadsTex3DBegin();
+	else
+		Graphics()->QuadsBegin();
+	Graphics()->SetColor(Color);
+
+	for(const SFreezeCutoutBucket &Bucket : m_vFreezeCutoutBuckets)
+	{
+		if(Bucket.m_MaxY < StartY || Bucket.m_MinY >= EndY || Bucket.m_MaxX < StartX || Bucket.m_MinX >= EndX)
+			continue;
+
+		m_vFreezeCutoutScratch.clear();
+		auto It = std::lower_bound(Bucket.m_vQuads.begin(), Bucket.m_vQuads.end(), StartY,
+			[](const SFreezeCutoutQuad &Quad, int Y) { return Quad.m_TileY < Y; });
+		for(; It != Bucket.m_vQuads.end() && It->m_TileY < EndY; ++It)
+		{
+			if(It->m_TileX >= StartX && It->m_TileX < EndX)
+				m_vFreezeCutoutScratch.push_back(It->m_Quad);
+		}
+		if(m_vFreezeCutoutScratch.empty())
+			continue;
+
+		float x0 = 0.0f, y0 = 0.0f, x1 = 1.0f, y1 = 0.0f, x2 = 1.0f, y2 = 1.0f, x3 = 0.0f, y3 = 1.0f;
+		if(!TextureArrays)
+		{
+			const int tx = Bucket.m_Index % 16;
+			const int ty = Bucket.m_Index / 16;
+			const int Px0 = tx * (1024 / 16);
+			const int Py0 = ty * (1024 / 16);
+			const int Px1 = Px0 + (1024 / 16) - 1;
+			const int Py1 = Py0 + (1024 / 16) - 1;
+			x0 = Nudge + Px0 / TexSize + Frac;
+			y0 = Nudge + Py0 / TexSize + Frac;
+			x1 = Nudge + Px1 / TexSize - Frac;
+			y1 = Nudge + Py0 / TexSize + Frac;
+			x2 = Nudge + Px1 / TexSize - Frac;
+			y2 = Nudge + Py1 / TexSize - Frac;
+			x3 = Nudge + Px0 / TexSize + Frac;
+			y3 = Nudge + Py1 / TexSize - Frac;
+		}
+		if(Bucket.m_Flags & TILEFLAG_XFLIP)
+		{
+			x0 = x2;
+			x1 = x3;
+			x2 = x3;
+			x3 = x0;
+		}
+		if(Bucket.m_Flags & TILEFLAG_YFLIP)
+		{
+			y0 = y3;
+			y2 = y1;
+			y3 = y1;
+			y1 = y0;
+		}
+		if(Bucket.m_Flags & TILEFLAG_ROTATE)
+		{
+			float Tmp = x0;
+			x0 = x3;
+			x3 = x2;
+			x2 = x1;
+			x1 = Tmp;
+			Tmp = y0;
+			y0 = y3;
+			y3 = y2;
+			y2 = y1;
+			y1 = Tmp;
+		}
+		const auto UvAt = [&](float u, float v) {
+			return vec2(
+				x0 * (1.0f - u) * (1.0f - v) + x1 * u * (1.0f - v) + x2 * u * v + x3 * (1.0f - u) * v,
+				y0 * (1.0f - u) * (1.0f - v) + y1 * u * (1.0f - v) + y2 * u * v + y3 * (1.0f - u) * v);
+		};
+		const float Left = Bucket.m_SubX / 32.0f;
+		const float Top = Bucket.m_SubY / 32.0f;
+		const float Right = (Bucket.m_SubX + Bucket.m_SubW) / 32.0f;
+		const float Bottom = (Bucket.m_SubY + Bucket.m_SubH) / 32.0f;
+		const vec2 TopLeftUv = UvAt(Left, Top);
+		const vec2 TopRightUv = UvAt(Right, Top);
+		const vec2 BottomRightUv = UvAt(Right, Bottom);
+		const vec2 BottomLeftUv = UvAt(Left, Bottom);
+		if(TextureArrays)
+		{
+			Graphics()->QuadsSetSubsetFree(TopLeftUv.x, TopLeftUv.y, TopRightUv.x, TopRightUv.y, BottomRightUv.x, BottomRightUv.y, BottomLeftUv.x, BottomLeftUv.y, Bucket.m_Index);
+			Graphics()->QuadsTex3DDrawTL(m_vFreezeCutoutScratch.data(), (int)m_vFreezeCutoutScratch.size());
+		}
+		else
+		{
+			Graphics()->QuadsSetSubsetFree(TopLeftUv.x, TopLeftUv.y, TopRightUv.x, TopRightUv.y, BottomRightUv.x, BottomRightUv.y, BottomLeftUv.x, BottomLeftUv.y);
+			Graphics()->QuadsDrawTL(m_vFreezeCutoutScratch.data(), (int)m_vFreezeCutoutScratch.size());
+		}
+	}
+
+	if(TextureArrays)
+		Graphics()->QuadsTex3DEnd();
+	else
+		Graphics()->QuadsEnd();
 }
 
 void CRenderLayerEntityBase::RenderTilemapWithFreezeCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags)
@@ -1519,6 +1772,7 @@ CRenderLayerEntityGame::CRenderLayerEntityGame(int GroupId, int LayerId, int Fla
 
 void CRenderLayerEntityGame::Init()
 {
+	ClearFreezeCutoutCache();
 	InitCallback();
 	UploadTileData(m_VisualTiles, 0, false, true);
 }
@@ -1527,14 +1781,16 @@ void CRenderLayerEntityGame::RenderTileLayerWithTileBuffer(const ColorRGBA &Colo
 {
 	if(ShouldCutoutFreezeOutlines(Params))
 	{
-		if(Params.m_RenderTileBorder)
-			RenderKillTileBorder(Color.Multiply(GetDeathBorderColor()));
-		RenderTileBorderForCutout(Color, Params);
-		Graphics()->BlendNone();
-		RenderTilemapWithFreezeCutout(Color, Params, LAYERRENDERFLAG_OPAQUE);
-		Graphics()->BlendNormal();
-		RenderTilemapWithFreezeCutout(Color, Params, LAYERRENDERFLAG_TRANSPARENT);
-		return;
+		EnsureFreezeCutoutCache(Params);
+		if(m_FreezeCutoutHasCutoutTiles)
+		{
+			if(Params.m_RenderTileBorder)
+				RenderKillTileBorder(Color.Multiply(GetDeathBorderColor()));
+			RenderTileBorderForCutout(Color, Params);
+			Graphics()->BlendNormal();
+			RenderTilemapWithFreezeCutoutCached(Color, Params);
+			return;
+		}
 	}
 
 	if(Params.m_RenderTileBorder)
@@ -1596,17 +1852,19 @@ int CRenderLayerEntityFront::GetDataIndex() const
 
 void CRenderLayerEntityFront::RenderTileLayerWithTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
 {
-	if(!ShouldCutoutFreezeOutlines(Params))
+	if(ShouldCutoutFreezeOutlines(Params))
 	{
-		RenderTileLayer(Color, Params);
-		return;
+		EnsureFreezeCutoutCache(Params);
+		if(m_FreezeCutoutHasCutoutTiles)
+		{
+			RenderTileBorderForCutout(Color, Params);
+			Graphics()->BlendNormal();
+			RenderTilemapWithFreezeCutoutCached(Color, Params);
+			return;
+		}
 	}
 
-	RenderTileBorderForCutout(Color, Params);
-	Graphics()->BlendNone();
-	RenderTilemapWithFreezeCutout(Color, Params, LAYERRENDERFLAG_OPAQUE);
-	Graphics()->BlendNormal();
-	RenderTilemapWithFreezeCutout(Color, Params, LAYERRENDERFLAG_TRANSPARENT);
+	RenderTileLayer(Color, Params);
 }
 
 void CRenderLayerEntityFront::RenderTileLayerNoTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
@@ -1635,6 +1893,7 @@ int CRenderLayerEntityTele::GetDataIndex() const
 
 void CRenderLayerEntityTele::Init()
 {
+	ClearTeleCutoutCache();
 	InitCallback();
 	UploadTileData(m_VisualTiles, 0, false);
 	UploadTileData(m_VisualTeleNumbers, 1, false);
@@ -1647,7 +1906,8 @@ void CRenderLayerEntityTele::InitTileData()
 
 void CRenderLayerEntityTele::Unload()
 {
-	CRenderLayerTile::Unload();
+	ClearTeleCutoutCache();
+	CRenderLayerEntityBase::Unload();
 	if(m_VisualTeleNumbers.has_value())
 	{
 		m_VisualTeleNumbers->Unload();
@@ -1655,8 +1915,234 @@ void CRenderLayerEntityTele::Unload()
 	}
 }
 
+void CRenderLayerEntityTele::ClearTeleCutoutCache()
+{
+	m_TeleCutoutCacheValid = false;
+	m_TeleCutoutHasCutoutTiles = false;
+	m_pTeleCutoutCacheMap = nullptr;
+	m_TeleCutoutCacheMapWidth = 0;
+	m_TeleCutoutCacheMapHeight = 0;
+	m_TeleCutoutCacheWidth = 0;
+	m_vTeleCutoutBuckets.clear();
+	m_vTeleCutoutScratch.clear();
+}
+
+void CRenderLayerEntityTele::EnsureTeleCutoutCache(const CRenderLayerParams &Params)
+{
+	const int ClampedWidth = std::clamp(Params.m_TeleOutlineWidth, 1, 16);
+	if(m_TeleCutoutCacheValid &&
+		m_pTeleCutoutCacheMap == Params.m_FreezeOutlineMap.m_pTypes &&
+		m_TeleCutoutCacheMapWidth == Params.m_FreezeOutlineMap.m_Width &&
+		m_TeleCutoutCacheMapHeight == Params.m_FreezeOutlineMap.m_Height &&
+		m_TeleCutoutCacheWidth == ClampedWidth)
+	{
+		return;
+	}
+
+	m_vTeleCutoutBuckets.clear();
+	m_TeleCutoutHasCutoutTiles = false;
+	m_TeleCutoutCacheValid = true;
+	m_pTeleCutoutCacheMap = Params.m_FreezeOutlineMap.m_pTypes;
+	m_TeleCutoutCacheMapWidth = Params.m_FreezeOutlineMap.m_Width;
+	m_TeleCutoutCacheMapHeight = Params.m_FreezeOutlineMap.m_Height;
+	m_TeleCutoutCacheWidth = ClampedWidth;
+
+	const int Width = m_pLayerTilemap->m_Width;
+	const int Height = m_pLayerTilemap->m_Height;
+	if(!m_pTeleTiles || Width <= 0 || Height <= 0)
+		return;
+
+	std::unordered_map<uint32_t, size_t> BucketByKey;
+	auto AddQuad = [&](unsigned char Index, int TileX, int TileY, int SubX, int SubY, int SubW, int SubH) {
+		if(SubW <= 0 || SubH <= 0)
+			return;
+		const uint32_t Key = (static_cast<uint32_t>(Index) << 24) |
+			(static_cast<uint32_t>(SubX & 63) << 18) |
+			(static_cast<uint32_t>(SubY & 63) << 12) |
+			(static_cast<uint32_t>(SubW & 63) << 6) |
+			static_cast<uint32_t>(SubH & 63);
+		auto [It, Inserted] = BucketByKey.emplace(Key, m_vTeleCutoutBuckets.size());
+		if(Inserted)
+		{
+			STeleCutoutBucket NewBucket;
+			NewBucket.m_Index = Index;
+			NewBucket.m_SubX = static_cast<unsigned char>(SubX);
+			NewBucket.m_SubY = static_cast<unsigned char>(SubY);
+			NewBucket.m_SubW = static_cast<unsigned char>(SubW);
+			NewBucket.m_SubH = static_cast<unsigned char>(SubH);
+			NewBucket.m_MinX = TileX;
+			NewBucket.m_MaxX = TileX;
+			NewBucket.m_MinY = TileY;
+			NewBucket.m_MaxY = TileY;
+			m_vTeleCutoutBuckets.push_back(std::move(NewBucket));
+		}
+		STeleCutoutBucket &Bucket = m_vTeleCutoutBuckets[It->second];
+		Bucket.m_MinX = std::min(Bucket.m_MinX, TileX);
+		Bucket.m_MaxX = std::max(Bucket.m_MaxX, TileX);
+		Bucket.m_MinY = std::min(Bucket.m_MinY, TileY);
+		Bucket.m_MaxY = std::max(Bucket.m_MaxY, TileY);
+		Bucket.m_vQuads.push_back({TileX, TileY, IGraphics::CQuadItem(TileX * 32.0f + SubX, TileY * 32.0f + SubY, static_cast<float>(SubW), static_cast<float>(SubH))});
+	};
+
+	for(int y = 0; y < Height; ++y)
+	{
+		for(int x = 0; x < Width; ++x)
+		{
+			const CTeleTile &Tile = m_pTeleTiles[y * Width + x];
+			const unsigned char Index = Tile.m_Type;
+			if(Index == 0)
+				continue;
+
+			bool DidCutout = false;
+			if(Tile.m_Number != 0)
+			{
+				// 共享图可能被底层冻结覆盖；仅在传送裁切时恢复邻格传送类型，保留高优先级实体。
+				int aOutlineTypes[9];
+				for(int OffsetY = -1; OffsetY <= 1; ++OffsetY)
+				{
+					for(int OffsetX = -1; OffsetX <= 1; ++OffsetX)
+					{
+						const int TileX = std::clamp(x + OffsetX, 0, Width - 1);
+						const int TileY = std::clamp(y + OffsetY, 0, Height - 1);
+						const CTeleTile &Tele = m_pTeleTiles[TileY * Width + TileX];
+						const int TeleType = Tele.m_Number != 0 && Tele.m_Type != 0 ? FREEZE_OUTLINE_TELE : FREEZE_OUTLINE_NONE;
+						aOutlineTypes[(OffsetY + 1) * 3 + OffsetX + 1] = std::max(Params.m_FreezeOutlineMap.TypeAt(x + OffsetX, y + OffsetY), TeleType);
+					}
+				}
+				const CFreezeOutlineMapView TeleOutlineMap{aOutlineTypes, 3, 3};
+				const auto Cutout = MakeFreezeOutlineGeometry(TeleOutlineMap, 1, 1, FREEZE_OUTLINE_TELE, ClampedWidth, false, true);
+				if(Cutout.m_NumBand > 0)
+				{
+					m_TeleCutoutHasCutoutTiles = true;
+					for(int i = 0; i < Cutout.m_NumInterior; ++i)
+					{
+						const auto &Rect = Cutout.m_aInterior[i];
+						AddQuad(Index, x, y, Rect.m_X, Rect.m_Y, Rect.m_Width, Rect.m_Height);
+					}
+					DidCutout = true;
+				}
+			}
+
+			if(!DidCutout)
+				AddQuad(Index, x, y, 0, 0, 32, 32);
+		}
+	}
+}
+
+void CRenderLayerEntityTele::RenderTelemapWithCutoutCached(const ColorRGBA &Color, const CRenderLayerParams &Params)
+{
+	EnsureTeleCutoutCache(Params);
+	if(m_vTeleCutoutBuckets.empty())
+		return;
+
+	const CScreenRect ScreenRect = Graphics()->GetScreen();
+	const int Width = m_pLayerTilemap->m_Width;
+	const int Height = m_pLayerTilemap->m_Height;
+	const int StartY = std::max(0, (int)(ScreenRect.m_TopLeft.y / 32.0f) - 1);
+	const int StartX = std::max(0, (int)(ScreenRect.m_TopLeft.x / 32.0f) - 1);
+	const int EndY = std::min(Height, (int)(ScreenRect.m_BottomRight.y / 32.0f) + 1);
+	const int EndX = std::min(Width, (int)(ScreenRect.m_BottomRight.x / 32.0f) + 1);
+	if(StartX >= EndX || StartY >= EndY)
+		return;
+
+	const bool TextureArrays = Graphics()->HasTextureArraysSupport();
+	float Frac = 0.0f;
+	float Nudge = 0.0f;
+	constexpr float TexSize = 1024.0f;
+	if(!TextureArrays)
+	{
+		const float TilePixelSize = 1024 / 32.0f;
+		const float ScreenW = ScreenRect.Width();
+		const float FinalTileSize = ScreenW > 0.0f ? (32.0f / ScreenW * Graphics()->ScreenWidth()) : TilePixelSize;
+		const float FinalTilesetScale = FinalTileSize > 0.0f ? (FinalTileSize / TilePixelSize) : 1.0f;
+		Frac = (1.25f / TexSize) * (1.0f / FinalTilesetScale);
+		Nudge = (0.5f / TexSize) * (1.0f / FinalTilesetScale);
+	}
+
+	if(TextureArrays)
+		Graphics()->QuadsTex3DBegin();
+	else
+		Graphics()->QuadsBegin();
+	Graphics()->SetColor(Color);
+
+	for(const STeleCutoutBucket &Bucket : m_vTeleCutoutBuckets)
+	{
+		if(Bucket.m_MaxY < StartY || Bucket.m_MinY >= EndY || Bucket.m_MaxX < StartX || Bucket.m_MinX >= EndX)
+			continue;
+
+		m_vTeleCutoutScratch.clear();
+		auto It = std::lower_bound(Bucket.m_vQuads.begin(), Bucket.m_vQuads.end(), StartY,
+			[](const STeleCutoutQuad &Quad, int Y) { return Quad.m_TileY < Y; });
+		for(; It != Bucket.m_vQuads.end() && It->m_TileY < EndY; ++It)
+		{
+			if(It->m_TileX >= StartX && It->m_TileX < EndX)
+				m_vTeleCutoutScratch.push_back(It->m_Quad);
+		}
+		if(m_vTeleCutoutScratch.empty())
+			continue;
+
+		const float Left = Bucket.m_SubX / 32.0f;
+		const float Top = Bucket.m_SubY / 32.0f;
+		const float Right = (Bucket.m_SubX + Bucket.m_SubW) / 32.0f;
+		const float Bottom = (Bucket.m_SubY + Bucket.m_SubH) / 32.0f;
+		if(TextureArrays)
+		{
+			Graphics()->QuadsSetSubsetFree(Left, Top, Right, Top, Right, Bottom, Left, Bottom, Bucket.m_Index);
+			Graphics()->QuadsTex3DDrawTL(m_vTeleCutoutScratch.data(), (int)m_vTeleCutoutScratch.size());
+		}
+		else
+		{
+			const int tx = Bucket.m_Index % 16;
+			const int ty = Bucket.m_Index / 16;
+			const int Px0 = tx * (1024 / 16);
+			const int Py0 = ty * (1024 / 16);
+			const int Px1 = Px0 + (1024 / 16) - 1;
+			const int Py1 = Py0 + (1024 / 16) - 1;
+			const float u0 = Nudge + Px0 / TexSize + Frac;
+			const float v0 = Nudge + Py0 / TexSize + Frac;
+			const float u1 = Nudge + Px1 / TexSize - Frac;
+			const float v1 = Nudge + Py1 / TexSize - Frac;
+			const float su0 = u0 + (u1 - u0) * Left;
+			const float su1 = u0 + (u1 - u0) * Right;
+			const float sv0 = v0 + (v1 - v0) * Top;
+			const float sv1 = v0 + (v1 - v0) * Bottom;
+			Graphics()->QuadsSetSubsetFree(su0, sv0, su1, sv0, su1, sv1, su0, sv1);
+			Graphics()->QuadsDrawTL(m_vTeleCutoutScratch.data(), (int)m_vTeleCutoutScratch.size());
+		}
+	}
+
+	if(TextureArrays)
+		Graphics()->QuadsTex3DEnd();
+	else
+		Graphics()->QuadsEnd();
+}
+
+void CRenderLayerEntityTele::RenderTelemapWithCutout(const ColorRGBA &Color, const CRenderLayerParams &Params, int RenderFlags)
+{
+	RenderMap()->RenderTelemap(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, RenderFlags,
+		&Params.m_FreezeOutlineMap, Params.m_TeleOutlineWidth);
+}
+
 void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
 {
+	if(ShouldCutoutTeleOutlines(Params))
+	{
+		EnsureTeleCutoutCache(Params);
+		if(m_TeleCutoutHasCutoutTiles)
+		{
+			if(Params.m_RenderTileBorder)
+				RenderTileBorderForCutout(Color, Params);
+			Graphics()->BlendNormal();
+			RenderTelemapWithCutoutCached(Color, Params);
+			if(Params.m_RenderText)
+			{
+				Graphics()->TextureSet(m_pMapImages->GetOverlayCenter());
+				RenderTileLayer(Color, Params, &m_VisualTeleNumbers.value());
+			}
+			return;
+		}
+	}
+
 	RenderTileLayer(Color, Params);
 	if(Params.m_RenderText)
 	{
@@ -1667,6 +2153,15 @@ void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(const ColorRGBA &Colo
 
 void CRenderLayerEntityTele::RenderTileLayerNoTileBuffer(const ColorRGBA &Color, const CRenderLayerParams &Params)
 {
+	if(ShouldCutoutTeleOutlines(Params))
+	{
+		Graphics()->BlendNormal();
+		RenderTelemapWithCutout(Color, Params, (Params.m_RenderTileBorder ? TILERENDERFLAG_EXTEND : 0) | LAYERRENDERFLAG_TRANSPARENT);
+		int OverlayRenderFlags = (Params.m_RenderText ? OVERLAYRENDERFLAG_TEXT : 0) | (Params.m_RenderInvalidTiles ? OVERLAYRENDERFLAG_EDITOR : 0);
+		RenderMap()->RenderTeleOverlay(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, OverlayRenderFlags, Color.a);
+		return;
+	}
+
 	Graphics()->BlendNone();
 	RenderMap()->RenderTelemap(m_pTeleTiles, m_pLayerTilemap->m_Width, m_pLayerTilemap->m_Height, 32.0f, Color, (Params.m_RenderTileBorder ? TILERENDERFLAG_EXTEND : 0) | LAYERRENDERFLAG_OPAQUE);
 	Graphics()->BlendNormal();

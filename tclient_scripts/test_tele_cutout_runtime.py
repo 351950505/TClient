@@ -15,13 +15,19 @@ from test_low_risk_render import extract
 from verify_tclient import read_cache, run_command
 
 
-def fixture(render_source=None, graphics_source=None, baseline_source=None):
+def fixture(render_source=None, graphics_source=None, baseline_source=None, layer_source=None):
     if render_source is None:
         render_source = (ROOT / "src/game/map/render_map.cpp").read_text(encoding="utf-8")
     if graphics_source is None:
         graphics_source = (ROOT / "src/engine/client/graphics_threaded.h").read_text(encoding="utf-8")
+    if layer_source is None:
+        layer_source = (ROOT / "src/game/map/render_layer.cpp").read_text(encoding="utf-8")
     tile_method = extract(render_source, "void CRenderMap::RenderTilemap(")
     tele_method = extract(render_source, "void CRenderMap::RenderTelemap(")
+    freeze_cache_ensure_method = extract(layer_source, "void CRenderLayerEntityBase::EnsureFreezeCutoutCache(")
+    freeze_cache_render_method = extract(layer_source, "void CRenderLayerEntityBase::RenderTilemapWithFreezeCutoutCached(")
+    tele_cache_ensure_method = extract(layer_source, "void CRenderLayerEntityTele::EnsureTeleCutoutCache(")
+    tele_cache_render_method = extract(layer_source, "void CRenderLayerEntityTele::RenderTelemapWithCutoutCached(")
     quad_method = extract(graphics_source, "void QuadsDrawTLImpl(")
     header = (ROOT / "src/game/map/render_map.h").read_text(encoding="utf-8")
     flags = re.search(r"enum\s*\{\s*LAYERRENDERFLAG_OPAQUE[\s\S]*?\};", header).group(0)
@@ -109,8 +115,10 @@ static int RunBenchmark()
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstring>
 #include <type_traits>
+#include <unordered_map>
 #include <vector>
 
 @FLAGS@
@@ -197,6 +205,98 @@ struct CRenderMap
 
 @TILE_METHOD@
 @TELE_METHOD@
+
+struct CRenderLayerParams
+{
+    int m_FreezeOutlineWidth = 0;
+    int m_TeleOutlineWidth = 0;
+    CFreezeOutlineMapView m_FreezeOutlineMap;
+};
+
+struct CRenderLayerEntityBase
+{
+    struct SFreezeCutoutQuad
+    {
+        int m_TileX;
+        int m_TileY;
+        IGraphics::CQuadItem m_Quad;
+    };
+    struct SFreezeCutoutBucket
+    {
+        unsigned char m_Index = 0;
+        unsigned char m_Flags = 0;
+        unsigned char m_SubX = 0;
+        unsigned char m_SubY = 0;
+        unsigned char m_SubW = 32;
+        unsigned char m_SubH = 32;
+        int m_MinX = 0;
+        int m_MaxX = -1;
+        int m_MinY = 0;
+        int m_MaxY = -1;
+        std::vector<SFreezeCutoutQuad> m_vQuads;
+    };
+
+    IGraphics m_Graphics;
+    IGraphics *Graphics() { return &m_Graphics; }
+    CMapItemLayerTilemap m_LayerTilemap{};
+    CMapItemLayerTilemap *m_pLayerTilemap = &m_LayerTilemap;
+    CTile *m_pTiles = nullptr;
+    bool m_FreezeCutoutCacheValid = false;
+    bool m_FreezeCutoutHasCutoutTiles = false;
+    const int *m_pFreezeCutoutCacheMap = nullptr;
+    int m_FreezeCutoutCacheMapWidth = 0;
+    int m_FreezeCutoutCacheMapHeight = 0;
+    int m_FreezeCutoutCacheWidth = 0;
+    std::vector<SFreezeCutoutBucket> m_vFreezeCutoutBuckets;
+    std::vector<IGraphics::CQuadItem> m_vFreezeCutoutScratch;
+    void EnsureFreezeCutoutCache(const CRenderLayerParams &Params);
+    void RenderTilemapWithFreezeCutoutCached(const ColorRGBA &Color, const CRenderLayerParams &Params);
+};
+
+@FREEZE_CACHE_ENSURE_METHOD@
+@FREEZE_CACHE_RENDER_METHOD@
+
+struct CRenderLayerEntityTele
+{
+    struct STeleCutoutQuad
+    {
+        int m_TileX;
+        int m_TileY;
+        IGraphics::CQuadItem m_Quad;
+    };
+    struct STeleCutoutBucket
+    {
+        unsigned char m_Index = 0;
+        unsigned char m_SubX = 0;
+        unsigned char m_SubY = 0;
+        unsigned char m_SubW = 32;
+        unsigned char m_SubH = 32;
+        int m_MinX = 0;
+        int m_MaxX = -1;
+        int m_MinY = 0;
+        int m_MaxY = -1;
+        std::vector<STeleCutoutQuad> m_vQuads;
+    };
+
+    IGraphics m_Graphics;
+    IGraphics *Graphics() { return &m_Graphics; }
+    CMapItemLayerTilemap m_LayerTilemap{};
+    CMapItemLayerTilemap *m_pLayerTilemap = &m_LayerTilemap;
+    CTeleTile *m_pTeleTiles = nullptr;
+    bool m_TeleCutoutCacheValid = false;
+    bool m_TeleCutoutHasCutoutTiles = false;
+    const int *m_pTeleCutoutCacheMap = nullptr;
+    int m_TeleCutoutCacheMapWidth = 0;
+    int m_TeleCutoutCacheMapHeight = 0;
+    int m_TeleCutoutCacheWidth = 0;
+    std::vector<STeleCutoutBucket> m_vTeleCutoutBuckets;
+    std::vector<IGraphics::CQuadItem> m_vTeleCutoutScratch;
+    void EnsureTeleCutoutCache(const CRenderLayerParams &Params);
+    void RenderTelemapWithCutoutCached(const ColorRGBA &Color, const CRenderLayerParams &Params);
+};
+
+@TELE_CACHE_ENSURE_METHOD@
+@TELE_CACHE_RENDER_METHOD@
 
 struct CCommandBuffer
 {
@@ -500,33 +600,226 @@ int main(int argc, char **argv)
         TestTilemap(Arrays);
     for(bool Arrays : {false, true})
     {
-        CTeleTile aTele[9]{};
-        aTele[4] = {1, TILE_TELEINHOOK};
-        CRenderMap Renderer;
-        Renderer.m_Graphics.m_TextureArrays = Arrays;
-        Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT);
-        const auto &Gfx = Renderer.m_Graphics;
-        Check(Gfx.m_vQuads.size() == 1, "tele layer renders the numbered tile once", 1, Arrays, 0);
-        bool Full = true;
-        for(int Y = 32; Y < 64; ++Y)
-            for(int X = 32; X < 64; ++X)
-                Full &= Gfx.Covered(X + 0.5f, Y + 0.5f);
-        Check(Full, "tele tile keeps full legacy texture coverage", 1, Arrays, 0);
-        Check(Arrays ? Gfx.m_ArrayDraws == 1 && Gfx.m_AtlasDraws == 0 : Gfx.m_AtlasDraws == 1 && Gfx.m_ArrayDraws == 0,
-            "tele tile uses the matching texture backend", 1, Arrays, 0);
+        {
+            CTeleTile aTele[9]{};
+            aTele[4] = {1, TILE_TELEINHOOK};
+            CRenderMap Renderer;
+            Renderer.m_Graphics.m_TextureArrays = Arrays;
+            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, nullptr, 0);
+            const auto &Gfx = Renderer.m_Graphics;
+            Check(Gfx.m_vQuads.size() == 1, "tele layer renders the numbered tile once without cutout", 1, Arrays, 0);
+            bool Full = true;
+            for(int Y = 32; Y < 64; ++Y)
+                for(int X = 32; X < 64; ++X)
+                    Full &= Gfx.Covered(X + 0.5f, Y + 0.5f);
+            Check(Full, "tele tile keeps full texture coverage when cutout disabled", 1, Arrays, 0);
+            Check(Arrays ? Gfx.m_ArrayDraws == 1 && Gfx.m_AtlasDraws == 0 : Gfx.m_AtlasDraws == 1 && Gfx.m_ArrayDraws == 0,
+                "tele tile uses the matching texture backend", 1, Arrays, 0);
+        }
+        {
+            CTeleTile aTele[9]{};
+            aTele[0] = {1, TILE_TELEINHOOK};
+            aTele[1] = {1, TILE_TELEINHOOK};
+            aTele[2] = {1, TILE_TELEINHOOK};
+            CRenderMap Renderer;
+            Renderer.m_Graphics.m_TextureArrays = Arrays;
+            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, nullptr, 0);
+            Check(!Arrays || Renderer.m_Graphics.m_ArrayCalls == 1, "same tele array tile run submits in one draw call", 1, Arrays, 0);
+            Check(Renderer.m_Graphics.m_ArrayDraws == (Arrays ? 3 : 0), "same tele array tile run preserves draw count", 1, Arrays, 0);
+        }
+        {
+            // Isolated numbered tele tile stacked over freeze: cutout must still hollow out the exposed border band.
+            CTeleTile aTele[9]{};
+            aTele[4] = {1, TILE_TELEINHOOK};
+            int aTypes[9]{};
+            aTypes[4] = FREEZE_OUTLINE_FREEZE;
+            const CFreezeOutlineMapView Map{aTypes, 3, 3};
+            CRenderMap Renderer;
+            Renderer.m_Graphics.m_TextureArrays = Arrays;
+            Renderer.RenderTelemap(aTele, 3, 3, 32, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 5);
+            const auto &Gfx = Renderer.m_Graphics;
+            Check(!Gfx.m_vQuads.empty(), "tele cutout emits interior quad", 1, Arrays, 5);
+            Check(Gfx.Covered(48.5f, 48.5f), "tele cutout keeps tile center covered", 1, Arrays, 5);
+            Check(!Gfx.Covered(34.5f, 48.5f) && !Gfx.Covered(61.5f, 48.5f) && !Gfx.Covered(48.5f, 34.5f) && !Gfx.Covered(48.5f, 61.5f),
+                "tele cutout hollows out all exposed outline bands even when freeze sits underneath", 1, Arrays, 5);
+
+            // Cached bucketed path must match pixel coverage and batch identical cutout sub-tiles.
+            CRenderLayerEntityTele CachedLayer;
+            CachedLayer.m_Graphics.m_TextureArrays = Arrays;
+            CachedLayer.m_LayerTilemap.m_Width = 3;
+            CachedLayer.m_LayerTilemap.m_Height = 3;
+            CachedLayer.m_pTeleTiles = aTele;
+            CRenderLayerParams Params;
+            Params.m_TeleOutlineWidth = 5;
+            Params.m_FreezeOutlineMap = Map;
+            CachedLayer.RenderTelemapWithCutoutCached(ColorRGBA(1, 1, 1, 1), Params);
+            const auto &CachedGfx = CachedLayer.m_Graphics;
+            Check(CachedGfx.Covered(48.5f, 48.5f) && !CachedGfx.Covered(34.5f, 48.5f) && !CachedGfx.Covered(61.5f, 48.5f),
+                "cached tele cutout preserves exact center and exposed-band coverage", 1, Arrays, 5);
+            // Changing width invalidates and rebuilds cache with wider cutout band.
+            CachedLayer.m_Graphics.m_vQuads.clear();
+            Params.m_TeleOutlineWidth = 12;
+            CachedLayer.RenderTelemapWithCutoutCached(ColorRGBA(1, 1, 1, 1), Params);
+            Check(CachedLayer.m_Graphics.Covered(48.5f, 48.5f) && !CachedLayer.m_Graphics.Covered(40.5f, 48.5f),
+                "cached tele cutout rebuilds when outline width changes", 1, Arrays, 12);
+        }
+        {
+            // Horizontally adjacent numbered tele strip at x=1..4, y=1 in a 5x3 map:
+            // Visible tiles in [0..4) are x=1 (left+top+bot cut), x=2 & x=3 (top+bot cut -> shared bucket).
+            CTeleTile aTele[15]{};
+            aTele[6] = {1, TILE_TELEINHOOK};
+            aTele[7] = {1, TILE_TELEINHOOK};
+            aTele[8] = {1, TILE_TELEINHOOK};
+            aTele[9] = {1, TILE_TELEINHOOK};
+            int aTypes[15]{};
+            const CFreezeOutlineMapView Map{aTypes, 5, 3};
+            CRenderLayerEntityTele CachedLayer;
+            CachedLayer.m_Graphics.m_TextureArrays = Arrays;
+            CachedLayer.m_LayerTilemap.m_Width = 5;
+            CachedLayer.m_LayerTilemap.m_Height = 3;
+            CachedLayer.m_pTeleTiles = aTele;
+            CRenderLayerParams Params;
+            Params.m_TeleOutlineWidth = 5;
+            Params.m_FreezeOutlineMap = Map;
+            CachedLayer.RenderTelemapWithCutoutCached(ColorRGBA(1, 1, 1, 1), Params);
+            const auto &Gfx = CachedLayer.m_Graphics;
+            Check(Gfx.Covered(63.5f, 48.5f) && Gfx.Covered(64.5f, 48.5f),
+                "adjacent tele cutout tiles keep shared seam filled", 1, Arrays, 5);
+            Check(!Gfx.Covered(34.5f, 48.5f) && !Gfx.Covered(48.5f, 34.5f) && !Gfx.Covered(48.5f, 61.5f),
+                "horizontal tele strip hollows left, top and bottom exposed bands", 1, Arrays, 5);
+            const int Calls = Arrays ? Gfx.m_ArrayCalls : Gfx.m_AtlasCalls;
+            Check(Gfx.m_vQuads.size() == 3 && Calls == 2,
+                "cached tele cutout batches identical sub-tile buckets into a single draw call", 1, Arrays, 5);
+        }
+        {
+            // Non-numbered tele tile keeps full texture even when cutout is active.
+            CTeleTile aTele[9]{};
+            aTele[4] = {0, TILE_TELECHECKIN};
+            int aTypes[9]{};
+            const CFreezeOutlineMapView Map{aTypes, 3, 3};
+            CRenderLayerEntityTele CachedLayer;
+            CachedLayer.m_Graphics.m_TextureArrays = Arrays;
+            CachedLayer.m_LayerTilemap.m_Width = 3;
+            CachedLayer.m_LayerTilemap.m_Height = 3;
+            CachedLayer.m_pTeleTiles = aTele;
+            CRenderLayerParams Params;
+            Params.m_TeleOutlineWidth = 8;
+            Params.m_FreezeOutlineMap = Map;
+            CachedLayer.RenderTelemapWithCutoutCached(ColorRGBA(1, 1, 1, 1), Params);
+            Check(CachedLayer.m_Graphics.Covered(34.5f, 34.5f) && CachedLayer.m_Graphics.Covered(61.5f, 61.5f) && !CachedLayer.m_TeleCutoutHasCutoutTiles,
+                "non-numbered tele tile keeps full texture coverage and fast-paths to GPU tile buffer", 0, Arrays, 8);
+        }
+        {
+            // Cached freeze cutout parity against reference RenderTilemap (including XFLIP/YFLIP/ROTATE and width invalidation).
+            CTile aTiles[15]{};
+            aTiles[1] = {TILE_SOLID, static_cast<unsigned char>(TILEFLAG_XFLIP | TILEFLAG_ROTATE), 0, 0};
+            aTiles[3] = {TILE_NOHOOK, static_cast<unsigned char>(TILEFLAG_YFLIP), 0, 0};
+            aTiles[6] = {TILE_FREEZE, static_cast<unsigned char>(TILEFLAG_XFLIP), 0, 0};
+            aTiles[7] = {TILE_FREEZE, 0, 0, 0};
+            aTiles[8] = {TILE_DFREEZE, static_cast<unsigned char>(TILEFLAG_ROTATE), 0, 0};
+            aTiles[9] = {TILE_LFREEZE, static_cast<unsigned char>(TILEFLAG_YFLIP | TILEFLAG_ROTATE), 0, 0};
+            int aTypes[15]{};
+            aTypes[1] = FREEZE_OUTLINE_SOLID;
+            aTypes[6] = FREEZE_OUTLINE_FREEZE;
+            aTypes[7] = FREEZE_OUTLINE_FREEZE;
+            aTypes[8] = FREEZE_OUTLINE_FREEZE;
+            aTypes[9] = FREEZE_OUTLINE_FREEZE;
+            const CFreezeOutlineMapView Map{aTypes, 5, 3};
+
+            CRenderMap Reference;
+            Reference.m_Graphics.m_TextureArrays = Arrays;
+            Reference.RenderTilemap(aTiles, 5, 3, 32.0f, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_OPAQUE, &Map, 5, false);
+            Reference.RenderTilemap(aTiles, 5, 3, 32.0f, ColorRGBA(1, 1, 1, 1), LAYERRENDERFLAG_TRANSPARENT, &Map, 5, false);
+
+            CRenderLayerEntityBase CachedFreeze;
+            CachedFreeze.m_Graphics.m_TextureArrays = Arrays;
+            CachedFreeze.m_LayerTilemap.m_Width = 5;
+            CachedFreeze.m_LayerTilemap.m_Height = 3;
+            CachedFreeze.m_pTiles = aTiles;
+            CRenderLayerParams Params;
+            Params.m_FreezeOutlineWidth = 5;
+            Params.m_FreezeOutlineMap = Map;
+            CachedFreeze.RenderTilemapWithFreezeCutoutCached(ColorRGBA(1, 1, 1, 1), Params);
+
+            auto Canonicalize = [](std::vector<IGraphics::SRecordedQuad> Quads) {
+                std::sort(Quads.begin(), Quads.end(), [](const auto &A, const auto &B) {
+                    if(A.m_TextureIndex != B.m_TextureIndex) return A.m_TextureIndex < B.m_TextureIndex;
+                    if(A.m_Quad.m_Y != B.m_Quad.m_Y) return A.m_Quad.m_Y < B.m_Quad.m_Y;
+                    if(A.m_Quad.m_X != B.m_Quad.m_X) return A.m_Quad.m_X < B.m_Quad.m_X;
+                    if(A.m_Quad.m_Width != B.m_Quad.m_Width) return A.m_Quad.m_Width < B.m_Quad.m_Width;
+                    return A.m_Quad.m_Height < B.m_Quad.m_Height;
+                });
+                return Quads;
+            };
+            const auto RefQuads = Canonicalize(Reference.m_Graphics.m_vQuads);
+            const auto GotQuads = Canonicalize(CachedFreeze.m_Graphics.m_vQuads);
+            bool ExactMatch = CachedFreeze.m_FreezeCutoutHasCutoutTiles && RefQuads.size() == GotQuads.size();
+            for(size_t i = 0; ExactMatch && i < RefQuads.size(); ++i)
+            {
+                ExactMatch = RefQuads[i].m_TextureIndex == GotQuads[i].m_TextureIndex &&
+                     std::fabs(RefQuads[i].m_Quad.m_X - GotQuads[i].m_Quad.m_X) < 1e-4f &&
+                    std::fabs(RefQuads[i].m_Quad.m_Y - GotQuads[i].m_Quad.m_Y) < 1e-4f &&
+                    std::fabs(RefQuads[i].m_Quad.m_Width - GotQuads[i].m_Quad.m_Width) < 1e-4f &&
+                    std::fabs(RefQuads[i].m_Quad.m_Height - GotQuads[i].m_Quad.m_Height) < 1e-4f;
+                for(size_t u = 0; ExactMatch && u < RefQuads[i].m_aUv.size(); ++u)
+                    ExactMatch = std::fabs(RefQuads[i].m_aUv[u] - GotQuads[i].m_aUv[u]) < 1e-4f;
+            }
+            Check(ExactMatch, "cached freeze cutout matches reference quads and oriented UVs", 1, Arrays, 5);
+
+            // Width change invalidates cached freeze cutout geometry.
+            CachedFreeze.m_Graphics.m_vQuads.clear();
+            Params.m_FreezeOutlineWidth = 12;
+            CachedFreeze.RenderTilemapWithFreezeCutoutCached(ColorRGBA(1, 1, 1, 1), Params);
+            Check(CachedFreeze.m_Graphics.Covered(48.5f, 48.5f) && !CachedFreeze.m_Graphics.Covered(40.5f, 48.5f),
+                "cached freeze cutout rebuilds when outline width changes", 1, Arrays, 12);
+
+            // Layer with no freeze cutout tiles (e.g. Front layer with only solid/nohook) reports m_FreezeCutoutHasCutoutTiles == false.
+            CTile aFrontOnly[9]{};
+            aFrontOnly[4] = {TILE_NOHOOK, 0, 0, 0};
+            CRenderLayerEntityBase FrontLayer;
+            FrontLayer.m_Graphics.m_TextureArrays = Arrays;
+            FrontLayer.m_LayerTilemap.m_Width = 3;
+            FrontLayer.m_LayerTilemap.m_Height = 3;
+            FrontLayer.m_pTiles = aFrontOnly;
+            FrontLayer.EnsureFreezeCutoutCache(Params);
+            Check(!FrontLayer.m_FreezeCutoutHasCutoutTiles,
+                "non-freeze front layer marks m_FreezeCutoutHasCutoutTiles false for GPU tile-layer fast path", 0, Arrays, 12);
+        }
     }
     std::printf("cases=%d failures=%d\n", s_Cases, s_Failures);
     return s_Failures ? 1 : 0;
 }
-'''.replace("@FLAGS@", flags).replace("@TILE_DECLARATION@", tile_declaration).replace("@TELE_DECLARATION@", tele_declaration).replace("@TILE_METHOD@", tile_method).replace("@TELE_METHOD@", tele_method).replace("@PRE_FAST_QUAD_METHOD@", pre_fast_method).replace("@QUAD_METHOD@", quad_method).replace("@BENCHMARK_CODE@", benchmark_code).replace("@BENCHMARK_SWITCH@", benchmark_switch)
+'''.replace("@FLAGS@", flags).replace("@TILE_DECLARATION@", tile_declaration).replace("@TELE_DECLARATION@", tele_declaration).replace("@TILE_METHOD@", tile_method).replace("@TELE_METHOD@", tele_method).replace("@FREEZE_CACHE_ENSURE_METHOD@", freeze_cache_ensure_method).replace("@FREEZE_CACHE_RENDER_METHOD@", freeze_cache_render_method).replace("@TELE_CACHE_ENSURE_METHOD@", tele_cache_ensure_method).replace("@TELE_CACHE_RENDER_METHOD@", tele_cache_render_method).replace("@PRE_FAST_QUAD_METHOD@", pre_fast_method).replace("@QUAD_METHOD@", quad_method).replace("@BENCHMARK_CODE@", benchmark_code).replace("@BENCHMARK_SWITCH@", benchmark_switch)
 
 
-def assert_tele_layer_uses_buffered_path(layer_source=None):
+def assert_tele_layer_uses_buffered_path(layer_source=None, outlines_source=None):
     if layer_source is None:
         layer_source = (ROOT / "src/game/map/render_layer.cpp").read_text(encoding="utf-8")
+    if outlines_source is None:
+        outlines_source = (ROOT / "src/game/client/components/tclient/outlines.cpp").read_text(encoding="utf-8")
     method = extract(layer_source, "void CRenderLayerEntityTele::RenderTileLayerWithTileBuffer(")
-    if "RenderTileLayer(Color, Params);" not in method or "ShouldCutoutTeleOutlines" in method or "RenderTelemap" in method:
-        raise RuntimeError("tele entity tile-buffer path must keep using the prebuilt full-tile buffer")
+    if (
+        "RenderTileLayer(Color, Params);" not in method
+        or "ShouldCutoutTeleOutlines(Params)" not in method
+        or "EnsureTeleCutoutCache(Params);" not in method
+        or "m_TeleCutoutHasCutoutTiles" not in method
+        or "RenderTelemapWithCutoutCached(Color, Params);" not in method
+        or "RenderTelemapWithCutout(" in method
+    ):
+        raise RuntimeError("tele entity tile-buffer path must use cached batched cutout when enabled and prebuilt tile buffer when disabled")
+    for cls_name in ("CRenderLayerEntityGame", "CRenderLayerEntityFront"):
+        fmethod = extract(layer_source, f"void {cls_name}::RenderTileLayerWithTileBuffer(")
+        if (
+            "EnsureFreezeCutoutCache(Params);" not in fmethod
+            or "m_FreezeCutoutHasCutoutTiles" not in fmethod
+            or "RenderTilemapWithFreezeCutoutCached(Color, Params);" not in fmethod
+            or "RenderTileLayer(Color, Params);" not in fmethod
+            or "RenderTilemapWithFreezeCutout(" in fmethod
+        ):
+            raise RuntimeError(f"{cls_name} tile-buffer path must use cached freeze cutout and fall back to GPU RenderTileLayer when layer has no freeze cutouts")
+    omethod = extract(outlines_source, "void COutlines::OnRender(")
+    if omethod.index("HasActiveOutline") > omethod.index("Graphics()->QuadsBegin()"):
+        raise RuntimeError("COutlines::OnRender must early-return before QuadsBegin when no non-skipped outline type is enabled")
 
 
 def run_fixture(build_dir, work, render_source=None, graphics_source=None, benchmark=False):

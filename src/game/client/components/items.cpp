@@ -536,24 +536,29 @@ void CItems::OnRender()
 	if(UsePredicted || GameClient()->m_FastPractice.Active())
 	{
 		CGameWorld &PickupWorld = GameClient()->m_FastPractice.Active() ? GameClient()->m_FastPractice.PracticePrevWorld() : GameClient()->m_PrevPredictedWorld;
+		CGameWorld &CurPickupWorld = GameClient()->m_FastPractice.Active() ? GameClient()->m_FastPractice.PracticeWorld() : GameClient()->m_PredictedWorld;
 		for(auto *pPickup = (CPickup *)PickupWorld.FindFirst(CGameWorld::ENTTYPE_PICKUP); pPickup; pPickup = (CPickup *)pPickup->NextEntity())
 		{
+			if(!ScreenRectPickup.Inside(pPickup->GetPos()))
+				continue;
 			if(!IsSuper && pPickup->m_Layer == LAYER_SWITCH && pPickup->m_Number > 0 && pPickup->m_Number < (int)vSwitchers.size() && !vSwitchers[pPickup->m_Number].m_aStatus[SwitcherTeam] && BlinkingPickup)
 				continue;
 			if(!pPickup->InDDNetTile() && !GameClient()->m_FastPractice.Active())
 				continue;
-			if(auto *pPrev = (CPickup *)PickupWorld.GetEntity(pPickup->GetId(), CGameWorld::ENTTYPE_PICKUP))
-			{
-				CNetObj_Pickup Data, Prev;
-				pPickup->FillInfo(&Data);
-				pPrev->FillInfo(&Prev);
-				RenderPickup(&Prev, &Data, true, pPickup->Flags());
-			}
+			CPickup *pCur = pPickup->InDDNetTile() ? (CPickup *)CurPickupWorld.GetEntity(pPickup->GetId(), CGameWorld::ENTTYPE_PICKUP) : pPickup;
+			if(!pCur)
+				pCur = pPickup;
+			CNetObj_Pickup Data, Prev;
+			pCur->FillInfo(&Data);
+			pPickup->FillInfo(&Prev);
+			RenderPickup(&Prev, &Data, true, pPickup->Flags());
 		}
+		if(GameClient()->m_FastPractice.Active())
+			GameClient()->m_FastPractice.RenderStaticMapPickups(ScreenRectPickup, IsSuper, SwitcherTeam, BlinkingPickup);
 	}
 
 	if(GameClient()->m_FastPractice.Active() && GameClient()->m_FastPractice.UsingMapDoors())
-		GameClient()->m_FastPractice.RenderMapDoors();
+		GameClient()->m_FastPractice.RenderMapDoors(ScreenRectLaser);
 
 	for(const CSnapEntities &Ent : GameClient()->SnapEntities())
 	{

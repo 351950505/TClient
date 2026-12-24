@@ -11,6 +11,9 @@ class CPickup : public CEntity
 {
 public:
 	static const int ms_CollisionExtraSize = 6;
+	static constexpr int ms_PickupPhysicsRadius = 14;
+
+	static void ApplyToCharacter(CGameWorld *pGameWorld, CCharacter *pChr, vec2 Pos, int Type, int Subtype, int Layer, int Number);
 
 	void Tick() override;
 

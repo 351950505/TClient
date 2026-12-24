@@ -65,6 +65,7 @@ public:
 
 	int Sizeof() const override { return sizeof(*this); }
 	void OnInit() override;
+	void OnShutdown() override;
 	void OnStateChange(int NewState, int OldState) override;
 	void OnMapLoad() override;
 	void OnUpdate() override;
@@ -86,15 +87,19 @@ public:
 	const SHookLandingPrediction *HookLandingPrediction(int ClientId);
 	// 钩砖高亮动态颜色（模式：固定/彩虹/呼吸/脉冲/摆动），渲染时整体调制。
 	ColorRGBA HookTileHighlightColor(float Time);
-	// 钩住砖块高亮缓存容器：抓住期间零重建，只在选择砖块/钩点/配置变化时重建
-	// （详见 RenderHookTileHighlight 的注释）。
+	// 钩住砖块高亮缓存容器：局部坐标烘焙 + RenderQuadContainerEx 世界平移。
+	// 预判模式按 (1x1, 2x1, 1x2) 三种局部形状长驻缓存，跨砖移动零重建；
+	// 纯抓住模式按局部接触点缓存（详见 RenderHookTileHighlight 的注释）。
 	int m_HookTileHighlightContainer = -1;
-	int m_HookTileHighlightTileCount = 0;
-	int m_HookTileHighlightTileX[2] = {};
-	int m_HookTileHighlightTileY[2] = {};
+	int m_HookTileHighlightSpanX = 0;
+	int m_HookTileHighlightSpanY = 0;
+	int m_HookTileHighlightOriginX = 0;
+	int m_HookTileHighlightOriginY = 0;
 	int m_HookTileHighlightHookX = -1;
 	int m_HookTileHighlightHookY = -1;
 	unsigned long long m_HookTileHighlightKey = 0;
+	int m_aHookTilePredictContainers[3] = {-1, -1, -1};
+	unsigned long long m_HookTilePredictKey = 0;
 	// 重建节流（tc_hook_tile_highlight_throttle）上一次重建的 LocalTime。
 	float m_HookTileHighlightLastRebuild = -1.0f;
 	// 预判冻结 tee 染色高亮（water hammer 同款机制）：alpha 快速渐入渐出，

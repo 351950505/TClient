@@ -251,3 +251,34 @@ TEST(ClientHookTile, InvalidPointsAndEmptyMapReturnNothing)
 	EXPECT_EQ(tclient_hook_tile::Select(vec2(32, 32), 0, 0, [](int, int) { ADD_FAILURE(); return true; }).m_Count, 0);
 	EXPECT_EQ(tclient_hook_tile::Select(vec2(32, 32), 4, 4, [](int, int) { return false; }).m_Count, 0);
 }
+
+TEST(ClientHookTile, SelectionBoundsProducesTranslationInvariantPredictShapes)
+{
+	const auto Solid = [](int, int) { return true; };
+	const auto SingleA = tclient_hook_tile::SelectionBounds(tclient_hook_tile::Select(vec2(48, 48), 20, 20, Solid));
+	const auto SingleB = tclient_hook_tile::SelectionBounds(tclient_hook_tile::Select(vec2(12 * 32 + 16, 17 * 32 + 16), 20, 20, Solid));
+	EXPECT_EQ(SingleA.m_ShapeIndex, 0);
+	EXPECT_EQ(SingleB.m_ShapeIndex, 0);
+	EXPECT_EQ(SingleA.m_SpanX, 1);
+	EXPECT_EQ(SingleA.m_SpanY, 1);
+	EXPECT_EQ(SingleB.m_MinX, 12);
+	EXPECT_EQ(SingleB.m_MinY, 17);
+
+	const auto WideA = tclient_hook_tile::SelectionBounds(tclient_hook_tile::Select(vec2(32, 48), 20, 20, Solid));
+	const auto WideB = tclient_hook_tile::SelectionBounds(tclient_hook_tile::Select(vec2(15 * 32, 9 * 32 + 16), 20, 20, Solid));
+	EXPECT_EQ(WideA.m_ShapeIndex, 1);
+	EXPECT_EQ(WideB.m_ShapeIndex, 1);
+	EXPECT_EQ(WideA.m_SpanX, 2);
+	EXPECT_EQ(WideA.m_SpanY, 1);
+	EXPECT_EQ(WideB.m_MinX, 14);
+	EXPECT_EQ(WideB.m_MinY, 9);
+
+	const auto TallA = tclient_hook_tile::SelectionBounds(tclient_hook_tile::Select(vec2(48, 32), 20, 20, Solid));
+	const auto TallB = tclient_hook_tile::SelectionBounds(tclient_hook_tile::Select(vec2(7 * 32 + 16, 11 * 32), 20, 20, Solid));
+	EXPECT_EQ(TallA.m_ShapeIndex, 2);
+	EXPECT_EQ(TallB.m_ShapeIndex, 2);
+	EXPECT_EQ(TallA.m_SpanX, 1);
+	EXPECT_EQ(TallA.m_SpanY, 2);
+	EXPECT_EQ(TallB.m_MinX, 7);
+		EXPECT_EQ(TallB.m_MinY, 10);
+	}

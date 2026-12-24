@@ -33,7 +33,7 @@ inline void ReleaseInput(CNetObj_PlayerInput &Input)
 inline bool IsLocalCommand(std::string_view Command)
 {
 	static constexpr std::string_view s_aCommands[] = {
-		"practice", "unpractice", "practicecmdlist", "kill",
+		"practice", "unpractice", "practicecmdlist", "kill", "pause", "spec",
 		"r", "rescue", "rescuemode", "back", "lasttp",
 		"tp", "teleport", "tc", "telecursor", "tpxy", "totele", "totelecp",
 		"solo", "unsolo", "deep", "undeep", "livefreeze", "unlivefreeze", "ninja", "unninja",

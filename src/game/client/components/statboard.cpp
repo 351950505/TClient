@@ -213,6 +213,7 @@ void CStatboard::RenderGlobalStats()
 	float x = StatboardWidth / 2 - StatboardContentWidth / 2;
 	float y = 200.0f;
 
+	const CScreenRect PrevScreen = Graphics()->GetScreen();
 	Graphics()->MapScreenToSize(StatboardWidth, StatboardHeight);
 
 	const bool IngameGlass = TClientLiquidGlass::IsIngameActive(g_Config.m_TcUiLiquidGlass, Client()->State(), g_Config.m_ClEditor != 0);
@@ -272,6 +273,7 @@ void CStatboard::RenderGlobalStats()
 		Graphics()->QuadsBegin();
 		Graphics()->QuadsSetRotation(0.78f);
 		Graphics()->DrawSprite(x + px, y + 15, 48 * ScaleX, 48 * ScaleY);
+		Graphics()->QuadsSetRotation(0.0f);
 		Graphics()->QuadsEnd();
 	}
 
@@ -422,6 +424,7 @@ void CStatboard::RenderGlobalStats()
 		TextRender()->TextColor(TextRender()->DefaultTextColor());
 		TextRender()->TextOutlineColor(PrevOutline);
 	}
+	Graphics()->MapScreen(PrevScreen);
 }
 
 void CStatboard::AutoStatScreenshot()

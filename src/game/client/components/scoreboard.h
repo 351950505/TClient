@@ -138,6 +138,7 @@ public:
 	bool OnInput(const IInput::CEvent &Event) override;
 
 	bool IsActive() const;
+	bool IsMouseUnlocked() const { return m_MouseUnlocked; }
 };
 
 #endif

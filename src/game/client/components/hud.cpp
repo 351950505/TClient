@@ -701,7 +701,9 @@ void CHud::RenderTextInfo()
 		GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW &&
 		Client()->State() != IClient::STATE_DEMOPLAYBACK &&
 		g_Config.m_TcCursorScale > 0;
-	if(!GameClient()->m_Menus.IsActive() && g_Config.m_TcRenderCursorSpec && !RenderMouseCursorInFreeview &&
+	if(!GameClient()->m_Menus.IsActive() &&
+		!(GameClient()->m_Scoreboard.IsActive() && GameClient()->m_Scoreboard.IsMouseUnlocked()) &&
+		g_Config.m_TcRenderCursorSpec && !RenderMouseCursorInFreeview &&
 		GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW)
 	{
 		int CurWeapon = 1;
@@ -1218,7 +1220,8 @@ void CHud::RenderTeambalanceWarning()
 
 void CHud::RenderCursor()
 {
-	if(GameClient()->m_Menus.IsActive())
+	if(GameClient()->m_Menus.IsActive() ||
+		(GameClient()->m_Scoreboard.IsActive() && GameClient()->m_Scoreboard.IsMouseUnlocked()))
 		return;
 
 	const float Scale = (float)g_Config.m_TcCursorScale / 100.0f;

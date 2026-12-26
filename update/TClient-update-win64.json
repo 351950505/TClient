@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.26",
+  "version": "1.7.9.27",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17829840,
-  "sha256": "9617f31999eb1f8183c59dc773f8003ab53968493a778a69f0fb9b5b3aeeaadb",
-  "notes": "## 修复与改进\n\n- 修复模拟练习在 dummy swap 窗口中读取错误输入槽的问题，使练习预测的普通输入与快速输入路由跟随普通预测保持一致。\n- 修复本地旁观切回后持续按住 Q/开火、钩子或其他动作键可能重新进入模拟练习的问题；动作键实际松开前保持中立。\n- 补充普通预测与模拟练习的逐 tick 差分回归，覆盖快速输入 mode 17/20、dummy 连接映射及 Q/spec 场景。\n\n## 验证边界\n\n- 已完成当前登记测试清单的 full：25/25 组 PASS，包含 native、Rust、输入管线与模拟练习运行时回归。\n- 正式发布仍按当次镜像测速、ON 构建、testrunner、stage、Ed25519 清单签名、六项附件摘要及公开整包恢复门禁执行。\n- Q/spec、快速输入设置、画面、输入手感与在线连接仍需用户实机确认；发布说明不宣称已完成这些人工验收。",
+  "size": 17829900,
+  "sha256": "17f4168ac717910ba96c4bfd417e354b9bb9518b6c8175e02036f213617eb024",
+  "notes": "# TClient v1.7.9.27\n\n## 修复与改进\n\n- 修复游戏菜单打开时额外绘制的游戏光标，菜单关闭后继续按原设置使用游戏光标。\n- 移除 Monstro 地图游戏画面中的蓝色水波层，同时保留地图设计器预览。",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

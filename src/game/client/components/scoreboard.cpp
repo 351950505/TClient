@@ -1866,8 +1866,6 @@ void CScoreboard::OnRender()
 			const ColorRGBA BlueTop(0.20f, 0.48f, 0.98f, 0.42f), BlueBot(0.20f, 0.48f, 0.98f, 0.16f);
 			TClientLiquidGlass::DrawRoundedGradient(Graphics(), RedTitle, RedTop, RedTop, RedBot, RedBot, IGraphics::CORNER_T, CardR);
 			TClientLiquidGlass::DrawRoundedGradient(Graphics(), BlueTitle, BlueTop, BlueTop, BlueBot, BlueBot, IGraphics::CORNER_T, CardR);
-			TClientLiquidGlass::DrawIosRowSeparator(Graphics(), RedTitle);
-			TClientLiquidGlass::DrawIosRowSeparator(Graphics(), BlueTitle);
 		}
 		else
 		{

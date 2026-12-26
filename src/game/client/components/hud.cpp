@@ -695,7 +695,14 @@ void CHud::RenderTextInfo()
 			TextRender()->Text(4.0f, OffsetY, FontSize, aBuf, -1.0f);
 		}
 	}
-	if(g_Config.m_TcRenderCursorSpec && GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW)
+	const bool RenderMouseCursorInFreeview =
+		g_Config.m_TcSpecCursorAlways && g_Config.m_ClSpecCursor &&
+		GameClient()->m_Snap.m_SpecInfo.m_Active &&
+		GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW &&
+		Client()->State() != IClient::STATE_DEMOPLAYBACK &&
+		g_Config.m_TcCursorScale > 0;
+	if(!GameClient()->m_Menus.IsActive() && g_Config.m_TcRenderCursorSpec && !RenderMouseCursorInFreeview &&
+		GameClient()->m_Snap.m_SpecInfo.m_SpectatorId == SPEC_FREEVIEW)
 	{
 		int CurWeapon = 1;
 		Graphics()->SetColor(1.f, 1.f, 1.f, g_Config.m_TcRenderCursorSpecAlpha / 100.0f);
@@ -1211,6 +1218,9 @@ void CHud::RenderTeambalanceWarning()
 
 void CHud::RenderCursor()
 {
+	if(GameClient()->m_Menus.IsActive())
+		return;
+
 	const float Scale = (float)g_Config.m_TcCursorScale / 100.0f;
 	if(Scale <= 0.0f)
 		return;

@@ -117,6 +117,18 @@ SUITES = [
         "evidence": "源码契约检查（不是鼠标实测）", "timeout": 30,
     },
     {
+        "id": "hud-spectator-cursor", "type": "node", "path": "scripts/test_hud_spectator_cursor.js",
+        "contract": "marker", "marker": r"^PASS: both HUD weapon cursor paths yield to the in-game menu\.$",
+        "groups": ["ui"], "quick": True,
+        "evidence": "菜单打开时两条 HUD 武器准星路径停止渲染的源码契约检查（非 GPU/实机画面验收）", "timeout": 30,
+    },
+    {
+        "id": "monstro-water-layer", "type": "node", "path": "scripts/test_monstro_water_layer.js",
+        "contract": "marker", "marker": r"^PASS: only the identified Monstro water quad is hidden before rendering\.$",
+        "groups": ["ui", "runtime"], "quick": True,
+        "evidence": "Monstro 指定背景四边形层的渲染契约检查（非 GPU/实机画面验收）", "timeout": 30,
+    },
+    {
         "id": "freeze-entry-authority", "type": "node", "path": "scripts/test_freeze_entry_server_confirmation.js",
         "contract": "marker",
         "marker": r"^Freeze-entry episodes use authoritative freeze and thaw snapshots and do not reflash while frozen\.$",

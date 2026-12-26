@@ -1447,6 +1447,17 @@ void CRenderLayerQuads::Render(const CRenderLayerParams &Params)
 
 bool CRenderLayerQuads::DoRender(const CRenderLayerParams &Params)
 {
+	// Hide the reported Monstro water layer during gameplay while preserving its editor preview.
+	const bool HideMonstroWaterLayer =
+		Params.m_RenderType != ERenderType::RENDERTYPE_FULL_DESIGN &&
+		m_pMap &&
+		str_comp(m_pMap->BaseName(), "Monstro") == 0 &&
+		m_GroupId == 4 &&
+		m_LayerId == 1 &&
+		m_pLayerQuads->m_Image == 15;
+	if(HideMonstroWaterLayer)
+		return false;
+
 	// skip rendering anything but entities if we only want to render entities
 	if(Params.m_EntityOverlayVal == 100 && Params.m_RenderType != ERenderType::RENDERTYPE_BACKGROUND_FORCE)
 		return false;

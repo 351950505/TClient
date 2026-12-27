@@ -1,12 +1,12 @@
 {
   "product": "TClient",
   "channel": "stable",
-  "version": "1.7.9.27",
+  "version": "1.7.9.28",
   "platform": "win64",
   "asset": "TClient-update-win64.zip",
-  "size": 17829900,
-  "sha256": "17f4168ac717910ba96c4bfd417e354b9bb9518b6c8175e02036f213617eb024",
-  "notes": "# TClient v1.7.9.27\n\n## 修复与改进\n\n- 修复游戏菜单打开时额外绘制的游戏光标，菜单关闭后继续按原设置使用游戏光标。\n- 移除 Monstro 地图游戏画面中的蓝色水波层，同时保留地图设计器预览。",
+  "size": 17830129,
+  "sha256": "e6ac160d132e33dc831b6f818d9e5d22c7c44796a9b0e4ff7b48418b36b50588",
+  "notes": "# TClient v1.7.9.28\n\n## 修复与改进\n\n- 改进自适应上行副本策略，结合近期探针结果调整副本数，并避免纯 vital 可靠包产生重复流量。\n- 错峰模式下，新的连接包会清理同一服务器上尚未发送的过时副本，减少旧输入晚于新输入到达的机会。\n- 修复记分板上残留的队伍分隔线，并在记分板解锁时正确隐藏游戏光标。",
   "helper": {
     "name": "TClientUpdater.exe",
     "size": 451584,

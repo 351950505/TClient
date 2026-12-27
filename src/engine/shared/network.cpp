@@ -250,7 +250,7 @@ void CNetBase::SendPacket(NETSOCKET Socket, NETADDR *pAddr, CNetPacketConstruct 
 	}
 
 	// 转换成 0.7 线格式前判定复制资格，避免把 0.7 压缩位误认成 0.6 控制位。
-	const bool DupEligible = (pPacket->m_Flags & NET_PACKETFLAG_CONTROL) == 0 && pPacket->m_NumChunks > 0;
+	const bool DupEligible = (pPacket->m_Flags & NET_PACKETFLAG_CONTROL) == 0 && pPacket->m_NumChunks > 0 && pPacket->m_HasNonVitalChunks;
 	const int Copies = DupEligible ? g_NetDupUpstream : 1;
 	// 统计口径（用户要求 2026-10-26）：只数带复制资格的游戏包，控制包/connless/master 流量不计入。
 	if(DupEligible && FinalSize >= 0)
@@ -264,6 +264,9 @@ void CNetBase::SendPacket(NETSOCKET Socket, NETADDR *pAddr, CNetPacketConstruct 
 	if(FinalSize >= 0)
 	{
 		FinalSize += HeaderSize;
+		// A newer connection packet supersedes any delayed copies for this peer.
+		// Send them no later than their original packet, not after newer input.
+		net_dup_cancel_copies(Socket, pAddr);
 		aBuffer[0] = ((pPacket->m_Flags << 2) & 0xfc) | ((pPacket->m_Ack >> 8) & 0x3);
 		aBuffer[1] = pPacket->m_Ack & 0xff;
 		aBuffer[2] = pPacket->m_NumChunks;
@@ -293,6 +296,7 @@ std::optional<int> CNetBase::UnpackPacketFlags(unsigned char *pBuffer, int Size)
 // TODO: rename this function
 int CNetBase::UnpackPacket(unsigned char *pBuffer, int Size, CNetPacketConstruct *pPacket, bool &Sixup, bool AllowDecompression, SECURITY_TOKEN *pSecurityToken, SECURITY_TOKEN *pResponseToken, bool *pDecompressed)
 {
+	pPacket->m_HasNonVitalChunks = false;
 	if(pDecompressed != nullptr)
 	{
 		*pDecompressed = false;

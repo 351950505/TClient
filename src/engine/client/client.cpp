@@ -3422,9 +3422,16 @@ void CClient::Update()
 		int64_t &s_LastRateTime = m_UpstreamRateTime; // 上一个 1 秒统计窗口的起点，断线重置
 		int64_t &s_LastPackets = m_UpstreamRatePackets;
 		static int s_LastPrintedLossKey = -99; // Probe state: disabled, sampling or measured (tenths of a percent).
+		static int s_LastPrintedProbeStreak = -1;
 		static int s_LastPrintedSavedTenths = -1;
 		static int64_t s_LastPrintedDownKey = -1;
 		static int s_LastPrintedDownStatus = -99;
+		static int64_t s_LastPrintedDupCopiesQueued = -1;
+		static int64_t s_LastPrintedDupCopiesSent = -1;
+		static int64_t s_LastPrintedDupCopiesDropped = -1;
+		static int64_t s_LastPrintedDupCopiesSendFailed = -1;
+		static int64_t s_LastPrintedDupCopiesDeferred = -1;
+		static int64_t s_LastPrintedDupCopyMaxLatenessMs = -1;
 		if(MainOnline)
 		{
 			const int64_t ElapsedFreq = Now - s_LastRateTime;
@@ -3457,22 +3464,34 @@ void CClient::Update()
 				if(!FirstWindow)
 					m_UpstreamRescuedPackets += SavedPerSec * Seconds;
 				const int LossKey = !ProbeEnabled ? 0 : (!HasEst ? 1 : 1000 + (int)(m_LinkProbeTracker.UnconfirmedPercent() * 10.0f + 0.5f));
+				const int ProbeStreak = m_LinkProbeTracker.UnconfirmedStreak();
 				const int SavedTenths = (int)(SavedPerSec * 10.0 + 0.5);
 				const CSnapshotGapTracker &SnapshotGap = m_aSnapshotGapTrackers[CONN_MAIN];
 				const float DownGapPercent = SnapshotGap.RecentLossPercent(Now);
 				const int DownStatus = DownGapPercent < 0.0f ? -1 : (DownGapPercent == 0.0f ? 0 : 1);
 				const int64_t DownKey = ((int64_t)SnapshotGap.BurstLossEvents() << 32) | (uint32_t)SnapshotGap.RandomLossEvents();
+				const int64_t DupCopyAverageLatenessMs = g_NetDupCopyLatenessSamples > 0 ? g_NetDupCopyLatenessMsTotal / g_NetDupCopyLatenessSamples : 0;
 				// Log new gap events and known/unknown/clear transitions, not every
 				// change of the sliding-window denominator.
 				s_LastRateTime = Now;
 				s_LastPackets = g_NetDupPacketsSent;
-				if(FirstWindow || LossKey != s_LastPrintedLossKey || SavedTenths != s_LastPrintedSavedTenths ||
-					DownKey != s_LastPrintedDownKey || DownStatus != s_LastPrintedDownStatus)
+				if(FirstWindow || LossKey != s_LastPrintedLossKey || ProbeStreak != s_LastPrintedProbeStreak || SavedTenths != s_LastPrintedSavedTenths ||
+					DownKey != s_LastPrintedDownKey || DownStatus != s_LastPrintedDownStatus ||
+					g_NetDupCopiesQueued != s_LastPrintedDupCopiesQueued || g_NetDupCopiesSent != s_LastPrintedDupCopiesSent ||
+					g_NetDupCopiesDropped != s_LastPrintedDupCopiesDropped || g_NetDupCopiesSendFailed != s_LastPrintedDupCopiesSendFailed ||
+					g_NetDupCopiesDeferred != s_LastPrintedDupCopiesDeferred || g_NetDupCopyMaxLatenessMs != s_LastPrintedDupCopyMaxLatenessMs)
 				{
 					s_LastPrintedLossKey = LossKey;
+					s_LastPrintedProbeStreak = ProbeStreak;
 					s_LastPrintedSavedTenths = SavedTenths;
 					s_LastPrintedDownKey = DownKey;
 					s_LastPrintedDownStatus = DownStatus;
+					s_LastPrintedDupCopiesQueued = g_NetDupCopiesQueued;
+					s_LastPrintedDupCopiesSent = g_NetDupCopiesSent;
+					s_LastPrintedDupCopiesDropped = g_NetDupCopiesDropped;
+					s_LastPrintedDupCopiesSendFailed = g_NetDupCopiesSendFailed;
+					s_LastPrintedDupCopiesDeferred = g_NetDupCopiesDeferred;
+					s_LastPrintedDupCopyMaxLatenessMs = g_NetDupCopyMaxLatenessMs;
 					char aProbeText[32], aDownText[32];
 					if(!ProbeEnabled)
 						str_copy(aProbeText, "未测量");
@@ -3484,8 +3503,9 @@ void CClient::Update()
 						str_copy(aDownText, "未知");
 					else
 						str_format(aDownText, sizeof(aDownText), "%.1f%%", DownGapPercent);
-					dbg_msg("dup-upstream", "发包=%.0f个/秒 份数=%d 探针往返未确认=%s 下行快照缺口=%s 理论补救=~%.1f个/秒(未确认) 缺口事件=突发%d/随机%d 突发占比=%d%% 近10秒缺口tick=%d",
-						PerSec, g_NetDupUpstream, aProbeText, aDownText, SavedPerSec, SnapshotGap.BurstLossEvents(), SnapshotGap.RandomLossEvents(), SnapshotGap.BurstPercent(), SnapshotGap.RecentLossTicks(Now));
+					dbg_msg("dup-upstream", "发包=%.0f个/秒 份数=%d 探针往返未确认=%s 连续未确认=%d 下行快照缺口=%s 理论补救=~%.1f个/秒(未确认) 缺口事件=突发%d/随机%d 突发占比=%d%% 近10秒缺口tick=%d 错峰副本=成功%lld/入队%lld 丢弃%lld 发送失败%lld 错峰递延%lld 平均迟发%lldms/最大%lldms",
+						PerSec, g_NetDupUpstream, aProbeText, ProbeStreak, aDownText, SavedPerSec, SnapshotGap.BurstLossEvents(), SnapshotGap.RandomLossEvents(), SnapshotGap.BurstPercent(), SnapshotGap.RecentLossTicks(Now),
+						(long long)g_NetDupCopiesSent, (long long)g_NetDupCopiesQueued, (long long)g_NetDupCopiesDropped, (long long)g_NetDupCopiesSendFailed, (long long)g_NetDupCopiesDeferred, (long long)DupCopyAverageLatenessMs, (long long)g_NetDupCopyMaxLatenessMs);
 				}
 			}
 		}

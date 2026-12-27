@@ -19,8 +19,17 @@ extern int g_NetDupSpreadMs;
 // [DUP-UPSTREAM 错峰发送] 待发副本队列统计：累计入队 / 因队列满或主线程停顿丢弃。
 extern int64_t g_NetDupCopiesQueued;
 extern int64_t g_NetDupCopiesDropped;
+// [DUP-UPSTREAM 错峰发送] 累计成功/失败副本、为保持错峰递延的副本数和到期后发送延迟。
+extern int64_t g_NetDupCopiesSent;
+extern int64_t g_NetDupCopiesSendFailed;
+extern int64_t g_NetDupCopiesDeferred;
+extern int64_t g_NetDupCopyLatenessMsTotal;
+extern int64_t g_NetDupCopyLatenessSamples;
+extern int64_t g_NetDupCopyMaxLatenessMs;
 // 冲刷到期的错峰副本（客户端每帧调用）；断线时调 net_dup_clear_copies 丢弃在途副本。
 void net_dup_flush_copies(int64_t Now);
+// 新原包发往同一对端前调用，防止更旧的排队副本在新包之后到达。
+void net_dup_cancel_copies(NETSOCKET pSocket, const NETADDR *pAddr);
 void net_dup_clear_copies();
 
 #ifdef CONF_FAMILY_UNIX

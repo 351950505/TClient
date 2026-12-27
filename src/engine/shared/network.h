@@ -183,6 +183,7 @@ public:
 	int m_Ack;
 	int m_NumChunks;
 	int m_DataSize;
+	bool m_HasNonVitalChunks;
 	unsigned char m_aChunkData[NET_MAX_PACKETSIZE - NET_PACKETHEADERSIZE];
 	unsigned char m_aExtraData[NET_CONNLESS_EXTRA_SIZE];
 };

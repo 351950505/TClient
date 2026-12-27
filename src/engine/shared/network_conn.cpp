@@ -167,6 +167,7 @@ int CNetConnection::QueueChunkEx(int Flags, int DataSize, const void *pData, int
 	//
 	m_Construct.m_NumChunks++;
 	m_Construct.m_DataSize = (int)(pChunkData - m_Construct.m_aChunkData);
+	m_Construct.m_HasNonVitalChunks |= (Flags & NET_CHUNKFLAG_VITAL) == 0;
 
 	// set packet flags as well
 

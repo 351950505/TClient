@@ -33,15 +33,17 @@ class CLinkProbeTracker
 	uint64_t m_RecentWindowSamples = 0;
 	uint64_t m_RecentWindowUnconfirmed = 0;
 	uint64_t m_LastRecentWindowSamples = 0;
+	uint64_t m_LastRecentWindowUnconfirmed = 0;
 	float m_RecentPercent = 0.0f;
 	bool m_HasRecentEstimate = false;
 
-	// 稳定窗口（只给 Copies() 判断档位）：完全保持改造前的行为——样本等满 2 秒结算、
-	// 10 秒一窗、最少 10 个样本、同样的平滑。实时窗口再灵敏也不会放大档位抖动。
+	// 稳定窗口用于常规档位判断和降档：样本等满 2 秒结算、10 秒一窗、最少 10 个样本、同样的平滑。
+	// 4 秒实时窗口只允许更快升档，不负责降低档位。
 	int64_t m_StableWindowStart = 0;
 	uint64_t m_StableWindowSamples = 0;
 	uint64_t m_StableWindowUnconfirmed = 0;
 	uint64_t m_LastStableWindowSamples = 0;
+	uint64_t m_LastStableWindowUnconfirmed = 0;
 	float m_StablePercent = 0.0f;
 	bool m_HasStableEstimate = false;
 
@@ -52,6 +54,8 @@ class CLinkProbeTracker
 	uint64_t m_TotalSamples = 0;
 	uint64_t m_TotalUnconfirmed = 0;
 	uint64_t m_TotalIgnored = 0;
+	// 连续到期未确认的探针数；成功探针或本机暂停后清零。
+	int m_UnconfirmedStreak = 0;
 
 	// 档位滞回用：探针噪声大，档位不能跟着指标每几秒上下乱跳，否则"双发"就不稳定了
 	int m_DupLevel = 0;
@@ -78,12 +82,14 @@ public:
 		m_RecentWindowSamples = 0;
 		m_RecentWindowUnconfirmed = 0;
 		m_LastRecentWindowSamples = 0;
+		m_LastRecentWindowUnconfirmed = 0;
 		m_RecentPercent = 0.0f;
 		m_HasRecentEstimate = false;
 		m_StableWindowStart = Now;
 		m_StableWindowSamples = 0;
 		m_StableWindowUnconfirmed = 0;
 		m_LastStableWindowSamples = 0;
+		m_LastStableWindowUnconfirmed = 0;
 		m_StablePercent = 0.0f;
 		m_HasStableEstimate = false;
 		m_aRttMs = {};
@@ -91,6 +97,7 @@ public:
 		m_TotalSamples = 0;
 		m_TotalUnconfirmed = 0;
 		m_TotalIgnored = 0;
+		m_UnconfirmedStreak = 0;
 		m_DupLevel = 0;
 		m_DupDownSince = Now;
 	}
@@ -104,6 +111,7 @@ public:
 			for(const auto &Pending : m_aPending)
 				m_TotalIgnored += Pending.m_SentTime >= 0;
 			m_aPending = {};
+			m_UnconfirmedStreak = 0;
 			m_RecentWindowStart += Now - m_LastFrameTime;
 			m_StableWindowStart += Now - m_LastFrameTime;
 			// 暂停前后的 RTT 不可比，直接丢弃样本，避免恢复瞬间的假抖动
@@ -162,7 +170,10 @@ public:
 					m_RecentWindowUnconfirmed++;
 					m_StableWindowUnconfirmed++;
 					m_TotalUnconfirmed++;
+					m_UnconfirmedStreak++;
 				}
+				else
+					m_UnconfirmedStreak = 0;
 				Pending = {};
 			}
 		}
@@ -175,6 +186,7 @@ public:
 			m_RecentPercent = m_HasRecentEstimate ? 0.5f * RawPercent + 0.5f * m_RecentPercent : RawPercent;
 			m_HasRecentEstimate = true;
 			m_LastRecentWindowSamples = m_RecentWindowSamples;
+			m_LastRecentWindowUnconfirmed = m_RecentWindowUnconfirmed;
 			m_RecentWindowSamples = 0;
 			m_RecentWindowUnconfirmed = 0;
 			m_RecentWindowStart = Now;
@@ -187,6 +199,7 @@ public:
 			m_StablePercent = m_HasStableEstimate ? 0.5f * RawPercent + 0.5f * m_StablePercent : RawPercent;
 			m_HasStableEstimate = true;
 			m_LastStableWindowSamples = m_StableWindowSamples;
+			m_LastStableWindowUnconfirmed = m_StableWindowUnconfirmed;
 			m_StableWindowSamples = 0;
 			m_StableWindowUnconfirmed = 0;
 			m_StableWindowStart = Now;
@@ -231,13 +244,14 @@ public:
 	uint64_t TotalSamples() const { return m_TotalSamples; }
 	uint64_t TotalUnconfirmed() const { return m_TotalUnconfirmed; }
 	uint64_t TotalIgnored() const { return m_TotalIgnored; }
+	// 仅计已到确认期限的连续未确认探针。
+	int UnconfirmedStreak() const { return m_UnconfirmedStreak; }
 
 	// 决定这一帧真实发几份。
 	// Limit   = cl_dup_upstream（上限）
 	// MinCopies = 双发下限：只要 Limit>=2 就至少发这么多份，探针没数据/噪音大也照样双发
 	// 滞回：升档立刻生效，降档必须连续干净满 HoldSec 秒，避免来回跳（"双发不稳定"就是这么来的）
-	// 注意：这里读的是 10 秒稳定窗口（m_StablePercent），不读 4 秒实时窗口，
-	// 所以加快展示不会放大档位抖动；下面的滞回代码与改造前逐行一致。
+	// 4 秒窗口或连续 3 次未确认可以提前升档；降档仍依据稳定窗口并保留长时间滞回。
 	int Copies(int Limit, int MinCopies, float LowPct, float HighPct, int HoldSec, int64_t Now, int64_t Frequency)
 	{
 		if(Limit < 2)
@@ -249,21 +263,29 @@ public:
 		if(Base > Limit)
 			Base = Limit;
 
-		if(!m_HasStableEstimate)
+		const bool RecentEstimateFresh = m_HasRecentEstimate && Frequency > 0 && Now >= m_RecentWindowStart && Now - m_RecentWindowStart <= 4 * Frequency;
+		if(!m_HasStableEstimate && !RecentEstimateFresh && m_UnconfirmedStreak < 3)
 		{
-			// 探针还没样本：不再傻等，直接按下限（默认双发）
-			m_DupLevel = Base;
+			// 没有新估计时保留下限，若曾被快速升档则等待新样本再降档。
+			if(m_DupLevel < Base)
+				m_DupLevel = Base;
+			if(m_DupLevel > Limit)
+				m_DupLevel = Limit;
 			m_DupDownSince = Now;
-			return Base;
+			return m_DupLevel;
 		}
 
-		int Desired;
-		if(m_StablePercent >= HighPct)
+		int Desired = Base;
+		if(m_HasStableEstimate && m_StablePercent >= HighPct && m_LastStableWindowUnconfirmed >= 2)
 			Desired = 3;
-		else if(m_StablePercent >= LowPct)
+		else if(m_HasStableEstimate && m_StablePercent >= LowPct)
 			Desired = 2;
-		else
-			Desired = Base;
+		if(RecentEstimateFresh && m_RecentPercent >= HighPct && m_LastRecentWindowUnconfirmed >= 2)
+			Desired = std::max(Desired, 3);
+		else if(RecentEstimateFresh && m_RecentPercent >= LowPct)
+			Desired = std::max(Desired, 2);
+		if(m_UnconfirmedStreak >= 3)
+			Desired = std::max(Desired, 3);
 		if(Desired > Limit)
 			Desired = Limit;
 
@@ -276,7 +298,7 @@ public:
 		else if(Desired < m_DupLevel)
 		{
 			// 情况变好：先看指标是否真的干净，连续干净够久才降档
-			const bool CleanEnough = m_StablePercent < LowPct * 0.5f;
+			const bool CleanEnough = m_HasStableEstimate && m_StablePercent < LowPct * 0.5f;
 			if(!CleanEnough)
 				m_DupDownSince = Now;
 			else if(Now - m_DupDownSince >= (int64_t)HoldSec * Frequency)

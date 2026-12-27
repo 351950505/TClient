@@ -1056,14 +1056,22 @@ struct CDupPendingCopy
 	unsigned char aData[1400];
 	int Size;
 	int64_t Due;
+	uint64_t BatchId;
 };
 static CDupPendingCopy s_aDupPendingCopies[64];
 static int s_NumDupPendingCopies = 0;
 static int64_t s_LastDupFlushTime = 0;
+static uint64_t s_NextDupBatchId = 0;
 int64_t g_NetDupCopiesQueued = 0;
 int64_t g_NetDupCopiesDropped = 0;
+int64_t g_NetDupCopiesSent = 0;
+int64_t g_NetDupCopiesSendFailed = 0;
+int64_t g_NetDupCopiesDeferred = 0;
+int64_t g_NetDupCopyLatenessMsTotal = 0;
+int64_t g_NetDupCopyLatenessSamples = 0;
+int64_t g_NetDupCopyMaxLatenessMs = 0;
 
-static void DupQueueCopy(NETSOCKET pSocket, const NETADDR *pAddr, const void *pData, int Size, int64_t Due)
+static void DupQueueCopy(NETSOCKET pSocket, const NETADDR *pAddr, const void *pData, int Size, int64_t Due, uint64_t BatchId)
 {
 	if(s_NumDupPendingCopies >= (int)(sizeof(s_aDupPendingCopies) / sizeof(s_aDupPendingCopies[0])))
 	{
@@ -1076,7 +1084,16 @@ static void DupQueueCopy(NETSOCKET pSocket, const NETADDR *pAddr, const void *pD
 	Copy.Size = Size;
 	mem_copy(Copy.aData, pData, Size);
 	Copy.Due = Due;
+	Copy.BatchId = BatchId;
 	g_NetDupCopiesQueued++;
+}
+
+static void DupQueueCopies(NETSOCKET pSocket, const NETADDR *pAddr, const void *pData, int Size, int Copies, int64_t Now)
+{
+	const int64_t Step = (int64_t)g_NetDupSpreadMs * time_freq() / 1000;
+	const uint64_t BatchId = ++s_NextDupBatchId;
+	for(int i = 1; i < Copies; i++)
+		DupQueueCopy(pSocket, pAddr, pData, Size, Now + Step * i, BatchId);
 }
 
 void net_dup_flush_copies(int64_t Now)
@@ -1089,12 +1106,45 @@ void net_dup_flush_copies(int64_t Now)
 		s_NumDupPendingCopies = 0;
 	}
 	s_LastDupFlushTime = Now;
+	uint64_t aBatchesSentThisFlush[64];
+	int NumBatchesSentThisFlush = 0;
 	int i = 0;
 	while(i < s_NumDupPendingCopies)
 	{
 		if(s_aDupPendingCopies[i].Due <= Now)
 		{
-			net_udp_send(s_aDupPendingCopies[i].pSocket, &s_aDupPendingCopies[i].Addr, s_aDupPendingCopies[i].aData, s_aDupPendingCopies[i].Size, 1);
+			const CDupPendingCopy &Copy = s_aDupPendingCopies[i];
+			bool BatchAlreadySentThisFlush = false;
+			for(int BatchIndex = 0; BatchIndex < NumBatchesSentThisFlush; BatchIndex++)
+			{
+				if(aBatchesSentThisFlush[BatchIndex] == Copy.BatchId)
+				{
+					BatchAlreadySentThisFlush = true;
+					break;
+				}
+			}
+			if(BatchAlreadySentThisFlush)
+			{
+				// The caller drains this queue once per client frame. Keep the later
+				// copy for the next frame instead of collapsing the configured spread.
+				g_NetDupCopiesDeferred++;
+				i++;
+				continue;
+			}
+			aBatchesSentThisFlush[NumBatchesSentThisFlush++] = Copy.BatchId;
+
+			const int64_t SentAt = time_get();
+			const int64_t LatenessTicks = SentAt > Copy.Due ? SentAt - Copy.Due : 0;
+			const int64_t LatenessMs = LatenessTicks * 1000 / Freq;
+			g_NetDupCopyLatenessMsTotal += LatenessMs;
+			g_NetDupCopyLatenessSamples++;
+			if(LatenessMs > g_NetDupCopyMaxLatenessMs)
+				g_NetDupCopyMaxLatenessMs = LatenessMs;
+
+			if(net_udp_send(Copy.pSocket, &Copy.Addr, Copy.aData, Copy.Size, 1) >= 0)
+				g_NetDupCopiesSent++;
+			else
+				g_NetDupCopiesSendFailed++;
 			s_aDupPendingCopies[i] = s_aDupPendingCopies[--s_NumDupPendingCopies];
 		}
 		else
@@ -1108,6 +1158,27 @@ void net_dup_clear_copies()
 {
 	g_NetDupCopiesDropped += s_NumDupPendingCopies;
 	s_NumDupPendingCopies = 0;
+}
+
+void net_dup_cancel_copies(NETSOCKET pSocket, const NETADDR *pAddr)
+{
+	if(!pSocket || pAddr == nullptr)
+		return;
+
+	int i = 0;
+	while(i < s_NumDupPendingCopies)
+	{
+		const CDupPendingCopy &Copy = s_aDupPendingCopies[i];
+		if(Copy.pSocket == pSocket && net_addr_comp(&Copy.Addr, pAddr) == 0)
+		{
+			g_NetDupCopiesDropped++;
+			s_aDupPendingCopies[i] = s_aDupPendingCopies[--s_NumDupPendingCopies];
+		}
+		else
+		{
+			i++;
+		}
+	}
 }
 
 int net_udp_send(NETSOCKET sock, const NETADDR *addr, const void *data, int size, int copies)
@@ -1144,9 +1215,7 @@ int net_udp_send(NETSOCKET sock, const NETADDR *addr, const void *data, int size
 				{
 					// 错峰铺开：入队按到期时间由主循环发送（非阻塞，抗突发丢包）。
 					const int64_t Now = time_get();
-					const int64_t StepMs = (int64_t)g_NetDupSpreadMs * time_freq() / 1000;
-					for(int i = 1; i < copies; i++)
-						DupQueueCopy(sock, addr, data, size, Now + StepMs * i);
+					DupQueueCopies(sock, addr, data, size, copies, Now);
 				}
 				else
 				{
@@ -1212,9 +1281,7 @@ int net_udp_send(NETSOCKET sock, const NETADDR *addr, const void *data, int size
 				if(g_NetDupSpreadMs > 0 && size <= (int)sizeof(s_aDupPendingCopies[0].aData))
 				{
 					const int64_t Now = time_get();
-					const int64_t StepMs = (int64_t)g_NetDupSpreadMs * time_freq() / 1000;
-					for(int i = 1; i < copies; i++)
-						DupQueueCopy(sock, addr, data, size, Now + StepMs * i);
+					DupQueueCopies(sock, addr, data, size, copies, Now);
 				}
 				else
 				{

@@ -3396,11 +3396,12 @@ void CClient::Update()
 		if(Now >= m_NextUpstreamProbeTime)
 		{
 			// 先隔离普通数据，再单发独立编号探针；不补发暂停期间错过的探针。
-			m_NextUpstreamProbeTime = Now + time_freq() / 2;
 			m_aNetClient[CONN_MAIN].Flush();
 			const int PreviousDup = g_NetDupUpstream;
 			g_NetDupUpstream = 1;
 			const CUuid Id = RandomUuid();
+			// Vary probe timing so periodic packet-loss windows are sampled at different phases.
+			m_NextUpstreamProbeTime = Now + time_freq() * LinkProbeIntervalMs(Id.m_aData[0]) / 1000;
 			CMsgPacker Probe(NETMSG_PINGEX, true);
 			Probe.AddRaw(&Id, sizeof(Id));
 			if(SendMsg(CONN_MAIN, &Probe, MSGFLAG_FLUSH) == 0)

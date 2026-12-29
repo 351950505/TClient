@@ -47,6 +47,7 @@ class CAdaptiveJitterBuffer
 	static constexpr int SAMPLE_CAPACITY = 128;
 	static constexpr int SAMPLE_MAX_AGE_MS = 2500;
 	static constexpr int GAP_HOLD_MS = 200;
+	static constexpr int MAX_PRESERVED_GAP_MS = 750;
 	static constexpr int LOCAL_STALL_MS = 75;
 	static constexpr double ATTACK_MS_PER_SECOND = 50.0;
 	static constexpr double RELEASE_MS_PER_SECOND = 10.0;
@@ -180,10 +181,10 @@ public:
 		const bool NormalCadence = (ExpectedStep == 1 || ExpectedStep == 2) && ExpectedStep == m_ExpectedStep;
 		const int64_t TickDelta = (int64_t)Tick - m_LastTick;
 		if(!NormalCadence || TickDelta < ExpectedStep ||
-			IntervalMs < TcJitterBuffer::MIN_INTERVAL_MS || IntervalMs > TcJitterBuffer::MAX_INTERVAL_MS)
+			IntervalMs < TcJitterBuffer::MIN_INTERVAL_MS || IntervalMs > MAX_PRESERVED_GAP_MS)
 			OnDisruption(Now);
-		else if(TickDelta > ExpectedStep)
-			// A short gap invalidates this interval, not recent continuous samples.
+		else if(TickDelta > ExpectedStep || IntervalMs > TcJitterBuffer::MAX_INTERVAL_MS)
+			// A bounded network gap invalidates this interval, not recent jitter samples.
 			OnDisruption(Now, false);
 		else if(m_ResyncInterval)
 			m_ResyncInterval = false;
@@ -216,8 +217,12 @@ public:
 			// arrival interval after a local stall rather than blaming the network.
 			OnDisruption(Now);
 		}
-		if(m_LastArrival >= 0 && Milliseconds(Now - m_LastArrival, Frequency) > TcJitterBuffer::MAX_INTERVAL_MS)
-			OnDisruption(m_LastArrival);
+		if(m_LastArrival >= 0)
+		{
+			const double TimeSinceLastArrivalMs = Milliseconds(Now - m_LastArrival, Frequency);
+			if(TimeSinceLastArrivalMs > TcJitterBuffer::MAX_INTERVAL_MS)
+				OnDisruption(m_LastArrival, TimeSinceLastArrivalMs > MAX_PRESERVED_GAP_MS);
+		}
 		if(m_DisruptionSince >= 0 && Milliseconds(Now - m_DisruptionSince, Frequency) <= GAP_HOLD_MS)
 			return;
 

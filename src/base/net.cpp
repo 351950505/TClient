@@ -1048,7 +1048,7 @@ int64_t g_NetDupPacketsSent = 0;
 int g_NetDupSpreadMs = 0;
 
 // [DUP-UPSTREAM 错峰发送] 待发副本队列：mode=1 时副本不背靠背发出，而是入队按到期时间由主循环冲刷（非阻塞，绝不睡眠）。
-// 仅主线程使用，与 g_NetDupUpstream 同一约束。队列上限 64：50Hz×2 连接×2 副本×最长在队 15ms ≈ 3 个在途，64 已是充足冗余。
+// 仅主线程使用，与 g_NetDupUpstream 同一约束。队列上限 64：50Hz×2 连接×2 副本×最长在队 20ms ≈ 4 个在途，64 已是充足冗余。
 struct CDupPendingCopy
 {
 	NETSOCKET pSocket;

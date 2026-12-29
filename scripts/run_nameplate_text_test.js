@@ -65,6 +65,7 @@ public:
   CGlyphMap *m_pGlyphMap;
   unsigned m_RenderFlags = 0;
   ColorRGBA m_Color = ColorRGBA(1, 1, 1, 1);
+  ColorRGBA m_OutlineColor = ColorRGBA(0, 0, 0, 0.3f);
   ColorRGBA m_SelectionColor = ColorRGBA(1, 1, 1, 0.5f);
   FTextColorSplitCallback m_pfnTextColorSplitCallback = nullptr;
   void *m_pTextColorSplitCallbackUserData = nullptr;
@@ -82,6 +83,9 @@ public:
   STextContainer &GetTextContainer(STextContainerIndex Index) { return *m_Containers.at(Index.m_Index); }
   void FreeTextContainer(STextContainerIndex &Index) { GetTextContainer(Index).Reset(); Index.Reset(); }
   ${method(source, '\tint WordLength(')}
+  ${method(source, '\tvoid TextOutlineColor(float r').replace(/ override\b/g, '')}
+  ${method(source, '\tvoid TextOutlineColor(ColorRGBA Color)').replace(/ override\b/g, '')}
+  ${method(source, '\tColorRGBA GetTextOutlineColor() const').replace(/ override\b/g, '')}
   float TextWidth(float FontSize, const char *pText) { CTextCursor Cursor; Cursor.m_FontSize = FontSize; Cursor.m_Flags = 0; TextEx(&Cursor, pText); return Cursor.m_LongestLineWidth; }
 ${methods}
 };

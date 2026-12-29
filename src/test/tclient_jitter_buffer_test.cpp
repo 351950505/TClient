@@ -328,6 +328,35 @@ TEST(TcJitterBuffer, PeriodicGapsPreserveFreshJitterEvidence)
 	EXPECT_GE(Buffer.BufferMs(), 20);
 }
 
+TEST(TcJitterBuffer, ShortNetworkGapKeepsRecentJitterWhileRenderLoopRuns)
+{
+	CAdaptiveJitterBuffer Buffer;
+	int64_t NowMs = 0;
+	const int BeforeGap = FeedJitter(Buffer, 2, NowMs, 25, 30);
+	ASSERT_GT(BeforeGap, 0);
+
+	// Keep the client loop active while a 280 ms snapshot gap passes.
+	const int64_t GapArrival = (NowMs + 280) * 1000;
+	for(int64_t FrameTime = (NowMs + 10) * 1000; FrameTime <= GapArrival; FrameTime += 10'000)
+		Buffer.Update(FrameTime, 1'000'000, 30);
+	Buffer.OnSnapshot(64, 2, GapArrival, 1'000'000, 30);
+
+	EXPECT_GE(Buffer.BufferMs(), BeforeGap);
+}
+
+TEST(TcJitterBuffer, LongNetworkGapDropsStaleJitterSamples)
+{
+	CAdaptiveJitterBuffer Buffer;
+	int64_t NowMs = 0;
+	const int BeforeGap = FeedJitter(Buffer, 2, NowMs, 25, 30);
+	ASSERT_GT(BeforeGap, 0);
+
+	for(int64_t FrameTime = (NowMs + 10) * 1000; FrameTime <= (NowMs + 900) * 1000; FrameTime += 10'000)
+		Buffer.Update(FrameTime, 1'000'000, 30);
+
+	EXPECT_LT(Buffer.BufferMs(), BeforeGap);
+}
+
 TEST(TcJitterBuffer, PeriodicGapsCanWarmUpFromFreshContinuousIntervals)
 {
 	CAdaptiveJitterBuffer Buffer;

@@ -2367,7 +2367,7 @@ void CMenus::RenderSettingsTClientSettings(CUIRect MainView)
 		if(g_Config.m_TcIslandTransparent)
 		{
 			Column.HSplitTop(LineSize, &Button, &Column);
-			Ui()->DoScrollbarOption(&g_Config.m_TcIslandTransparentTextShadow, &g_Config.m_TcIslandTransparentTextShadow, &Button, TCLocalize("Text outline strength"), 0, 100, &CUi::ms_LinearScrollbarScale, 0, "%");
+			Ui()->DoScrollbarOption(&g_Config.m_TcIslandTransparentTextShadow, &g_Config.m_TcIslandTransparentTextShadow, &Button, TCLocalize("Text outline strength"), 0, 20, &CUi::ms_LinearScrollbarScale, 0, "%");
 		}
 	}
 	else

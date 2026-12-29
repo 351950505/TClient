@@ -81,6 +81,7 @@ public:
 	std::vector<int> m_BufferFlags;
 	std::vector<SRecordedDraw> m_Draws;
 	std::vector<SRecordedVertex> m_Immediate;
+	float m_LastTextOutlineAlpha = -1.0f;
 	std::array<float, 4> m_UV{};
 	CScreenRect GetScreen() const { return m_Screen; }
 	vec2 ScreenSize() const { return m_Pixels; }
@@ -179,8 +180,9 @@ struct STestConfig
 } g_Config;
 std::chrono::nanoseconds time_get_nanoseconds() { return 1000ms; }
 #include "nameplate_text_impl.h"
-void IGraphics::RenderText(int Container, int Count, int TexSize, int, int, const ColorRGBA &, const ColorRGBA &)
+void IGraphics::RenderText(int Container, int Count, int TexSize, int, int, const ColorRGBA &, const ColorRGBA &TextOutlineColor)
 {
+	m_LastTextOutlineAlpha = TextOutlineColor.a;
 	std::vector<unsigned char> VulkanBytes;
 	if(m_pVulkan)
 	{
@@ -311,6 +313,26 @@ static void NameplateDifferential(CTextRender &TR, IGraphics &G)
 	}
 	Cached.Reset(GC); G.m_Draws.clear();
 }
+static void TextOutlineState(CTextRender &TR, IGraphics &G)
+{
+	G.m_Buffered = true;
+	CTextCursor Cursor;
+	Cursor.SetPosition(vec2(80.0f, 120.0f));
+	Cursor.m_FontSize = 24.0f;
+
+	TR.TextOutlineColor(0.0f, 0.0f, 0.0f, 0.0f);
+	G.m_LastTextOutlineAlpha = -1.0f;
+	TR.TextEx(&Cursor, "outline-free");
+	Check(Near(G.m_LastTextOutlineAlpha, 0.0f), "TextOutlineColor did not reach immediate TextEx rendering");
+
+	TR.TextOutlineColor(0.0f, 0.0f, 0.0f, 0.3f);
+	G.m_LastTextOutlineAlpha = -1.0f;
+	Cursor.SetPosition(vec2(80.0f, 120.0f));
+	TR.TextEx(&Cursor, "default-outline");
+	Check(Near(G.m_LastTextOutlineAlpha, 0.3f), "TextOutlineColor state was not retained for immediate TextEx rendering");
+
+	std::cout << "PASS: immediate text uses its configured outline alpha\n";
+}
 static void VulkanLifetime(CTextRender &TR, IGraphics &G)
 {
 	CVulkanMemoryTest Vulkan; G.m_pVulkan = &Vulkan; G.m_Buffered = true;
@@ -357,6 +379,7 @@ int main(int argc, char **argv)
 			Glyphs.SetDefaultFaceByName(Faces[0]->family_name); Glyphs.SetIconFaceByName(Faces[0]->family_name);
 			Glyphs.AddFallbackFaceByName(Faces[2]->family_name);
 			CTextRender TR(&G, &Glyphs);
+			TextOutlineState(TR, G);
 			VulkanLifetime(TR, G);
 			int Cases = 0;
 			for(bool Buffered : {false, true})

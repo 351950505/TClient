@@ -6,6 +6,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -71,6 +72,25 @@ static int UnpackCompressedPacket(CNetPacketConstruct *pPacket, bool AllowDecomp
 		&aBuffer[NET_PACKETHEADERSIZE], NET_MAX_PACKETSIZE - NET_PACKETHEADERSIZE);
 	bool Sixup = false;
 	return CNetBase::UnpackPacket(aBuffer, NET_PACKETHEADERSIZE + CompressedSize, pPacket, Sixup, AllowDecompression, nullptr, nullptr, pDecompressed);
+}
+
+TEST(Network, ProbeScheduleJitterRemainsNearTwoSamplesPerSecond)
+{
+	int TotalIntervalMs = 0;
+	int MinimumIntervalMs = 1000;
+	int MaximumIntervalMs = 0;
+	for(int RandomByte = 0; RandomByte <= 255; RandomByte++)
+	{
+		const int IntervalMs = LinkProbeIntervalMs((unsigned char)RandomByte);
+		EXPECT_GE(IntervalMs, 350);
+		EXPECT_LE(IntervalMs, 650);
+		TotalIntervalMs += IntervalMs;
+		MinimumIntervalMs = std::min(MinimumIntervalMs, IntervalMs);
+		MaximumIntervalMs = std::max(MaximumIntervalMs, IntervalMs);
+	}
+	EXPECT_EQ(MinimumIntervalMs, 350);
+	EXPECT_EQ(MaximumIntervalMs, 650);
+	EXPECT_EQ(TotalIntervalMs, 256 * 500);
 }
 
 TEST(Network, UnpackMaximumUncompressedPacket)

@@ -20,8 +20,8 @@ MACRO_CONFIG_INT(ClDupUpstreamHighPct, cl_dup_upstream_high_pct, 5, 1, 100, CFGF
 MACRO_CONFIG_INT(ClDupUpstreamProbe, cl_dup_upstream_probe, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "独立往返探针开关（1=即使单发也测往返未确认率；0=停用探针，不改变复制上限/下限）")
 MACRO_CONFIG_INT(ClDupUpstreamHoldSec, cl_dup_upstream_hold_sec, 30, 0, 300, CFGFLAG_CLIENT | CFGFLAG_SAVE, "降档前需要连续无丢包保持的秒数（默认30，防抖动）")
 // [DUP-UPSTREAM 双模式] A/B 两套发包方式，随时切换防玩家出问题：0=背靠背（原版），1=错峰铺开（副本按 spread_ms 间隔错开发，抗突发丢包）
-MACRO_CONFIG_INT(ClDupSendMode, cl_dup_send_mode, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "上行副本发送方式：0=背靠背（原版），1=错峰铺开（抗突发丢包，副本在约15毫秒内铺开）")
-MACRO_CONFIG_INT(ClDupSpreadMs, cl_dup_spread_ms, 4, 1, 15, CFGFLAG_CLIENT | CFGFLAG_SAVE, "错峰模式下副本间隔毫秒（默认4；仅 cl_dup_send_mode=1 时生效）")
+MACRO_CONFIG_INT(ClDupSendMode, cl_dup_send_mode, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "上行副本发送方式：0=背靠背（原版），1=按 cl_dup_spread_ms 间隔错开发送")
+MACRO_CONFIG_INT(ClDupSpreadMs, cl_dup_spread_ms, 4, 1, 20, CFGFLAG_CLIENT | CFGFLAG_SAVE, "错峰模式下副本间隔毫秒（默认4，最大20；仅 cl_dup_send_mode=1 时生效）")
 
 // [PING-WHEEL] LoL 式地图信号：按住键出轮盘，选信号在准星世界坐标插地图标记；走聊天通道（⟨P:...⟩ 前缀）同步给同服 TClient 玩家，服务端零改动
 MACRO_CONFIG_INT(TcPingwheel, tc_pingwheel, 1, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "地图信号轮盘（LoL式ping；0=关闭，同时不再解析他人信号）")
@@ -562,7 +562,7 @@ MACRO_CONFIG_INT(TcMapProgressY, tc_map_progress_y, 97, 0, 100, CFGFLAG_CLIENT |
 MACRO_CONFIG_INT(TcIslandOffsetX, tc_island_offset_x, 0, -2000, 2000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island horizontal offset in pixels (at 100% size)")
 MACRO_CONFIG_INT(TcIslandOffsetY, tc_island_offset_y, 0, -2000, 2000, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island vertical offset in pixels (at 100% size)")
 MACRO_CONFIG_INT(TcIslandTransparent, tc_island_transparent, 0, 0, 1, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island transparent mode (no black capsule, outlined text)")
-MACRO_CONFIG_INT(TcIslandTransparentTextShadow, tc_island_transparent_text_shadow, 85, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island transparent mode text outline strength (%)")
+MACRO_CONFIG_INT(TcIslandTransparentTextShadow, tc_island_transparent_text_shadow, 20, 0, 20, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island transparent mode text outline strength (%)")
 MACRO_CONFIG_INT(TcIslandShadow, tc_island_shadow, 100, 0, 100, CFGFLAG_CLIENT | CFGFLAG_SAVE, "Dynamic Island drop shadow strength under the capsule (softens the hard edge against the game)")
 // 胶囊配色：两个端点色构成线性渐变，方向由 tc_island_gradient 决定（0=纯色）。
 // 默认上浅下深，是一条极轻的竖向渐变——观感与旧的近黑平色几乎一致，但多了层次。

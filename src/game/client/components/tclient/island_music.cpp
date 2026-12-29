@@ -3776,6 +3776,9 @@ public:
 		}
 
 		m_pTextRender->SetFontPreset(EFontPreset::DEFAULT_FONT);
+		// Reset the global face before drawing so a preview face from another UI
+		// component cannot leak into the island when no island override is set.
+		m_pTextRender->SetCustomFace(g_Config.m_TcCustomFont);
 
 		// 灵动岛独立字体：tc_island_font 非空时临时切换默认 face，画完立刻恢复全局
 		// 自定义字体。SetCustomFace 改的是 glyph map 的全局默认 face，只在本次 Render
@@ -4186,7 +4189,7 @@ public:
 		const bool TransparentMode = g_Config.m_TcIslandTransparent != 0;
 		if(TransparentMode)
 		{
-			m_pTextRender->TextOutlineColor(0.0f, 0.0f, 0.0f, std::clamp((float)g_Config.m_TcIslandTransparentTextShadow / 100.0f, 0.0f, 1.0f));
+			m_pTextRender->TextOutlineColor(0.0f, 0.0f, 0.0f, std::clamp((float)g_Config.m_TcIslandTransparentTextShadow / 100.0f, 0.0f, 0.2f));
 		}
 		else
 		{

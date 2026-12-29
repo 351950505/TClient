@@ -11,6 +11,11 @@
 #include <cstdint>
 #include <cstdlib>
 
+constexpr int LinkProbeIntervalMs(unsigned char RandomByte)
+{
+	return 350 + ((int)RandomByte * 300 + 127) / 255;
+}
+
 class CLinkProbeTracker
 {
 	struct CPending

@@ -258,6 +258,19 @@ static bool g_HaveTitle = false;
 static const wchar_t *const s_apJunkPrefix[] = {
 	L"GDI+ Window", L"Default IME", L"MSCTFIME UI", L"桌面歌词", L"迷你播放器", L"环绕声", L"桌面歌词解锁",
 };
+static const wchar_t s_SmtcPlaceholderPrefix[] = L"MediaPlayer SMTC window";
+
+static bool IsJunkWindowTitle(const wchar_t *pTitle)
+{
+	if(!pTitle)
+		return true;
+	if(wcsncmp(pTitle, s_SmtcPlaceholderPrefix, wcslen(s_SmtcPlaceholderPrefix)) == 0)
+		return true;
+	for(const wchar_t *pJunk : s_apJunkPrefix)
+		if(wcsncmp(pTitle, pJunk, wcslen(pJunk)) == 0)
+			return true;
+	return false;
+}
 
 // 标题选择策略：网易云后台会残留旧窗口（含上一首的标题），EnumWindows 顺序又不稳定，
 // 之前"取第一个含 - 的"会被陈旧窗口抢标题 → 灵动岛显示切不回当前歌。
@@ -287,14 +300,7 @@ static BOOL CALLBACK EnumWndProc(HWND hWnd, LPARAM)
 	if(Len < 5 || !wcschr(awTitle + 3, L'-'))
 		return TRUE;
 
-	bool Junk = false;
-	for(const wchar_t *pJunk : s_apJunkPrefix)
-		if(wcsncmp(awTitle, pJunk, wcslen(pJunk)) == 0)
-		{
-			Junk = true;
-			break;
-		}
-	if(Junk)
+	if(IsJunkWindowTitle(awTitle))
 		return TRUE;
 
 	if(g_nCand < 16)

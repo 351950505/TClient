@@ -40,6 +40,14 @@ try {
     return bytes.toString('utf8').replace(/\r\n/g, '\n');
   }
   const source = readSource('src/game/client/components/tclient/island_music.cpp');
+  const configSource = readSource('src/engine/shared/config_variables_tclient.h');
+  const menuSource = readSource('src/game/client/components/tclient/menus_tclient.cpp');
+  const outlineStrengthConfig = /MACRO_CONFIG_INT\(TcIslandTransparentTextShadow,\s*tc_island_transparent_text_shadow,\s*20,\s*0,\s*20,/.test(configSource);
+  const outlineStrengthSlider = /DoScrollbarOption\(&g_Config\.m_TcIslandTransparentTextShadow,\s*&g_Config\.m_TcIslandTransparentTextShadow,\s*&Button,\s*TCLocalize\("Text outline strength"\),\s*0,\s*20,/.test(menuSource);
+  const outlineStrengthRender = /m_TcIslandTransparentTextShadow\s*\/\s*100\.0f,\s*0\.0f,\s*0\.2f/.test(source);
+  if (!(outlineStrengthConfig && outlineStrengthSlider && outlineStrengthRender)) {
+    throw new Error('Transparent island text outline must be capped at 20% in config, menu, and rendering');
+  }
   const RenderStart = source.indexOf('void Render(CUIRect &OccupiedRect)');
   if (RenderStart < 0) throw new Error('Production island Render not found');
   const EnabledGate = source.indexOf('if(!g_Config.m_TcIslandEnable)', RenderStart);

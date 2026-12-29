@@ -32,6 +32,13 @@ static bool Nearly(double A, double B, double Eps = 1e-9)
 	return A > B - Eps && A < B + Eps;
 }
 
+static void TestWindowTitleFilter()
+{
+	Check(IsJunkWindowTitle(L"MediaPlayer SMTC window - {BB34422F-7CB7-4E12-B14A-FED8E1F4FE8C}"), "SMTC placeholder title is ignored");
+	Check(IsJunkWindowTitle(L"GDI+ Window - helper"), "known helper title is ignored");
+	Check(!IsJunkWindowTitle(L"Real song - Real artist"), "real song title remains eligible");
+}
+
 // 数字串顶到缓冲尾、后面没有任何 NUL/分隔符：旧实现 strtod 会越界读。
 static void TestParseJsonNumberAtBufferEnd()
 {
@@ -314,6 +321,7 @@ static void TestWatcherStartRetry()
 
 int main()
 {
+	TestWindowTitleFilter();
 	TestPlayerGoneConfirmation();
 	TestRefreshOrdering();
 	TestProductionPlaybackDecision();

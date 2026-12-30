@@ -58,6 +58,9 @@ try {
   if (!(RenderStart < EnabledGate && EnabledGate < TrackCollection && TrackCollection < LyricsUpdate && LyricsUpdate < StateGate && StateGate < DrawStart)) {
     throw new Error('Production island Render must update lyrics before the client-state gate and keep drawing behind it');
   }
+  if (!/const bool MonitorIsNetEase = Monitor\.m_Valid && TcDetectSourceService\(Monitor\.m_ServiceId\) == 1;[\s\S]*?if\(MonitorIsNetEase && !SmTcIsOtherProvider && !SmTcIsDifferentTrack\)[\s\S]*?Track = Monitor;/.test(source)) {
+    throw new Error('NetEase lyrics must prefer the monitor playhead when SMTC reports a stale timeline');
+  }
   const track = between(source, '\tstruct STrack\n', '\t// ---------------- SMTC worker').trimEnd();
   const lyrics = between(source, '\t// ---------------- lyrics', '\tint FindLineIndex(');
   const findLineIndex = between(source, '\tint FindLineIndex(', '\tint FindNextLineIndex(').trimEnd();

@@ -3345,8 +3345,23 @@ public:
 			const bool SmTcPosUnusable =
 				SmTc.m_Valid && SmTc.m_DurationMs == 0 &&
 				(SmTc.m_PositionMs == 0 || SmTc.m_PositionMs < m_LastSnapshotMs);
+			const bool MonitorIsNetEase = Monitor.m_Valid && TcDetectSourceService(Monitor.m_ServiceId) == 1;
+			const bool SmTcIsOtherProvider = SmTc.m_Valid && TcDetectSourceService(SmTc.m_ServiceId) > 1;
+			const bool SmTcIsDifferentTrack = SmTc.m_Valid && !SmTc.m_Title.empty() &&
+				(SmTc.m_Title != Monitor.m_Title || SmTc.m_Artist != Monitor.m_Artist);
 			STrack Track;
-			if((SmTcPosBogus || SmTcPosUnusable) && Monitor.m_Valid && Monitor.m_Playing)
+			// 网易云桌面端的 SMTC 时间线可能保持在 0 或停在旧值，即使它的
+			// 曲长是有效的。monitor 通过 watcher/LS/音频钟拿到歌曲内位置，
+			// 这里优先使用它，避免歌词时钟被 SMTC 的假位置重锚。
+			// 另一个播放器正在通过 SMTC 播放时，保留 SMTC，避免旧的网易云
+			// 标题监控抢走当前曲目。
+			if(MonitorIsNetEase && !SmTcIsOtherProvider && !SmTcIsDifferentTrack)
+			{
+				Track = Monitor;
+				if(Track.m_Title == SmTc.m_Title && Track.m_Artist == SmTc.m_Artist && !SmTc.m_Album.empty())
+					Track.m_Album = SmTc.m_Album;
+			}
+			else if((SmTcPosBogus || SmTcPosUnusable) && Monitor.m_Valid && Monitor.m_Playing)
 				Track = Monitor;
 			else if(SmTcPosBogus && Monitor.m_Valid)
 				Track = Monitor;
